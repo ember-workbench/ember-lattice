@@ -14,11 +14,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/cli"
   },
   "homepage": "https://ember-workbench.dev/lattice/guide/start/copy.md",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "bin": {
     "ember-lattice": "./bin/ember-lattice.mjs"

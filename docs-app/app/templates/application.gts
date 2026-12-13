@@ -21,7 +21,7 @@ const WIDE = typeof matchMedia === 'function' && matchMedia('(min-width: 861px)'
       {{! Joinery's styles apply inside a data-style scope (joinery-css.mjs), as in a preview. }}
       <div class='guide-search-scope' data-style='nova'><GuidePalette /></div>
       <a href={{SITE}}>Home</a>
-      <a href='https://github.com/joegaudet/ember-lattice'>GitHub</a>
+      <a href='https://github.com/ember-workbench/ember-lattice'>GitHub</a>
     </nav>
   </header>
 
