@@ -20,8 +20,8 @@ collab = ["wasmtime>=51"]
 
 [project.urls]
 Homepage = "https://ember-workbench.dev/lattice/"
-Source = "https://github.com/joegaudet/ember-lattice/tree/main/python/lattice-grid"
-Issues = "https://github.com/joegaudet/ember-lattice/issues"
+Source = "https://github.com/ember-workbench/ember-lattice/tree/main/python/lattice-grid"
+Issues = "https://github.com/ember-workbench/ember-lattice/issues"
 
 [build-system]
 requires = ["hatchling>=1.27"]

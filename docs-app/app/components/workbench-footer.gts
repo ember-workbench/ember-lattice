@@ -8,12 +8,12 @@ const WorkbenchFooter = <template>
 <li><a href="https://ember-workbench.dev/lattice/">Home</a></li>
 <li><a href="https://ember-workbench.dev/lattice/guide/">Guide</a></li>
 <li><a href="https://ember-workbench.dev/lattice/stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/ember-lattice">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice">GitHub</a></li>
 <li><a href="https://www.npmjs.com/package/@ember-lattice/ember">npm</a></li>
 <li><a href="https://ember-workbench.dev/lattice/llms.txt">llms.txt</a></li>
 </ul>
 </div>
-<p class="wb-notice">Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href="https://github.com/joegaudet/ember-lattice/blob/main/NOTICE">NOTICE</a>.<br>Lattice uses the <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> tokens, and <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> controls for its editors.</p>
+<p class="wb-notice">Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href="https://github.com/ember-workbench/ember-lattice/blob/main/NOTICE">NOTICE</a>.<br>Lattice uses the <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> tokens, and <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> controls for its editors.</p>
 <div class="wb-family">
 <a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
 <div class="wb-kinds">

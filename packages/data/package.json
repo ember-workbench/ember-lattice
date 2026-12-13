@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/data"
   },
   "homepage": "https://ember-workbench.dev/lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "exports": {
     ".": {
       "types": "./declarations/index.d.ts",
