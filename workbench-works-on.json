@@ -1,7 +1,7 @@
 {
   "tool": "ember-lattice",
   "name": "Lattice",
-  "repo": "https://github.com/joegaudet/ember-lattice",
+  "repo": "https://github.com/ember-workbench/ember-lattice",
   "branch": "main",
   "accent": [
     "#a21caf",

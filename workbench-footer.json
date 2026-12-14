@@ -4,11 +4,11 @@
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
-    ["GitHub", "https://github.com/joegaudet/ember-lattice"],
+    ["GitHub", "https://github.com/ember-workbench/ember-lattice"],
     ["npm", "https://www.npmjs.com/package/@ember-lattice/ember"],
     ["llms.txt", "llms.txt"]
   ],
-  "notice": "Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href=\"https://github.com/joegaudet/ember-lattice/blob/main/NOTICE\">NOTICE</a>.<br>Lattice uses the <a href=\"https://ember-workbench.dev/ember-joinery/\">Joinery</a> tokens, and <a href=\"https://ember-workbench.dev/ember-formwright/\">Formwright</a> controls for its editors.",
+  "notice": "Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href=\"https://github.com/ember-workbench/ember-lattice/blob/main/NOTICE\">NOTICE</a>.<br>Lattice uses the <a href=\"https://ember-workbench.dev/ember-joinery/\">Joinery</a> tokens, and <a href=\"https://ember-workbench.dev/ember-formwright/\">Formwright</a> controls for its editors.",
   "targets": [
     { "type": "html", "root": "docs/site", "pages": ["index.html"] },
     {

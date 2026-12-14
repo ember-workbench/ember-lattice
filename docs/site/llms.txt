@@ -23,7 +23,7 @@ Guide: https://ember-workbench.dev/lattice/guide/
 API reference: https://ember-workbench.dev/lattice/guide/reference/index.md
 Parity matrix: https://ember-workbench.dev/lattice/guide/migrate/parity-matrix.md
 Stories: https://ember-workbench.dev/lattice/stories/
-Source: https://github.com/joegaudet/ember-lattice
+Source: https://github.com/ember-workbench/ember-lattice
 
 ## Rules for writing code with Lattice
 
