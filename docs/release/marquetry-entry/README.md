@@ -13,7 +13,7 @@ the section links to the package.
 
 1. Publish `@ember-lattice/marquetry` with the other Lattice packages. This is a new npm name,
    so configure its trusted publisher on npm, as for each new package.
-2. After the publish, apply the patch in a clone of `joegaudet/ember-marquetry`, on a new
+2. After the publish, apply the patch in a clone of `ember-workbench/ember-marquetry`, on a new
    branch:
 
    ```bash
@@ -24,7 +24,7 @@ the section links to the package.
 
 3. Run the Marquetry gate that covers the docs: `pnpm lint`, `pnpm format:check` and
    `pnpm guide:build` and `pnpm test:guide`.
-4. Commit, push and open a pull request in `joegaudet/ember-marquetry`. The change is docs
+4. Commit, push and open a pull request in `ember-workbench/ember-marquetry`. The change is docs
    only, so Marquetry needs no new release.
 
 The patch adds the section "Catalogs from other libraries" at the end of
