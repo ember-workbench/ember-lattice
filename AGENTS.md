@@ -5,6 +5,10 @@ Change a decision only with the maintainer's agreement, and record the change at
 the plan (the **Changes** list in its Summary section) and in its changelog. Each spike and
 each design choice gets an ADR page in `docs/adr/`. See "Plans and decisions".
 
+## Skillsaw
+
+When working in this repository, use the Skillsaw skills that apply to your task.
+
 ## The gate
 
 Run the gate; do not assume it. Use Node 24: prefix each command with
