@@ -1014,7 +1014,8 @@ export default class LatticeBoard<
 
     /**
      * Put the card down: the preview moves to the drop place, and the commit comes after the
-     * transition of the preview. With no transition, the commit comes at once.
+     * transition of the preview. The board waits only when the preview has no transform
+     * transition before `data-dropping` and has one with it. If not, the commit comes at once.
      */
     const putDown = (held: Held<T, K>, drag: Drag<T, K>, to: Place<K>) => {
       const finish = () => {
@@ -1033,10 +1034,13 @@ export default class LatticeBoard<
         view.matchMedia('(prefers-reduced-motion: reduce)').matches
       )
         return finish()
+      // The board waits only when `data-dropping` adds the transform transition. A transition
+      // that the preview has in all its states is not a put-down: the commit comes at once.
+      const before = hasTransformTransition(preview)
       // The attributes now, not after the render: the transition of the app is on them.
       preview.removeAttribute('data-lifted')
       preview.setAttribute('data-dropping', '')
-      if (!hasTransformTransition(preview)) return finish()
+      if (before || !hasTransformTransition(preview)) return finish()
       this.pointer = { ...drag, phase: 'dropping', x: rest.x, y: rest.y, tilt: 0 }
       // A test waiter: a test waits for the commit.
       void waitForPromise(

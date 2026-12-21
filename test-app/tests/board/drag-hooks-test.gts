@@ -66,6 +66,12 @@ const PutDown: TOC<{ Args: { time: string } }> = <template>
   <style>.lt-board-drag-preview[data-dropping] { transition: transform {{@time}} linear; }</style>
 </template>
 
+/** An app style: the preview has a transform transition in all its states. */
+const AlwaysOn: TOC<{ Args: { transition: string } }> = <template>
+  {{! prettier-ignore }}
+  <style>.lt-board-drag-preview { transition: {{@transition}}; }</style>
+</template>
+
 /** Makes `prefers-reduced-motion: reduce` match until the returned function runs. */
 function reduceMotion(): () => void {
   const real = window.matchMedia
@@ -143,6 +149,67 @@ for (const [name, Board] of [
       assert.strictEqual(data.calls.length, 1, '@onMove runs in the task of the pointerup')
       await settled()
       assert.dom(PREVIEW).doesNotExist()
+      await a11yAuditChecked()
+    })
+
+    for (const transition of ['transform 100ms', 'all 150ms']) {
+      test(`a transition that is always on the preview (${transition}) is not a put-down: the drop commits at once`, async function (assert) {
+        const data = new IssueBoard(makeIssues(3))
+        await render(
+          <template>
+            <ListStyles />
+            <BoardStyles />
+            <AlwaysOn @transition={{transition}} />
+            <Board @data={{data}} @label="Issues" />
+          </template>,
+        )
+        await pickUp('todo-0')
+        // A drop from a point 20 px to the side: the preview is not at the drop place.
+        const at = above(card('doing-1'))
+        const target = { clientX: at.clientX + 20, clientY: at.clientY }
+        await move(target)
+        assert.notStrictEqual(
+          getComputedStyle(el(PREVIEW)).transitionDuration,
+          '0s',
+          'the preview has the transition of the app',
+        )
+        upNow(target)
+        assert.deepEqual(
+          data.calls,
+          [{ id: 'todo-0', toLane: 'doing', toIndex: 1, fromLane: 'todo' }],
+          '@onMove runs one time in the task of the pointerup',
+        )
+        await settled()
+        assert.dom(PREVIEW).doesNotExist()
+        assert.dom('.lt-board').doesNotHaveAttribute('data-drag-phase')
+        await new Promise(resolve => setTimeout(resolve, 500))
+        assert.strictEqual(data.calls.length, 1, 'no second call after the safety time')
+        await a11yAuditChecked()
+      })
+    }
+
+    test('data-dropping adds a transition to one that is always on: the board does not wait', async function (assert) {
+      const data = new IssueBoard(makeIssues(3))
+      await render(
+        <template>
+          <ListStyles />
+          <BoardStyles />
+          <AlwaysOn @transition="transform 80ms" />
+          <PutDown @time="5s" />
+          <Board @data={{data}} @label="Issues" />
+        </template>,
+      )
+      await pickUp('todo-0')
+      const at = above(card('doing-1'))
+      const target = { clientX: at.clientX + 20, clientY: at.clientY }
+      await move(target)
+      upNow(target)
+      assert.strictEqual(
+        data.calls.length,
+        1,
+        'the transition was there before data-dropping: no wait',
+      )
+      await settled()
       await a11yAuditChecked()
     })
 
