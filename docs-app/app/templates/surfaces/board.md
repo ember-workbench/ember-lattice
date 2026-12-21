@@ -118,9 +118,19 @@ app gives the motion. The hooks are there with the line and with the gap.
 
 - The tilt goes to 0 about 90 ms after the pointer stops.
 - The put-down: on pointerup, the board sets `data-dropping` and moves the preview to the drop
-  place. It calls `@onMove` after the `transitionend` of the preview. With no transition on
-  the preview, or with `prefers-reduced-motion: reduce`, it calls `@onMove` at once. A safety
-  time of 400 ms ends a transition that sends no event. Escape cancels the put-down.
+  place. The board waits only when `data-dropping` adds the transition: the preview has no
+  transition on `transform` before the board sets `data-dropping`, and it has one after. Then
+  the board calls `@onMove` after the `transitionend` of the preview. A safety time of 400 ms
+  ends a transition that sends no event. Escape cancels the put-down.
+- In all other conditions the board calls `@onMove` at once, in the task of the pointerup. This
+  is so with no transition on the preview and with `prefers-reduced-motion: reduce`. It is also
+  so when the preview has a transition on `transform` in all its states, for example
+  `.lt-board-drag-preview { transition: all 150ms }`. Put the transition of the put-down on
+  `.lt-board-drag-preview[data-dropping]`.
+- When a card lands again while it has `data-landed`, the board removes the attribute and adds
+  it again in the next frame, so a CSS animation plays again.
+- With the gap, the slot stays in the view of the lane scroller. Only the list of the lane gets
+  the room of the gap: a list or a board in a card does not change.
 - Limit the transition of the cards to the time of a drag with `data-drag-phase`. If you do
   not, the cards also animate when the drop changes the data.
 

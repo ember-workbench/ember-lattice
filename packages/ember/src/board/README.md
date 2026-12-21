@@ -129,10 +129,14 @@ The board does not change `@items`. It calls `@onMove`, and the app changes the 
     an app can animate the slot when it shows.
   - The drop place is below the center of the preview. A card gives its
     place to the dragged card when the center of the preview goes past the middle of the card.
+  - The slot and the put-down point stay in the view of the lane scroller, as the drop line
+    does. A virtual lane renders cards that are above and below the view. When the drop place
+    is at one of those cards, the slot is at the top or the bottom edge of the view.
   - The lane of the drop place has `--lt-board-gap` with the height of the card, and the
     source lane has the negative height. The theme adds it as a margin at the end of the lane
     list, so a lane with no fixed height grows and shrinks, and a lane with a scroll can show
-    the gap after its last card.
+    the gap after its last card. Only the list of the lane itself gets the margin. The theme
+    resets `--lt-board-gap` on `.lt-board-card`, so a list or a board in a card does not change.
 
 The gap works in virtual lanes, in a lane with a scroll, with the auto-scroll at the lane edges,
 in an empty lane and with `@swimlanes`. The keyboard move does not change.
@@ -157,11 +161,21 @@ and with the gap, and the CSS of the app gives the motion.
 - The tilt is 10 px of pointer move between two events for the full value (1 or -1). It goes
   to 0 about 90 ms after the pointer stops.
 - The put-down: on pointerup with a drop place, the board sets `data-dropping` on the preview
-  and moves the preview to the slot (with the drop line: to the line). It calls `@onMove` after
-  the `transitionend` of the `transform` of the preview. It calls `@onMove` at once when the
-  preview has no transition on `transform`, when `prefers-reduced-motion: reduce` matches, or
-  when the preview is at the drop place. A safety time of 400 ms ends a transition that sends
-  no event. Escape and pointercancel cancel the put-down.
+  and moves the preview to the slot (with the drop line: to the line). The board waits only
+  when `data-dropping` adds the transition: the preview has no transition on `transform` before
+  the board sets `data-dropping`, and it has one after. Then the board calls `@onMove` after
+  the `transitionend` of the `transform` of the preview. A safety time of 400 ms ends a
+  transition that sends no event. Escape and pointercancel cancel the put-down.
+- In all other conditions the board calls `@onMove` at once, in the task of the pointerup, as
+  before 1.6.0. This is so when the preview has no transition on `transform`, when
+  `prefers-reduced-motion: reduce` matches, and when the preview is at the drop place. It is
+  also so when the preview has a transition on `transform` in all its states, for example
+  `.lt-board-drag-preview { transition: transform 80ms }` or `transition: all 150ms`. Such a
+  transition is not a put-down. To get the put-down, put the transition on
+  `.lt-board-drag-preview[data-dropping]`. The rule is the same with the line and with the gap.
+- When a card lands again while it has `data-landed`, the board removes the attribute and adds
+  it again in the next frame. A CSS animation on `[data-landed]` then plays again. The 600 ms
+  start again.
 - Use `data-drag-phase` to limit the transition of the cards to the time of a drag:
 
 ```css

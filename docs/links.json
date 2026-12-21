@@ -12,11 +12,16 @@
       ],
       "depends": [],
       "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
       "reqs": [
         "FR-1",
         "FR-3",
         "NFR-1"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Column registry and g.Column"
     },
     "prd/2026-12-04-template-configuration#WI-10": {
@@ -35,11 +40,16 @@
         "WI-7"
       ],
       "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
       "reqs": [
         "NFR-1",
         "NFR-5",
         "FR-6"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Test fixtures in the template form"
     },
     "prd/2026-12-04-template-configuration#WI-11": {
@@ -51,9 +61,14 @@
         "WI-10"
       ],
       "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
       "reqs": [
         "FR-13"
       ],
+      "state": null,
+      "team": "Docs",
       "title": "Guide, site, llms.txt, READMEs and stories"
     },
     "prd/2026-12-04-template-configuration#WI-2": {
@@ -67,10 +82,15 @@
         "WI-1"
       ],
       "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
       "reqs": [
         "FR-6",
         "NFR-4"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Column args, the equivalence suite and Glint types"
     },
     "prd/2026-12-04-template-configuration#WI-3": {
@@ -85,11 +105,16 @@
         "WI-1"
       ],
       "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
       "reqs": [
         "FR-2",
         "NFR-2",
         "NFR-5"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Cell and header blocks"
     },
     "prd/2026-12-04-template-configuration#WI-4": {
@@ -101,10 +126,15 @@
         "WI-1"
       ],
       "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
       "reqs": [
         "FR-5",
         "NFR-3"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Engine options and features as grid args"
     },
     "prd/2026-12-04-template-configuration#WI-5": {
@@ -114,10 +144,15 @@
         "WI-2"
       ],
       "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
       "reqs": [
         "FR-4",
         "FR-7"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Column groups and built-in columns"
     },
     "prd/2026-12-04-template-configuration#WI-6": {
@@ -128,9 +163,14 @@
         "WI-3"
       ],
       "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
       "reqs": [
         "FR-8"
       ],
+      "state": null,
+      "team": "Editing and UI",
       "title": "Column args of editing, ui, column types and charts"
     },
     "prd/2026-12-04-template-configuration#WI-7": {
@@ -145,10 +185,15 @@
         "WI-4"
       ],
       "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
       "reqs": [
         "FR-9",
         "FR-6"
       ],
+      "state": null,
+      "team": "Data and UI",
       "title": "Grid API for the chrome, the state host and the server row model"
     },
     "prd/2026-12-04-template-configuration#WI-8": {
@@ -156,9 +201,14 @@
       "decisions": [],
       "depends": [],
       "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
       "reqs": [
         "FR-10"
       ],
+      "state": null,
+      "team": "Render",
       "title": "Board lanes in the template"
     },
     "prd/2026-12-04-template-configuration#WI-9": {
@@ -168,9 +218,14 @@
         "WI-7"
       ],
       "issue": null,
+      "max": null,
+      "median": 2,
+      "min": null,
       "reqs": [
         "FR-11"
       ],
+      "state": null,
+      "team": "UI",
       "title": "Chart series in the template"
     }
   },
@@ -443,5 +498,5 @@
     }
   },
   "tracker": null,
-  "version": 1
+  "version": 2
 }
