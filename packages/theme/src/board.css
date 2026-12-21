@@ -89,8 +89,12 @@
     block-size: var(--lt-board-swimlane-list-block-size);
   }
 
-  /* A mouse drag must not select the text of the cards. */
+  /*
+   * A mouse drag must not select the text of the cards. The room of the gap (`--lt-board-gap`,
+   * ADR 0036) is for the list of the lane only: a list or a board in a card does not inherit it.
+   */
   :where(.lt-board-card) {
+    --lt-board-gap: initial;
     user-select: none;
     cursor: grab;
   }
@@ -110,8 +114,8 @@
   /*
    * @dropPlace='gap' (ADR 0036): the drop place is a gap between the cards, with a slot in it.
    * The board sets the place and the size of the slot inline. It moves the cards with an inline
-   * transform. These rules are only the structure: the app gives the look of the slot and each
-   * transition and animation.
+   * transform. The theme gives the slot a default look: a light background and a radius. An app
+   * can replace that look. The theme has no motion: the app gives each transition and animation.
    */
   :where(.lt-board-drop-slot) {
     position: absolute;
@@ -125,8 +129,18 @@
   :where(.lt-board[data-drop-place='gap'] .lt-board-card[data-drag-source]) {
     visibility: hidden;
   }
-  /* The lane of the drop place gets the room of the gap at its end. The source lane loses it. */
-  :where(.lt-board[data-drop-place='gap'] .lt-list-sizer) {
+  /*
+   * The lane of the drop place gets the room of the gap at its end. The source lane loses it.
+   * Only the list of the lane itself: not a list or a board in a card.
+   */
+  :where(
+    .lt-board[data-drop-place='gap']
+      > :is(.lt-board-lane, .lt-board-swimlane > .lt-board-lane)
+      > .lt-list-root
+      > .lt-list
+      > .lt-list-scroller
+      > .lt-list-sizer
+  ) {
     margin-block-end: var(--lt-board-gap, 0px);
   }
 

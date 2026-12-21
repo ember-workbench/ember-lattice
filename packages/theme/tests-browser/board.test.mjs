@@ -191,6 +191,30 @@ describe("the gap (@dropPlace='gap')", () => {
     await page.close()
   })
 
+  test('a list in a card gets no room of the gap during a drag', async () => {
+    const page = await open('board', 'gap&nested')
+    const r = await page.evaluate(() => {
+      const lane = document.querySelector('[data-lane="doing"]')
+      const card = lane.querySelector('.lt-board-card')
+      const inner = card.querySelector('.lt-list-sizer')
+      const margin = () => getComputedStyle(inner).marginBlockEnd
+      const result = {
+        lane: getComputedStyle(lane.querySelector('.lt-list-sizer')).marginBlockEnd,
+        inherited: getComputedStyle(card).getPropertyValue('--lt-board-gap').trim(),
+        inner: margin(),
+      }
+      // Also with a value on the inner list: the rule is only for the list of the lane.
+      card.querySelector('.nested').style.setProperty('--lt-board-gap', '10px')
+      result.own = margin()
+      return result
+    })
+    assert.equal(r.lane, '44px', 'the list of the lane gets the room')
+    assert.equal(r.inherited, '', 'the card does not inherit --lt-board-gap')
+    assert.equal(r.inner, '0px', 'the sizer of the list in the card has no margin')
+    assert.equal(r.own, '0px', 'the rule does not match the list in the card')
+    await page.close()
+  })
+
   test('the theme has no motion for the gap: no transition and no animation', async () => {
     const page = await open('board', 'gap')
     for (const sel of [

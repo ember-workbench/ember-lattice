@@ -4,6 +4,7 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { find, findAll, render, settled, triggerEvent, waitUntil } from '@ember/test-helpers'
+import { LatticeBoard, LatticeList } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
 import BoardStyles from 'test-app/board/board-styles'
 import {
@@ -13,7 +14,12 @@ import {
   IssueBoard,
   makeIssues,
   makeOwnedIssues,
+  issueId,
+  STATUSES,
+  statusLabel,
+  statusOf,
 } from 'test-app/board/fixtures'
+import type { Issue } from 'test-app/board/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 
 const card = (id: string) => `.lt-list-item[data-item-id="${id}"]`
@@ -60,6 +66,9 @@ async function pickUp(id: string) {
 /** The px that a card is away from its place in the lane list: the shift that opens the gap. */
 const shiftOf = (id: string) => Math.round(box(wrap(id)).top - box(card(id)).top)
 const near = (a: number, b: number) => Math.abs(a - b) <= 1
+
+const STEPS = [{ id: 'step-0' }, { id: 'step-1' }]
+const hasSteps = (issue: Issue) => issue.id.endsWith('-1')
 
 module('Board | drop gap', function (hooks) {
   setupRenderingTest(hooks)
@@ -399,6 +408,59 @@ module('Board | drop gap', function (hooks) {
     assert.strictEqual(gapOf('done'), '')
     await up(above(card('doing-1')))
     assert.dom(lane('doing')).doesNotHaveAttribute('style')
+    await a11yAuditChecked()
+  })
+
+  test('a list in a card gets no room of the gap: the card keeps its height during a drag', async function (assert) {
+    const data = new IssueBoard(makeIssues(3))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        {{! prettier-ignore }}
+        <style>.lt-board-card .lt-list-root { block-size: auto; } .lt-board-card .lt-list { block-size: 60px; }</style>
+        <LatticeBoard
+          @items={{data.issues}}
+          @label="Issues"
+          @getItemId={{issueId}}
+          @lanes={{STATUSES}}
+          @laneOf={{statusOf}}
+          @laneLabel={{statusLabel}}
+          @onMove={{data.move}}
+          @estimateSize={{40}}
+          @dropPlace="gap"
+          as |issue|
+        >
+          <div class="issue" style="box-sizing: border-box; padding: 0.25rem">
+            {{issue.title}}
+            {{#if (hasSteps issue)}}
+              <LatticeList @items={{STEPS}} @label="Steps" @estimateSize={{20}} as |step|>
+                <div style="block-size: 20px">{{step.id}}</div>
+              </LatticeList>
+            {{/if}}
+          </div>
+        </LatticeBoard>
+      </template>,
+    )
+    const inner = (id: string) => el(`${wrap(id)} .lt-list-sizer`)
+    const margin = (id: string) => getComputedStyle(inner(id)).marginBlockEnd
+    const heights = () => ['todo-1', 'doing-1'].map(id => box(wrap(id)).height)
+    const before = heights()
+    assert.deepEqual([margin('todo-1'), margin('doing-1')], ['0px', '0px'], 'no drag: no margin')
+
+    await pickUp('todo-0')
+    await move(center(`${lane('doing')} .lt-board-lane-title`))
+    assert.notStrictEqual(el(lane('doing')).style.getPropertyValue('--lt-board-gap'), '')
+    assert.notStrictEqual(el(lane('todo')).style.getPropertyValue('--lt-board-gap'), '')
+    assert.notStrictEqual(
+      getComputedStyle(el(`${lane('doing')} > .lt-list-root .lt-list-sizer`)).marginBlockEnd,
+      '0px',
+      'the list of the lane gets the room of the gap',
+    )
+    assert.strictEqual(margin('doing-1'), '0px', 'the list in a card of the target lane')
+    assert.strictEqual(margin('todo-1'), '0px', 'the list in a card of the source lane')
+    assert.deepEqual(heights(), before, 'the cards keep their height')
+    await triggerEvent(document, 'pointercancel', { pointerId: 1 })
     await a11yAuditChecked()
   })
 })
