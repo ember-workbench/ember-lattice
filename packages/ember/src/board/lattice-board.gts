@@ -330,6 +330,8 @@ export default class LatticeBoard<
   private _suppressClick = false
   private _endDrag: (() => void) | null = null
   private _landTimer: ReturnType<typeof setTimeout> | undefined
+  /** Ends the wait for the frame that marks a card again, with no mark. */
+  private _endLand: (() => void) | null = null
 
   /** The template form: the `<b.Lane>` declarations of the block. */
   registry = laneRegistry()
@@ -338,6 +340,7 @@ export default class LatticeBoard<
     super(owner, args)
     registerDestructor(this, () => {
       this._endDrag?.()
+      this._endLand?.()
       clearTimeout(this._landTimer)
     })
   }
@@ -629,13 +632,37 @@ export default class LatticeBoard<
     this.drop = { id, to, size }
   }
 
-  /** Mark the dropped card (`data-landed`) for a short time. */
+  /**
+   * Mark the dropped card (`data-landed`) for a short time. When the card has the mark from a
+   * drop before, the mark goes away and comes back in the next frame, so a CSS animation of the
+   * app plays again.
+   */
   private land(id: string) {
     clearTimeout(this._landTimer)
-    this.landedId = id
-    this._landTimer = setTimeout(() => {
-      if (!this.isDestroying) this.landedId = null
-    }, LANDED_TIME)
+    this._endLand?.()
+    const mark = () => {
+      this.landedId = id
+      this._landTimer = setTimeout(() => {
+        if (!this.isDestroying) this.landedId = null
+      }, LANDED_TIME)
+    }
+    if (this.landedId !== id) return mark()
+    this.landedId = null
+    // A test waiter: a test waits for the mark.
+    void waitForPromise(
+      new Promise<void>(resolve => {
+        const frame = requestAnimationFrame(() => {
+          this._endLand = null
+          resolve()
+          if (!this.isDestroying) mark()
+        })
+        this._endLand = () => {
+          this._endLand = null
+          cancelAnimationFrame(frame)
+          resolve()
+        }
+      }),
+    )
   }
 
   // Places and announcements ------------------------------------------------------------------

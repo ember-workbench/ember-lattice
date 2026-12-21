@@ -429,5 +429,66 @@ for (const [name, Board] of [
       assert.dom('[data-landed]').exists({ count: 1 })
       await a11yAuditChecked()
     })
+
+    test('a card that lands again in less than 600 ms loses data-landed for one frame, so a CSS animation plays again', async function (assert) {
+      const data = new IssueBoard(makeIssues(3))
+      await render(
+        <template>
+          <ListStyles />
+          <BoardStyles />
+          {{! prettier-ignore }}
+          <style>
+            @keyframes landed-test { from { opacity: 0.99; } to { opacity: 1; } }
+            .lt-board-card[data-landed] { animation: landed-test 300ms; }
+          </style>
+          <Board @data={{data}} @label="Issues" />
+        </template>,
+      )
+      const keyboardMove = async () => {
+        await triggerKeyEvent(document.activeElement!, 'keydown', ' ')
+        await triggerKeyEvent(document.activeElement!, 'keydown', 'ArrowDown')
+        await triggerKeyEvent(document.activeElement!, 'keydown', ' ')
+      }
+      const starts: string[] = []
+      const onStart = (event: AnimationEvent) => starts.push(event.animationName)
+      el('.lt-board').addEventListener('animationstart', onStart)
+      await focus(card('doing-0'))
+      await keyboardMove()
+      assert.dom(wrap('doing-0')).hasAttribute('data-landed', '', 'the first drop')
+      await waitUntil(() => starts.length === 1, { timeout: 1000 })
+
+      // Each change of the attribute on the card: true when the card has it after the change.
+      const changes: boolean[] = []
+      const observer = new MutationObserver(records => {
+        for (const record of records)
+          if (record.target instanceof HTMLElement && record.target.matches(wrap('doing-0')))
+            changes.push(record.target.hasAttribute('data-landed'))
+      })
+      observer.observe(el('.lt-board'), {
+        attributes: true,
+        attributeFilter: ['data-landed'],
+        subtree: true,
+      })
+      const started = performance.now()
+      await keyboardMove()
+      assert.true(performance.now() - started < 600, 'the second drop is in the time of the first')
+      await waitUntil(() => starts.length === 2, { timeout: 1000 }).catch(() => undefined)
+      observer.disconnect()
+      el('.lt-board').removeEventListener('animationstart', onStart)
+      assert.true(changes.includes(false), 'the board removes data-landed')
+      assert.true(changes.at(-1), 'the board adds data-landed again')
+      assert.deepEqual(
+        starts,
+        ['landed-test', 'landed-test'],
+        'the animation of the app plays again',
+      )
+      assert.dom(wrap('doing-0')).hasAttribute('data-landed')
+      assert.dom('[data-landed]').exists({ count: 1 })
+      const again = performance.now()
+      await waitUntil(() => find('[data-landed]') === null, { timeout: 2000 })
+      const time = performance.now() - again
+      assert.true(time > 300 && time < 1500, `data-landed stays for about 600 ms more (${time} ms)`)
+      await a11yAuditChecked()
+    })
   })
 }
