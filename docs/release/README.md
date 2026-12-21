@@ -52,10 +52,10 @@ node scripts/release-kit/trust.mjs --yes     # set trust on each npm package
 The script also prints the values for PyPI and RubyGems.org. Use the environment `release`.
 
 - **PyPI:** `lattice-grid` is not on PyPI. Add a pending publisher for it: repository
-  `joegaudet/ember-lattice`, workflow `release.yml`, environment `release`. The first release
+  `ember-workbench/ember-lattice`, workflow `release.yml`, environment `release`. The first release
   through OIDC then creates the project.
 - **RubyGems.org:** `lattice-grid` 0.1.0 is on RubyGems.org. Add a trusted publisher to the
-  gem: repository `joegaudet/ember-lattice`, workflow `release.yml`, environment `release`.
+  gem: repository `ember-workbench/ember-lattice`, workflow `release.yml`, environment `release`.
 
 After the first release through OIDC, lock each package. See "Lock down" in
 `scripts/release-kit/README.md`.
