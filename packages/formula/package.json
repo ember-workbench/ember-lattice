@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/formula",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "The Lattice FormulaEngine interface, A1 and R1C1 parsing for the editor, and ID-based reference storage. No framework.",
   "keywords": [
     "data-grid",

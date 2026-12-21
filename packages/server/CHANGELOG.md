@@ -1,5 +1,12 @@
 # @ember-lattice/server
 
+## 1.6.0
+
+### Patch Changes
+
+- @ember-lattice/formula@1.6.0
+  - @ember-lattice/protocol@1.6.0
+
 ## 1.5.0
 
 ### Patch Changes

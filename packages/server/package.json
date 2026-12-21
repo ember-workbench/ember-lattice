@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/server",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Serve the Lattice wire protocol from Node: requests to SQL with Kysely (Postgres, MySQL, SQLite), with an allow-list, keyset paging, grouping, pivot and live updates.",
   "keywords": [
     "data-grid",
