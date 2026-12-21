@@ -1,7 +1,9 @@
 /*
  * The board DOM in docs/prd/2026-12-01-m3-list-board-contract/index.html sections 2 and 6. Each lane holds a list
  * (list.css). The board styles the frame, the lane title and the drag states. The app styles
- * the content of each card. Only logical properties.
+ * the content of each card. Only logical properties. No motion: the board gives state hooks
+ * (`data-lifted`, `data-dropping`, `data-drop-target`, `data-landed`, `--lt-board-drag-tilt`),
+ * and an app animates with them (ADR 0036).
  */
 @layer lattice {
   :where(.lt-board) {
@@ -105,6 +107,29 @@
     pointer-events: none;
   }
 
+  /*
+   * @dropPlace='gap' (ADR 0036): the drop place is a gap between the cards, with a slot in it.
+   * The board sets the place and the size of the slot inline. It moves the cards with an inline
+   * transform. These rules are only the structure: the app gives the look of the slot and each
+   * transition and animation.
+   */
+  :where(.lt-board-drop-slot) {
+    position: absolute;
+    z-index: 1;
+    box-sizing: border-box;
+    border-radius: var(--radius, 0.5rem);
+    background: color-mix(in oklch, var(--lt-focus-ring) 12%, transparent);
+    pointer-events: none;
+  }
+  /* The card that the pointer moves is out of the flow of its lane: the preview shows it. */
+  :where(.lt-board[data-drop-place='gap'] .lt-board-card[data-drag-source]) {
+    visibility: hidden;
+  }
+  /* The lane of the drop place gets the room of the gap at its end. The source lane loses it. */
+  :where(.lt-board[data-drop-place='gap'] .lt-list-sizer) {
+    margin-block-end: var(--lt-board-gap, 0px);
+  }
+
   /* The card under the pointer. The board sets its place and its width inline. */
   :where(.lt-board-drag-preview) {
     z-index: 10;
@@ -125,6 +150,10 @@
     :where(.lt-board-drop-line) {
       forced-color-adjust: none;
       background: Highlight;
+    }
+    :where(.lt-board-drop-slot) {
+      outline: 2px dashed Highlight;
+      outline-offset: -2px;
     }
     :where(.lt-board-drag-preview) {
       outline: 2px solid CanvasText;

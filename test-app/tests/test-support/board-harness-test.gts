@@ -13,6 +13,8 @@ import {
   DeclaredIssueBoard,
   DeclaredSwimlaneIssueBoard,
   EngineIssueBoard,
+  GapIssueBoard,
+  GapSwimlaneIssueBoard,
   IssueBoard,
   SwimlaneIssueBoard,
   makeIssues,
@@ -198,3 +200,113 @@ for (const [form, Board] of [
     })
   })
 }
+
+module('Test support | BoardHarness | the drop place and the drag hooks', function (hooks) {
+  setupRenderingTest(hooks)
+
+  test('reads the hooks of a drag with the drop line', async function (assert) {
+    const data = new IssueBoard(makeIssues(3))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        <EngineIssueBoard @data={{data}} @label="Issues" />
+      </template>,
+    )
+    const board = BoardHarness.named(ember(), 'Issues')
+    await board.dropPlace().should.equal('line')
+    await board.dragPhase().should.be.null()
+    await board.previewState().should.be.null()
+    await board.dragTilt().should.be.null()
+    await board.dropTarget().should.be.null()
+    await board.landedCard().should.be.null()
+    await assert.rejects(board.moveDrag('doing', 1), /no drag started/)
+
+    await board.startDrag('todo-0')
+    await board.dragPhase().should.equal('dragging')
+    await board.previewState().should.equal('lifted')
+    await board.dragTilt().should.equal(0)
+    await board.dropTarget().should.equal('todo')
+    await board.dropSlot().should.be.null()
+    await board.dragSource().should.be.null()
+    await board.moveDrag('doing', 1)
+    await board.dropTarget().should.equal('doing')
+    await board.cardShift('doing-1').should.equal(0)
+    await board.endDrag()
+    await board.cardsIn('doing').should.eql(['doing-0', 'todo-0', 'doing-1', 'doing-2'])
+    await board.landedCard().should.equal('todo-0')
+    // `data-landed` goes away after a short time.
+    const end = performance.now() + 2000
+    while ((await board.landedCard()) !== null && performance.now() < end)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    await board.landedCard().should.be.null()
+    await board.dragPhase().should.be.null()
+    await a11yAuditChecked()
+  })
+
+  test('reads the gap: the slot, the source card and the shift of the cards', async function (assert) {
+    const data = new IssueBoard(makeIssues(3))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        <GapIssueBoard @data={{data}} @label="Issues" />
+      </template>,
+    )
+    const board = BoardHarness.named(ember(), 'Issues')
+    await board.dropPlace().should.equal('gap')
+    await board.dropSlot().should.be.null()
+    await board.startDrag('todo-1')
+    await board.dragSource().should.equal('todo-1')
+    await board.dropSlot().should.eql({ lane: 'todo', swimlane: undefined, index: 1 })
+    await board.cardShift('todo-2').should.equal(0)
+
+    await board.moveDrag('todo', 2)
+    await board.dropSlot().should.eql({ lane: 'todo', swimlane: undefined, index: 2 })
+    assert.true((await board.cardShift('todo-2')) < 0, 'todo-2 moves up to the old place')
+    await board.moveDrag('todo', 0)
+    await board.dropSlot().should.eql({ lane: 'todo', swimlane: undefined, index: 0 })
+    assert.true((await board.cardShift('todo-0')) > 0, 'todo-0 moves down from the gap')
+
+    await board.moveDrag('done', 1)
+    await board.dropTarget().should.equal('done')
+    await board.dropSlot().should.eql({ lane: 'done', swimlane: undefined, index: 1 })
+    assert.true((await board.cardShift('done-1')) > 0, 'done-1 moves down from the gap')
+    await board.cardShift('done-0').should.equal(0)
+    await board.endDrag()
+    await board.dropSlot().should.be.null()
+    await board.dragSource().should.be.null()
+    await board.cardsIn('done').should.eql(['done-0', 'todo-1', 'done-1', 'done-2'])
+    assert.deepEqual(data.calls.at(-1), {
+      id: 'todo-1',
+      toLane: 'done',
+      toIndex: 1,
+      fromLane: 'todo',
+    })
+
+    // `drag` works with the gap as it does with the drop line.
+    await board.drag('done-2', 'done', 0)
+    await board.cardsIn('done').should.eql(['done-2', 'done-0', 'todo-1', 'done-1'])
+    await board.drag('done-2', 'done', 2)
+    await board.cardsIn('done').should.eql(['done-0', 'todo-1', 'done-2', 'done-1'])
+    await a11yAuditChecked()
+  })
+
+  test('reads the slot of a board with swimlanes', async function () {
+    const data = new IssueBoard(makeOwnedIssues(2))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        <GapSwimlaneIssueBoard @data={{data}} @label="Issues" />
+      </template>,
+    )
+    const board = BoardHarness.named(ember(), 'Issues')
+    await board.startDrag('ann-todo-0')
+    await board.moveDrag('doing', 1, 'bob')
+    await board.dropSlot().should.eql({ lane: 'doing', swimlane: 'bob', index: 1 })
+    await board.endDrag()
+    await board.cardsIn('doing', 'bob').should.eql(['bob-doing-0', 'ann-todo-0', 'bob-doing-1'])
+    await a11yAuditChecked()
+  })
+})

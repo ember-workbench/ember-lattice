@@ -69,6 +69,7 @@ the block holds the declarations. The two forms make the same DOM.
 | `@swimlanes`     | The swimlane keys, in order: a second dimension of lanes. See "Swimlanes".                             |
 | `@swimlaneOf`    | The swimlane key of an item. Required with `@swimlanes`.                                               |
 | `@swimlaneLabel` | The label of a swimlane. The default is the key as text.                                               |
+| `@dropPlace`     | `'line'` (the default) or `'gap'`: how a pointer drag shows the drop place. See "The drop place".      |
 
 ## Swimlanes
 
@@ -103,12 +104,80 @@ The board does not change `@items`. It calls `@onMove`, and the app changes the 
 
 - Press on a card and move 4 px or more to start a drag. The board then shows
   `.lt-board-drag-preview` under the pointer.
-- `.lt-board-drop-line` shows the drop place between two cards.
+- `.lt-board-drop-line` shows the drop place between two cards. With `@dropPlace='gap'`, the
+  cards open a gap, and `.lt-board-drop-slot` shows the drop place. See "The drop place".
 - Release the pointer to drop. Press Escape to cancel.
 - Touch: `.lt-board-card` has an inline `touch-action: none`, so a touch pan on a card starts a
   drag. Outside the cards, a touch pan scrolls the page and the lanes.
 - A lane scrolls when the pointer is near its top or bottom edge.
 - The click after a drag does not select the card.
+
+## The drop place
+
+`@dropPlace` sets how a pointer drag shows the drop place (ADR 0036).
+
+- `'line'` (the default): `.lt-board-drop-line` shows between two cards. The cards do not move.
+- `'gap'`: the cards move to open a gap of the height of the dragged card at the drop place.
+  - The board has `data-drop-place="gap"`.
+  - The source card leaves the flow of its lane: its `.lt-board-card` has `data-drag-source`,
+    and the theme hides it. The preview has the box of `.lt-board-card`, so the card lifts from
+    its place.
+  - The cards after the old place move up, and the cards at and after the gap move down. The
+    board sets an inline `transform: translateY(...)` on each `.lt-board-card` that moves.
+  - `.lt-board-drop-slot` is in the lane of the drop place, at the gap. The board sets its
+    place and its size inline. No drop line shows. Each drop place gets a new slot element, so
+    an app can animate the slot when it shows.
+  - The drop place is below the center of the preview. A card gives its
+    place to the dragged card when the center of the preview goes past the middle of the card.
+  - The lane of the drop place has `--lt-board-gap` with the height of the card, and the
+    source lane has the negative height. The theme adds it as a margin at the end of the lane
+    list, so a lane with no fixed height grows and shrinks, and a lane with a scroll can show
+    the gap after its last card.
+
+The gap works in virtual lanes, in a lane with a scroll, with the auto-scroll at the lane edges,
+in an empty lane and with `@swimlanes`. The keyboard move does not change.
+
+## State hooks for motion
+
+Lattice sets no transition and no animation. The board gives these hooks, with the drop line
+and with the gap, and the CSS of the app gives the motion.
+
+| Hook                   | Where                    | When                                                           |
+| ---------------------- | ------------------------ | -------------------------------------------------------------- |
+| `data-drag-phase`      | `.lt-board`              | `dragging` during a pointer drag, `dropping` in the put-down.  |
+| `data-lifted`          | `.lt-board-drag-preview` | From the start of the drag to the pointerup.                   |
+| `--lt-board-drag-tilt` | `.lt-board-drag-preview` | A number from -1 to 1: the horizontal speed of the pointer.    |
+| `data-dropping`        | `.lt-board-drag-preview` | In the put-down: the preview moves to the drop place.          |
+| `data-drop-target`     | `.lt-board-lane`         | The lane that holds the drop place.                            |
+| `data-landed`          | `.lt-board-card`         | For 600 ms after a pointer drop and after a keyboard drop.     |
+| `data-drag-source`     | `.lt-board-card`         | With the gap: the card that the pointer moves.                 |
+| inline `transform`     | `.lt-board-card`         | With the gap: the move of a card that opens the gap.           |
+| `--lt-board-gap`       | `.lt-board-lane`         | With the gap: the room that the lane gets or loses at its end. |
+
+- The tilt is 10 px of pointer move between two events for the full value (1 or -1). It goes
+  to 0 about 90 ms after the pointer stops.
+- The put-down: on pointerup with a drop place, the board sets `data-dropping` on the preview
+  and moves the preview to the slot (with the drop line: to the line). It calls `@onMove` after
+  the `transitionend` of the `transform` of the preview. It calls `@onMove` at once when the
+  preview has no transition on `transform`, when `prefers-reduced-motion: reduce` matches, or
+  when the preview is at the drop place. A safety time of 400 ms ends a transition that sends
+  no event. Escape and pointercancel cancel the put-down.
+- Use `data-drag-phase` to limit the transition of the cards to the time of a drag:
+
+```css
+.lt-board[data-drag-phase] .lt-board-card {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lt-board-drag-preview > .my-card {
+  transform: rotate(calc(var(--lt-board-drag-tilt) * 6deg)) scale(1.04);
+}
+.lt-board-drag-preview[data-dropping] {
+  transition: transform 230ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+```
+
+Without that limit, the cards also animate when the drop changes the data. Stop each
+transition and animation of your app in `@media (prefers-reduced-motion: reduce)`.
 
 ## Keyboard
 
@@ -146,6 +215,8 @@ picked up has the `data-picked-up` attribute.
 | `.lt-board-lane-title`   | The title: the label and `.lt-board-lane-count`, or `<:header>`.    |
 | `.lt-board-card`         | A wrapper around the card block, in the listbox option.             |
 | `.lt-board-drop-line`    | The drop line. The board sets `inset-block-start` in the lane.      |
+| `.lt-board-drop-slot`    | With the gap: the slot. The board sets its place and its size.      |
+| `[data-drop-place]`      | On `.lt-board` with `@dropPlace='gap'`. The value is `gap`.         |
 | `.lt-board-drag-preview` | The card under the pointer. The board sets its place and its width. |
 | `.lt-board-live`         | The live region. It is visually hidden with inline styles.          |
 

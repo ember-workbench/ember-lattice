@@ -108,6 +108,45 @@ interface IssueBoardArgs {
   Args: { data: IssueBoard; label: string }
 }
 
+/** The issues board with `@dropPlace='gap'`: the cards open a gap at the drop place. */
+export const GapIssueBoard: TOC<IssueBoardArgs> = <template>
+  <LatticeBoard
+    @items={{@data.issues}}
+    @label={{@label}}
+    @getItemId={{issueId}}
+    @lanes={{STATUSES}}
+    @laneOf={{statusOf}}
+    @laneLabel={{statusLabel}}
+    @onMove={{@data.move}}
+    @estimateSize={{40}}
+    @dropPlace="gap"
+    as |issue|
+  >
+    <IssueCard @issue={{issue}} />
+  </LatticeBoard>
+</template>
+
+/** The swimlane board with `@dropPlace='gap'`. */
+export const GapSwimlaneIssueBoard: TOC<IssueBoardArgs> = <template>
+  <LatticeBoard
+    @items={{@data.issues}}
+    @label={{@label}}
+    @getItemId={{issueId}}
+    @lanes={{STATUSES}}
+    @laneOf={{statusOf}}
+    @laneLabel={{statusLabel}}
+    @swimlanes={{OWNERS}}
+    @swimlaneOf={{ownerOf}}
+    @swimlaneLabel={{ownerLabel}}
+    @onMove={{@data.move}}
+    @estimateSize={{40}}
+    @dropPlace="gap"
+    as |issue|
+  >
+    <IssueCard @issue={{issue}} />
+  </LatticeBoard>
+</template>
+
 /** The issues board in the engine form: `@lanes`, `@laneLabel` and the card in the block. */
 export const EngineIssueBoard: TOC<IssueBoardArgs> = <template>
   <LatticeBoard

@@ -45,6 +45,20 @@ const BoardStyles = <template>
         background: var(--lt-focus-ring, Highlight);
         pointer-events: none;
       }
+      /* @dropPlace='gap': the slot at the gap, the source card out of the flow, and the room of
+         the gap at the end of the lane. The board sets the place of the slot inline. */
+      :where(.lt-board-drop-slot) {
+        position: absolute;
+        box-sizing: border-box;
+        background: color-mix(in oklch, var(--lt-focus-ring, Highlight) 15%, transparent);
+        pointer-events: none;
+      }
+      :where(.lt-board[data-drop-place="gap"] .lt-board-card[data-drag-source]) {
+        visibility: hidden;
+      }
+      :where(.lt-board[data-drop-place="gap"] .lt-list-sizer) {
+        margin-block-end: var(--lt-board-gap, 0px);
+      }
       :where(.lt-board-drag-preview) {
         opacity: 0.8;
         box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
