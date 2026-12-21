@@ -1232,6 +1232,9 @@ export default class LatticeBoard<
         at = top + r.height
       }
       to = { lane, swimlane, index }
+      // As the line: the slot and the put-down point stay in the view of the lane scroller. A
+      // virtual lane renders cards that are out of the view.
+      at = Math.max(view.top, Math.min(at, view.bottom))
       slot = {
         left: (sizer.left - box.left) / ratio - laneEl.clientLeft + grab.inset.left,
         top: (at - box.top) / ratio - laneEl.clientTop + grab.inset.top,

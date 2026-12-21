@@ -285,6 +285,64 @@ module('Board | drop gap', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('the slot stays in the view of a scrolled virtual lane when the pointer is above its list', async function (assert) {
+    const data = new IssueBoard([...makeIssues(1, ['todo']), ...makeIssues(100, ['doing'])])
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        {{! prettier-ignore }}
+        <style>.lt-board-drag-preview[data-dropping] { transition: transform 5s linear; }</style>
+        <GapIssueBoard @data={{data}} @label="Issues" />
+      </template>,
+    )
+    const scroller = find(`${lane('doing')} .lt-list-scroller`)!
+    scroller.scrollTop = 400
+    await settled()
+    const view = scroller.getBoundingClientRect()
+    const first = findAll(`${lane('doing')} .lt-list-item`)
+      .map(option => option.getBoundingClientRect())
+      .sort((a, b) => a.top - b.top)[0]!
+    assert.true(
+      first.bottom <= view.top,
+      'the first rendered card is an overscan card above the view',
+    )
+
+    await pickUp('todo-0')
+    // The center of the preview is over the lane title.
+    await move(center(`${lane('doing')} .lt-board-lane-title`))
+    let slot = box('.lt-board-drop-slot')
+    assert.true(
+      slot.top >= view.top - 1 && slot.bottom <= view.bottom + 1,
+      `over the title: the slot (${slot.top} to ${slot.bottom}) is in the view (${view.top} to ${view.bottom})`,
+    )
+    assert.true(near(slot.top, view.top), 'the slot is at the top of the view')
+
+    // The center of the preview is above the lanes.
+    const over = { clientX: view.left + view.width / 2, clientY: box('.lt-board').top - 30 }
+    await move(over)
+    slot = box('.lt-board-drop-slot')
+    assert.true(near(slot.top, view.top), 'above the lanes: the slot is at the top of the view')
+
+    // The put-down: the preview goes to the slot, not to a point above the view.
+    const dropped = up(over)
+    await waitUntil(() => find('.lt-board-drag-preview[data-dropping]') !== null, { timeout: 1000 })
+    const board = box('.lt-board')
+    const root = el('.lt-board')
+    const ratio = board.width / root.offsetWidth
+    const [, y] = [...el('.lt-board-drag-preview').style.transform.matchAll(/-?[\d.]+/g)].map(
+      Number,
+    )
+    assert.true(
+      near((y ?? -99) * ratio + board.top + root.clientTop * ratio, view.top),
+      'the preview rests at the top of the view',
+    )
+    await dropped
+    assert.strictEqual(data.calls.length, 1)
+    assert.strictEqual(data.calls[0]?.toLane, 'doing')
+    await a11yAuditChecked()
+  })
+
   test('the gap with @swimlanes: only the cell of the drop place has the slot', async function (assert) {
     const data = new IssueBoard(makeOwnedIssues(2))
     await render(
