@@ -61,6 +61,7 @@ With a data source from `@ember-lattice/data`, a move is a `mutate` call with an
 | `@swimlanes`     | The swimlane keys, in order. See "Swimlanes".                         |
 | `@swimlaneOf`    | The swimlane key of an item. Required with `@swimlanes`.              |
 | `@swimlaneLabel` | The label of a swimlane. The default is the key as text.              |
+| `@dropPlace`     | `'line'` (the default) or `'gap'`. See "The drop place and motion".   |
 
 ## Keyboard
 
@@ -79,7 +80,8 @@ The board announces each step in a live region.
 
 ## Styles
 
-`lattice.css` styles the board: the lanes, the titles, the drop line and the drag preview. Two
+`lattice.css` styles the board: the lanes, the titles, the drop line, the slot of the gap and
+the drag preview. It has no motion. Two
 tokens set the size of a lane:
 
 | Token                         | Default |
@@ -89,6 +91,93 @@ tokens set the size of a lane:
 
 Each lane has a fixed list height, so a lane virtualizes also in a parent with no height. Your
 app styles the content of each card.
+
+## The drop place and motion
+
+A pointer drag shows the drop place as a line between two cards. With `@dropPlace='gap'`, the
+source card leaves its lane, and the other cards move to open a gap of the height of the dragged
+card. A slot (`.lt-board-drop-slot`) is in the gap, and no line shows. The default does not
+change: a board with no `@dropPlace` shows the line.
+
+<Example @name="surfaces-board-gap" @title="A gap at the drop place" @fullWidth={{true}} />
+
+Lattice sets no transition and no animation. The board gives state hooks, and the CSS of your
+app gives the motion. The hooks are there with the line and with the gap.
+
+| Hook                   | Where                    | When                                                       |
+| ---------------------- | ------------------------ | ---------------------------------------------------------- |
+| `data-drag-phase`      | `.lt-board`              | `dragging` during a drag, `dropping` in the put-down.      |
+| `data-lifted`          | `.lt-board-drag-preview` | From the start of the drag to the pointerup.               |
+| `--lt-board-drag-tilt` | `.lt-board-drag-preview` | From -1 to 1: the horizontal speed of the pointer.         |
+| `data-dropping`        | `.lt-board-drag-preview` | In the put-down: the preview moves to the drop place.      |
+| `data-drop-target`     | `.lt-board-lane`         | The lane that holds the drop place.                        |
+| `data-landed`          | `.lt-board-card`         | For 600 ms after a pointer drop and after a keyboard drop. |
+| `data-drag-source`     | `.lt-board-card`         | With the gap: the card that the pointer moves.             |
+| inline `transform`     | `.lt-board-card`         | With the gap: the move of a card that opens the gap.       |
+| `--lt-board-gap`       | `.lt-board-lane`         | With the gap: the room that the lane gets or loses.        |
+
+- The tilt goes to 0 about 90 ms after the pointer stops.
+- The put-down: on pointerup, the board sets `data-dropping` and moves the preview to the drop
+  place. The board waits only when `data-dropping` adds the transition: the preview has no
+  transition on `transform` before the board sets `data-dropping`, and it has one after. Then
+  the board calls `@onMove` after the `transitionend` of the preview. A safety time of 400 ms
+  ends a transition that sends no event. Escape cancels the put-down.
+- In all other conditions the board calls `@onMove` at once, in the task of the pointerup. This
+  is so with no transition on the preview and with `prefers-reduced-motion: reduce`. It is also
+  so when the preview has a transition on `transform` in all its states, for example
+  `.lt-board-drag-preview { transition: all 150ms }`. Put the transition of the put-down on
+  `.lt-board-drag-preview[data-dropping]`.
+- When a card lands again while it has `data-landed`, the board removes the attribute and adds
+  it again in the next frame, so a CSS animation plays again.
+- With the gap, the slot stays in the view of the lane scroller. Only the list of the lane gets
+  the room of the gap: a list or a board in a card does not change.
+- Limit the transition of the cards to the time of a drag with `data-drag-phase`. If you do
+  not, the cards also animate when the drop changes the data.
+
+These are the styles of the example:
+
+```css
+.lt-board[data-drag-phase] .lt-board-card {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lt-board-drag-preview > .demo-card {
+  transform: rotate(calc(var(--lt-board-drag-tilt) * 6deg)) scale(1.04);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lt-board-drag-preview[data-dropping] {
+  transition: transform 230ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lt-board-drag-preview[data-dropping] > .demo-card {
+  transform: none;
+}
+.lt-board-card[data-landed] > .demo-card {
+  animation: land 550ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lt-board-card,
+  .lt-board-drag-preview,
+  .demo-card {
+    transition: none;
+    animation: none;
+  }
+}
+```
+
+`BoardHarness` reads the hooks. This is a part of the guide's test of the example
+(`docs-app/tests/examples/surfaces-board-gap-test.gts`):
+
+```ts
+const board = BoardHarness.named(ember(), 'Orders, with a gap')
+await board.dropPlace().should.equal('gap')
+await board.startDrag('1')
+await board.dragSource().should.equal('1')
+await board.moveDrag('packed', 0)
+await board.dropTarget().should.equal('packed')
+await board.dropSlot().should.eql({ lane: 'packed', swimlane: undefined, index: 0 })
+await board.endDrag()
+await settled()
+await board.landedCard().should.equal('1')
+```
 
 ## The engine form
 

@@ -33,8 +33,10 @@ const BoardStyles = <template>
       :where(.lt-board-lane .lt-list) {
         block-size: 300px;
       }
-      /* A mouse drag must not select the text of the cards. */
+      /* A mouse drag must not select the text of the cards. A list or a board in a card does
+         not inherit the room of the gap. */
       :where(.lt-board-card) {
+        --lt-board-gap: initial;
         user-select: none;
       }
       :where(.lt-board-drop-line) {
@@ -44,6 +46,28 @@ const BoardStyles = <template>
         margin-block-start: -1px;
         background: var(--lt-focus-ring, Highlight);
         pointer-events: none;
+      }
+      /* @dropPlace='gap': the slot at the gap, the source card out of the flow, and the room of
+         the gap at the end of the list of the lane (not of a list in a card). The board sets the
+         place of the slot inline. */
+      :where(.lt-board-drop-slot) {
+        position: absolute;
+        box-sizing: border-box;
+        background: color-mix(in oklch, var(--lt-focus-ring, Highlight) 15%, transparent);
+        pointer-events: none;
+      }
+      :where(.lt-board[data-drop-place="gap"] .lt-board-card[data-drag-source]) {
+        visibility: hidden;
+      }
+      :where(
+        .lt-board[data-drop-place="gap"]
+          > :is(.lt-board-lane, .lt-board-swimlane > .lt-board-lane)
+          > .lt-list-root
+          > .lt-list
+          > .lt-list-scroller
+          > .lt-list-sizer
+      ) {
+        margin-block-end: var(--lt-board-gap, 0px);
       }
       :where(.lt-board-drag-preview) {
         opacity: 0.8;

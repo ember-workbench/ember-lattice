@@ -461,6 +461,13 @@
       "title": "Column and row sizes as collab ops",
       "tracker": null
     },
+    "adr/0036-board-drop-gap": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0036-board-drop-gap/index.html",
+      "title": "The board shows the drop place as a gap, and gives state hooks for motion",
+      "tracker": null
+    },
     "prd/2026-12-01-lattice-plan": {
       "kind": "prd",
       "onePager": null,

@@ -124,6 +124,7 @@ export class BoardHarness extends ComponentHarness {
   async startDrag(cardId: string): Promise<void> {
     const card = this.#card(cardId)
     this.#dragAt = center(card)
+    this.#dragId = cardId
     await this.#pointer(card, 'pointerdown', this.#dragAt)
     await this.#pointer(document.documentElement, 'pointermove', {
       ...this.#dragAt,
@@ -131,14 +132,132 @@ export class BoardHarness extends ComponentHarness {
     })
   }
 
-  /** Ends the drag of `startDrag`: `pointerup` at the start point. */
+  /**
+   * Moves the pointer of the drag of `startDrag` to the drop place `toIndex` in `toLane` (the
+   * index after the move). It does not drop: `endDrag` then drops the card there.
+   * shortcut: the drop place must be rendered; scroll the lane first for a place far down.
+   */
+  async moveDrag(toLane: string, toIndex: number, toSwimlane?: string): Promise<void> {
+    const cardId = this.#dragId
+    if (this.#dragAt === undefined || cardId === undefined)
+      throw new Error(`${PREFIX} no drag started.`)
+    this.#dragAt = this.#dropPoint(
+      this.#card(cardId),
+      cardId,
+      this.#lane(toLane, toSwimlane),
+      toIndex,
+    )
+    await this.#pointer(document.documentElement, 'pointermove', this.#dragAt)
+  }
+
+  /** Ends the drag of `startDrag`: `pointerup` at the start point, or at the `moveDrag` point. */
   async endDrag(): Promise<void> {
     if (this.#dragAt === undefined) throw new Error(`${PREFIX} no drag started.`)
     await this.#pointer(document.documentElement, 'pointerup', this.#dragAt)
     this.#dragAt = undefined
+    this.#dragId = undefined
   }
 
   #dragAt: Point | undefined
+  #dragId: string | undefined
+
+  /** How a pointer drag shows the drop place: `'gap'` with `@dropPlace='gap'`, else `'line'`. */
+  async dropPlace(): Promise<'line' | 'gap'> {
+    return this.#board().dataset['dropPlace'] === 'gap' ? 'gap' : 'line'
+  }
+
+  /** The phase of the pointer drag (`data-drag-phase`), or null with no drag. */
+  async dragPhase(): Promise<'dragging' | 'dropping' | null> {
+    const phase = this.#board().dataset['dragPhase']
+    return phase === 'dragging' || phase === 'dropping' ? phase : null
+  }
+
+  /**
+   * The state of the drag preview: `'lifted'` (`data-lifted`) while it follows the pointer,
+   * `'dropping'` (`data-dropping`) in the put-down, or null with no preview.
+   */
+  async previewState(): Promise<'lifted' | 'dropping' | null> {
+    const preview = this.#preview()
+    if (preview === null) return null
+    return preview.hasAttribute('data-dropping') ? 'dropping' : 'lifted'
+  }
+
+  /** The tilt of the drag preview (`--lt-board-drag-tilt`, from -1 to 1), or null. */
+  async dragTilt(): Promise<number | null> {
+    const preview = this.#preview()
+    return preview === null
+      ? null
+      : Number(preview.style.getPropertyValue('--lt-board-drag-tilt') || 0)
+  }
+
+  /** The key of the lane that holds the drop place (`data-drop-target`), or null. */
+  async dropTarget(): Promise<string | null> {
+    return (
+      this.#lanes().find(lane => lane.hasAttribute('data-drop-target'))?.dataset['lane'] ?? null
+    )
+  }
+
+  /**
+   * With `@dropPlace='gap'`: the lane (and the swimlane) of the slot (`.lt-board-drop-slot`), and
+   * the index that a drop gives. Null when no slot shows.
+   */
+  async dropSlot(): Promise<{ lane: string; swimlane: string | undefined; index: number } | null> {
+    const lane = this.#lanes().find(el => el.querySelector(':scope > .lt-board-drop-slot'))
+    const slot = lane?.querySelector(':scope > .lt-board-drop-slot')
+    if (lane === undefined || !slot) return null
+    const top = slot.getBoundingClientRect().top
+    // The cards above the slot, without the card that the drag moves.
+    const cards = this.#options(lane).filter(el => !el.querySelector('[data-drag-source]'))
+    const first = cards[0]
+    const offset = first === undefined ? 0 : Number(first.dataset['index'])
+    const source = this.#options(lane).find(el => el.querySelector('[data-drag-source]'))
+    const skipped = source !== undefined && first !== undefined && this.#before(source, first)
+    // The place where a card goes, also while a transition of the app moves it there.
+    const above = cards.filter(el => {
+      const box = el.getBoundingClientRect()
+      const ratio = el.offsetHeight === 0 ? 1 : box.height / el.offsetHeight
+      return box.top + this.#shift(el) * ratio < top - 1
+    })
+    return {
+      lane: lane.dataset['lane'] ?? '',
+      swimlane: lane.dataset['swimlane'],
+      index: offset - (skipped ? 1 : 0) + above.length,
+    }
+  }
+
+  /** The ID of the card that a pointer drag moves with the gap (`data-drag-source`), or null. */
+  async dragSource(): Promise<string | null> {
+    const card = this.#board().querySelector('.lt-board-card[data-drag-source]')
+    return card?.closest<HTMLElement>('.lt-list-item')?.dataset['itemId'] ?? null
+  }
+
+  /** The ID of the card that was dropped a short time ago (`data-landed`), or null. */
+  async landedCard(): Promise<string | null> {
+    const card = this.#board().querySelector('.lt-board-card[data-landed]')
+    return card?.closest<HTMLElement>('.lt-list-item')?.dataset['itemId'] ?? null
+  }
+
+  /**
+   * With `@dropPlace='gap'`: the px that the board moves a card from its place in the lane (the
+   * inline `transform` of its `.lt-board-card`). A card after the gap is lower (a positive
+   * number). This is the end of the move, also while a transition of the app is in progress.
+   */
+  async cardShift(cardId: string): Promise<number> {
+    return this.#shift(this.#card(cardId))
+  }
+
+  #shift(option: HTMLElement): number {
+    const transform = option.querySelector<HTMLElement>('.lt-board-card')?.style.transform ?? ''
+    return Number(/translateY\((-?[\d.]+)px\)/.exec(transform)?.[1] ?? 0)
+  }
+
+  #preview(): HTMLElement | null {
+    return this.#board().querySelector<HTMLElement>(':scope > .lt-board-drag-preview')
+  }
+
+  #before(a: HTMLElement, b: HTMLElement): boolean {
+    return Number(a.dataset['index']) < Number(b.dataset['index'])
+  }
 
   /** True while a pointer drag shows its preview (`.lt-board-drag-preview`). */
   async isDragging(): Promise<boolean> {
