@@ -1,5 +1,13 @@
 # @ember-lattice/editing
 
+## 1.6.0
+
+### Patch Changes
+
+- Updated dependencies [4ac7beb]
+  - @ember-lattice/ember@1.6.0
+  - @ember-lattice/core@1.6.0
+
 ## 1.5.0
 
 ### Patch Changes

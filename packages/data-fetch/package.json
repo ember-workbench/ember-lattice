@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/data-fetch",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "A Lattice DataSource over fetch and the Lattice wire protocol.",
   "keywords": [
     "data-grid",

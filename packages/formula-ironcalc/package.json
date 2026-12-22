@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/formula-ironcalc",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "A Lattice FormulaEngine on IronCalc (WASM), for the browser worker and for Node.",
   "keywords": [
     "data-grid",

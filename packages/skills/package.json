@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/skills",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Installs the Lattice agent skill into the .claude/ directory of a repo.",
   "keywords": [
     "data-grid",
