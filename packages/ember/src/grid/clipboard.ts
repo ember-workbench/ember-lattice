@@ -21,14 +21,19 @@ export const inRange = (range: GridRange, row: number, col: number) =>
   col >= range.minColumnIndex &&
   col <= range.maxColumnIndex
 
-/** The number of rows in a TSV text: line ends outside quotes; a last line end adds no row. */
+/** The number of rows in a TSV text, as `parseTsv` of `@ember-lattice/editing` reads it. */
 export function tsvRowCount(text: string): number {
-  let rows = 1
-  let quoted = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '"') quoted = !quoted
-    else if (c === '\n' && !quoted && i < text.length - 1) rows++
+  // The text after the last line end is a row when it is not empty.
+  let rows = 0
+  let rest = 0
+  for (const [cell, end] of text.matchAll(CELLS)) {
+    rest += /^""?$/.test(cell) ? 0 : cell.length
+    if (end !== '\n' && end !== '\r' && end !== '\r\n') continue
+    rows++
+    rest = 0
   }
-  return text === '' ? 0 : rows
+  return rest > 0 ? rows + 1 : rows
 }
+
+/** A cell and the tab or the line end after it. A quote is special only at the start of a cell. */
+const CELLS = /(?:"[^"]*(?:""[^"]*)*"?)?[^\t\r\n]*(\t|\r\n|\r|\n|$)/g
