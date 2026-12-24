@@ -106,7 +106,9 @@ export function createDocServer(options: DocServerOptions): DocServer {
       doc = open(docId)
       docs.set(docId, doc)
       // A doc that does not exist yet can be made later.
-      void doc.then(d => d ?? docs.delete(docId))
+      // An open that failed (the store or the engine is down) can work later.
+      const forget = () => docs.delete(docId)
+      void doc.then(d => d ?? forget(), forget)
     }
     return doc
   }
