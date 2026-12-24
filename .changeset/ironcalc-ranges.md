@@ -7,3 +7,4 @@
 - `NaN` and `Infinity` in a cell give `#NUM!`. Before, `NaN` threw a `TypeError`.
 - `createIronCalcEngine` fetches the WASM file again after a load that failed.
 - `serveEngine` gives the error of an engine that cannot start to each call. Before, a Node worker ended, and the calls never settled.
+- A doc loads after a delete of the row, the column or the sheet of a named range. Before, `load` failed, and the doc could not open again.

@@ -267,6 +267,36 @@ describe('IronCalcEngine', () => {
     expect(await engine.apply([cleared])).toEqual([])
   })
 
+  it('loads a doc with a name whose row or sheet is gone', async () => {
+    const engine = await newEngine()
+    await engine.load({
+      sheets: [
+        {
+          id: 's1',
+          name: 'Main',
+          rows: ['r1'],
+          cols: ['c1', 'c2'],
+          cells: [
+            { row: 'r1', col: 'c1', value: 4 },
+            { row: 'r1', col: 'c2', formula: '=Kept*2' },
+          ],
+        },
+      ],
+      names: [
+        { name: 'Rate', ref: '{{s1!$c1,$gone}}' },
+        { name: 'Total', ref: '{{gone!$c1,$r1}}' },
+        { name: 'Kept', ref: '{{s1!$c1,$r1}}' },
+      ],
+    })
+    expect(await engine.evaluate('s1', '=Kept')).toBe(4)
+    expect(await engine.evaluate('s1', '=Rate')).toEqual({ error: '#NAME?' })
+    await engine.apply([
+      { type: 'setName', name: 'Rate', ref: null },
+      { type: 'setName', name: 'Total', ref: '{{s1!$c1,$r1}}' },
+    ])
+    expect(await engine.evaluate('s1', '=Total')).toBe(4)
+  })
+
   it('asks for load() first, and after dispose()', async () => {
     const engine = await newEngine()
     await expect(engine.apply([])).rejects.toThrow('Lattice: call load()')

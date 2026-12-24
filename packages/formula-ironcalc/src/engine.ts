@@ -156,7 +156,12 @@ export class IronCalcEngine implements FormulaEngine {
     this.#ctx = undefined
     m.pauseEvaluation()
     doc.sheets.forEach((sheet, i) => this.#addSheet(sheet, i))
-    for (const { name, ref } of doc.names ?? []) m.newDefinedName(name, null, this.#a1Name(ref))
+    for (const { name, ref } of doc.names ?? []) {
+      const a1 = this.#a1Name(ref)
+      // IronCalc refuses a name whose row, column or sheet is gone, and a doc keeps such a name.
+      // Without it, the doc loads, and a formula with the name gives `#NAME?`.
+      if (a1 !== '#REF!') m.newDefinedName(name, null, a1)
+    }
     for (const sheet of doc.sheets) {
       for (const cell of sheet.cells) {
         this.#setCell({ sheet: sheet.id, ...cell })
