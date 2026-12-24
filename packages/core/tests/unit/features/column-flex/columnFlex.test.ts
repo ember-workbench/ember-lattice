@@ -44,6 +44,31 @@ describe('flexWidths', () => {
     )
     expect(sizes).toEqual({ b: 175, c: 150, d: 175 })
   })
+
+  it('fills the free width when one column is too small and another is too large', () => {
+    const [min, max] = [
+      { minSize: 20, maxSize: Infinity },
+      { minSize: 20, maxSize: 240 },
+    ]
+    expect(
+      flexWidths(
+        [
+          { id: 'x', flex: 1, ...min, minSize: 160 },
+          { id: 'y', flex: 5, ...max },
+        ],
+        300,
+      ),
+    ).toEqual({ x: 160, y: 140 })
+    expect(
+      flexWidths(
+        [
+          { id: 'x', flex: 1, ...min, minSize: 200 },
+          { id: 'y', flex: 1, ...max, maxSize: 90 },
+        ],
+        300,
+      ),
+    ).toEqual({ x: 210, y: 90 })
+  })
 })
 
 describe('applyFlexWidths', () => {
