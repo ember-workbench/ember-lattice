@@ -297,7 +297,7 @@ export class IronCalcEngine implements FormulaEngine {
         const gone = new Set(op.ids)
         if (rows) sheet.rows = sheet.rows.filter(id => !gone.has(id))
         else sheet.cols = sheet.cols.filter(id => !gone.has(id))
-        for (const grid of [this.#content, this.#values]) {
+        for (const grid of [this.#content, this.#ranges, this.#values]) {
           const sheetRows = grid.get(op.sheet)
           if (!sheetRows) continue
           if (rows) for (const id of gone) sheetRows.delete(id)
@@ -325,6 +325,7 @@ export class IronCalcEngine implements FormulaEngine {
         m.deleteSheet(this.#sheetIndex(op.id))
         this.#sheets = this.#sheets.filter(s => s.id !== op.id)
         this.#content.delete(op.id)
+        this.#ranges.delete(op.id)
         this.#values.delete(op.id)
         this.#ctx = undefined
         return
