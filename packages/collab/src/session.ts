@@ -246,7 +246,13 @@ function inverseOf(book: Workbook, op: CollabOp): CollabOp[] {
       })
     }
     case 'setName':
-      return [{ type: 'setName', name: op.name, ref: book.names[op.name] ?? null }]
+      return [
+        {
+          type: 'setName',
+          name: op.name,
+          ref: Object.hasOwn(book.names, op.name) ? book.names[op.name]! : null,
+        },
+      ]
     case 'addSheet':
       return [{ type: 'removeSheet', id: op.id }]
     case 'renameSheet':
