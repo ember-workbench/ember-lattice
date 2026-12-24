@@ -36,6 +36,29 @@ export interface ArrayDataSource<Row> extends DataSource<Row> {
 
 const abortError = () => new DOMException('The request was aborted.', 'AbortError')
 
+/** Adds one op to the transaction, and gives its result. An update changes `byId` too. */
+function addOp<Row extends object>(
+  op: RowOp<Row>,
+  tx: Transaction<Row>,
+  byId: Map<string, Row>,
+  getRowId: (row: Row) => string,
+): RowOpResult<Row> {
+  if (op.type === 'add') {
+    ;(tx.add ??= []).push(op.row)
+    return { status: 'ok', id: getRowId(op.row), row: op.row }
+  }
+  const row = byId.get(op.id)
+  if (!row) return { status: 'error', id: op.id, message: `no row with id ${op.id}` }
+  if (op.type === 'remove') {
+    ;(tx.remove ??= []).push(op.id)
+    return { status: 'ok', id: op.id }
+  }
+  const next = { ...row, ...op.changes }
+  byId.set(op.id, next)
+  ;(tx.update ??= []).push(next)
+  return { status: 'ok', id: op.id, row: next }
+}
+
 export function arrayDataSource<Row extends object>(
   initial: readonly Row[],
   allowList: AllowList,
@@ -86,27 +109,7 @@ export function arrayDataSource<Row extends object>(
       const results: RowOpResult<Row>[] = []
       const tx: Transaction<Row> = { v: 1 }
       const byId = new Map(rows.map(row => [getRowId(row), row]))
-      for (const op of ops) {
-        if (op.type === 'add') {
-          ;(tx.add ??= []).push(op.row)
-          results.push({ status: 'ok', id: getRowId(op.row), row: op.row })
-          continue
-        }
-        const row = byId.get(op.id)
-        if (!row) {
-          results.push({ status: 'error', id: op.id, message: `no row with id ${op.id}` })
-          continue
-        }
-        if (op.type === 'remove') {
-          ;(tx.remove ??= []).push(op.id)
-          results.push({ status: 'ok', id: op.id })
-        } else {
-          const next = { ...row, ...op.changes }
-          byId.set(op.id, next)
-          ;(tx.update ??= []).push(next)
-          results.push({ status: 'ok', id: op.id, row: next })
-        }
-      }
+      for (const op of ops) results.push(addOp(op, tx, byId, getRowId))
       push(tx)
       const result: MutateResult<Row> = { results, transaction: tx }
       return Promise.resolve(result)
