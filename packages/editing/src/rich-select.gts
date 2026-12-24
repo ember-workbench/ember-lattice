@@ -122,7 +122,8 @@ export default class RichSelect extends Component<RichSelectSignature> {
   }
 
   private loadedFor(request: number, text: string, list: readonly unknown[]) {
-    if (request !== this.request) return // A newer text has a newer list.
+    // A newer text has a newer list. After a close, `@onChange` can belong to the next edit.
+    if (this.isDestroying || request !== this.request) return
     this.loaded = list
     this.loading = false
     if (text !== '') this.moveTo(0)
