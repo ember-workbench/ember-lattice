@@ -399,6 +399,24 @@ describe('a typed filter with a tree of leaves', () => {
     expect(def.filterFn(row(Status.Closed), 'status', both)).toBe(true)
   })
 
+  it('sorts the values that are not of the type after the others', () => {
+    const { sortFn } = columnType(numberType, { accessorKey: 'v' })
+    const values = ['x', 2, null, 1]
+    const sorted = values.toSorted((a, b) => sortFn(row(a), row(b), 'v'))
+    expect(sorted).toEqual([1, 2, 'x', null])
+    expect(sortFn(row(''), row('x'), 'v')).toBe(0)
+  })
+
+  it('autoRemove keeps a blank op, and removes what is not a filter', () => {
+    const { autoRemove } = def.filterFn
+    expect(autoRemove({ op: 'blank' })).toBe(false)
+    expect(autoRemove({ op: 'notBlank' })).toBe(false)
+    expect(autoRemove({ op: 'not', node: { op: 'eq', value: '' } })).toBe(false)
+    expect(autoRemove({ op: 'eq', value: 0 })).toBe(false)
+    expect(autoRemove({ op: 'eq' })).toBe(true)
+    expect(autoRemove('open')).toBe(true)
+  })
+
   it('keeps a tree as a filter: autoRemove removes only an empty leaf', () => {
     const tree = { op: 'or', nodes: [{ column: 'status', op: 'blank' }] }
     expect(def.filterFn.autoRemove(tree)).toBe(false)

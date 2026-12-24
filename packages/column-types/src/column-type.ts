@@ -82,6 +82,64 @@ function operand<T>(type: ColumnType<T>, input: unknown): T | undefined {
   return isString(input) ? type.parse(input) : undefined
 }
 
+/** Compares the value with a filter operand. An operand that does not parse gives `undefined`. */
+function compareTo<T>(type: ColumnType<T>, value: T, input: unknown): number | undefined {
+  const o = operand(type, input)
+  return o === undefined ? undefined : type.compare(value, o)
+}
+
+type TextOp = 'contains' | 'startsWith' | 'endsWith'
+type OrderOp = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte'
+
+/** One test on the order. An operand that does not parse is not equal, and has no order. */
+function matchesOrder(op: OrderOp, order: number | undefined): boolean {
+  if (order === undefined) return op === 'ne'
+  switch (op) {
+    case 'eq':
+      return order === 0
+    case 'ne':
+      return order !== 0
+    case 'lt':
+      return order < 0
+    case 'lte':
+      return order <= 0
+    case 'gt':
+      return order > 0
+    case 'gte':
+      return order >= 0
+  }
+}
+
+const isInList = <T>(type: ColumnType<T>, value: T, list: unknown) =>
+  isArray(list) && list.some(x => compareTo(type, value, x) === 0)
+
+/** An empty bound, or a bound that does not parse, is open. */
+function matchesBetween<T>(type: ColumnType<T>, value: T, bounds: unknown): boolean {
+  const [min, max] = isArray(bounds) ? bounds : []
+  const lo = isEmpty(min) ? undefined : compareTo(type, value, min)
+  const hi = isEmpty(max) ? undefined : compareTo(type, value, max)
+  return (lo ?? 0) >= 0 && (hi ?? 0) <= 0
+}
+
+/** Tests the text in the runtime locale, and the plain text of the type. Case is ignored. */
+function matchesText<T>(type: ColumnType<T>, value: T, op: TextOp, input: unknown): boolean {
+  const needle = String(input ?? '').toLowerCase()
+  const shown = type.format(value).toLowerCase()
+  const texts = type.plain ? [shown, type.plain(value).toLowerCase()] : [shown]
+  switch (op) {
+    case 'contains':
+      return texts.some(t => t.includes(needle))
+    case 'startsWith':
+      return texts.some(t => t.startsWith(needle))
+    case 'endsWith':
+      return texts.some(t => t.endsWith(needle))
+  }
+}
+
+/** True for a value that a sort, a filter and a sum use: not blank, and of the type. */
+const isTyped = <T>(type: ColumnType<T>, value: unknown): value is T =>
+  !isEmpty(value) && type.isValue(value)
+
 /** True when the value passes the filter. A value that is not blank fails only `blank`. */
 export function matchesFilter<T>(
   type: ColumnType<T>,
@@ -90,46 +148,20 @@ export function matchesFilter<T>(
 ): boolean {
   if (filter.op === 'blank') return isEmpty(value)
   if (filter.op === 'notBlank') return !isEmpty(value)
-  if (isEmpty(value) || !type.isValue(value)) return false
-  const cmp = (x: unknown) => {
-    const o = operand(type, x)
-    return o === undefined ? undefined : type.compare(value, o)
-  }
-  const needle = String(filter.value ?? '').toLowerCase()
-  const texts = () => {
-    const shown = type.format(value).toLowerCase()
-    return type.plain ? [shown, type.plain(value).toLowerCase()] : [shown]
-  }
+  if (!isTyped(type, value)) return false
   switch (filter.op) {
-    case 'eq':
-      return cmp(filter.value) === 0
-    case 'ne':
-      return cmp(filter.value) !== 0
-    case 'lt':
-      return (cmp(filter.value) ?? 0) < 0
-    case 'lte':
-      return (cmp(filter.value) ?? 1) <= 0
-    case 'gt':
-      return (cmp(filter.value) ?? 0) > 0
-    case 'gte':
-      return (cmp(filter.value) ?? -1) >= 0
     case 'in':
-    case 'notIn': {
-      const list = isArray(filter.value) ? filter.value : []
-      return list.some(x => cmp(x) === 0) === (filter.op === 'in')
-    }
-    case 'between': {
-      const [min, max] = isArray(filter.value) ? filter.value : []
-      const lo = isEmpty(min) ? undefined : cmp(min)
-      const hi = isEmpty(max) ? undefined : cmp(max)
-      return (lo === undefined || lo >= 0) && (hi === undefined || hi <= 0)
-    }
+      return isInList(type, value, filter.value)
+    case 'notIn':
+      return !isInList(type, value, filter.value)
+    case 'between':
+      return matchesBetween(type, value, filter.value)
     case 'contains':
-      return texts().some(t => t.includes(needle))
     case 'startsWith':
-      return texts().some(t => t.startsWith(needle))
     case 'endsWith':
-      return texts().some(t => t.endsWith(needle))
+      return matchesText(type, value, filter.op, filter.value)
+    default:
+      return matchesOrder(filter.op, compareTo(type, value, filter.value))
   }
 }
 
@@ -147,6 +179,10 @@ const isJoin = (v: unknown): v is { op: 'and' | 'or'; nodes: readonly unknown[] 
 
 const isNot = (v: unknown): v is { op: 'not'; node: unknown } =>
   isPlainObject(v) && v['op'] === 'not' && isPlainObject(v['node'])
+
+/** A leaf that needs a value and has none. */
+const isEmptyLeaf = (leaf: Record<PropertyKey, unknown>) =>
+  leaf['op'] !== 'blank' && leaf['op'] !== 'notBlank' && isEmpty(leaf['value'])
 
 /** True for a typed filter or a tree of them. */
 export function isTypedFilterTree(value: unknown): value is TypedFilterTree {
@@ -212,10 +248,10 @@ export function columnType<T, D extends object & { meta?: object }>(
   def: D,
 ): TypedColumnDef<T, D> {
   const compare = (a: unknown, b: unknown) => {
-    const an = isEmpty(a) || !type.isValue(a)
-    const bn = isEmpty(b) || !type.isValue(b)
-    if (an || bn) return an === bn ? 0 : an ? 1 : -1
-    return type.compare(a as T, b as T)
+    const aIsTyped = isTyped(type, a)
+    const bIsTyped = isTyped(type, b)
+    if (aIsTyped && bIsTyped) return type.compare(a, b)
+    return Number(bIsTyped) - Number(aIsTyped)
   }
   const sum = type.sum?.bind(type)
   return {
@@ -229,12 +265,7 @@ export function columnType<T, D extends object & { meta?: object }>(
       {
         // A tree stays: only an empty leaf removes the filter.
         autoRemove: (filter: unknown) =>
-          !isPlainObject(filter) ||
-          (!isJoin(filter) &&
-            !isNot(filter) &&
-            filter['op'] !== 'blank' &&
-            filter['op'] !== 'notBlank' &&
-            isEmpty(filter['value'])),
+          !isPlainObject(filter) || (!isJoin(filter) && !isNot(filter) && isEmptyLeaf(filter)),
       },
     ),
     // An inline definition, not a registry name: the type cannot know the table's registry.
@@ -243,7 +274,7 @@ export function columnType<T, D extends object & { meta?: object }>(
         const values = context.rows.map(r => context.getValue(r))
         // A value that is not of the type has no part in the sum, as in a sort and a filter.
         return sum
-          ? sum(values.filter(v => !isEmpty(v) && type.isValue(v)) as T[])
+          ? sum(values.filter((v): v is T => isTyped(type, v)))
           : values.filter(v => !isEmpty(v)).length
       },
     },
