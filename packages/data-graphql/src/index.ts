@@ -101,7 +101,7 @@ export function relayDataSource<Node, Data = unknown>(
       }
       const edges = connection.edges.filter(is.truthy)
       const { pageInfo } = connection
-      const out: RowsResponse<Node> = { rows: edges.map(edge => edge.node) }
+      const out: RowsResponse<Node> = { rows: edges.map(edge => edge.node).filter(is.truthy) }
       const next = pageInfo.endCursor ?? edges.at(-1)?.cursor
       const prev = pageInfo.startCursor ?? edges[0]?.cursor
       const cursor: RowsResponse['cursor'] = {}
