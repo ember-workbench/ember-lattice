@@ -1,5 +1,5 @@
 import is from '@sindresorhus/is'
-import { applyGridState, gridState } from './grid-state.ts'
+import { applyGridState, gridState, TABLE_KEYS } from './grid-state.ts'
 import type { GridState, GridStateHost, TableLike } from './grid-state.ts'
 import { consoleWarn, sameJson } from './internal.ts'
 import type { StateStore } from './stores.ts'
@@ -104,7 +104,11 @@ export function persistGridState(
 
 function persistTable(table: TableLike, options: PersistOptions): Persistence {
   const { key, stores, host, wait = 300, warn = consoleWarn } = options
-  const defaults = gridState(table, host)
+  // A slice with no value, such as `globalFilter`, is a default too: a state without it clears it.
+  const unset = Object.fromEntries(
+    TABLE_KEYS.filter(slice => slice in table.atoms).map(slice => [slice, undefined]),
+  )
+  const defaults: GridState = { ...unset, ...gridState(table, host) }
   const current = () => withoutDefaults(gridState(table, host), defaults)
   let last = current()
   let timer: ReturnType<typeof setTimeout> | undefined
