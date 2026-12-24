@@ -44,9 +44,10 @@ const isOp = (value: unknown): value is FilterOp =>
   is.string(value) && (FILTER_OPS as readonly string[]).includes(value)
 
 /**
- * One column filter value to one filter leaf. The convention (ADR 0010):
+ * One column filter value to a filter node. The convention (ADR 0010):
  * a string is `contains`, a number or a boolean is `eq`, an array is `in`, and
- * `{ op, value? }` is that op. An empty value is no filter.
+ * `{ op, value? }` is that op. An empty value is no filter. The filter UI also writes trees, for
+ * example a set filter with the blanks: `and`, `or` and `not` keep their nodes that are filters.
  */
 export function columnFilterNode(column: string, value: unknown): FilterNode | null {
   if (is.string(value)) return value === '' ? null : { column, op: 'contains', value }
@@ -54,6 +55,15 @@ export function columnFilterNode(column: string, value: unknown): FilterNode | n
   if (is.array(value)) {
     const list = value.filter(isScalar)
     return list.length === 0 ? null : { column, op: 'in', value: list }
+  }
+  if (is.plainObject(value) && (value['op'] === 'and' || value['op'] === 'or')) {
+    const nodes = is.array(value['nodes']) ? value['nodes'] : []
+    const kept = nodes.map(node => treeNode(column, node)).filter(is.truthy)
+    return kept.length === 0 ? null : { op: value['op'], nodes: kept }
+  }
+  if (is.plainObject(value) && value['op'] === 'not') {
+    const node = treeNode(column, value['node'])
+    return node && { op: 'not', node }
   }
   if (is.plainObject(value) && isOp(value['op'])) {
     const op = value['op']
@@ -71,6 +81,20 @@ export function columnFilterNode(column: string, value: unknown): FilterNode | n
   return null
 }
 
+/** A node of a filter tree. A leaf names its own column, else it is on the filtered column. */
+function treeNode(column: string, node: unknown): FilterNode | null {
+  if (!is.plainObject(node)) return null
+  return columnFilterNode(is.string(node['column']) ? node['column'] : column, node)
+}
+
+/** The global filter: a text, or the quick filter text and the advanced filter tree of the UI. */
+function globalFilterParts(value: unknown): { search?: string; advanced?: FilterNode | null } {
+  if (is.string(value)) return { search: value }
+  if (!is.plainObject(value)) return {}
+  const quick = value['quick']
+  return { search: is.string(quick) ? quick : '', advanced: treeNode('', value['advanced']) }
+}
+
 export function toRowsRequest(state: QueryState, options: RequestOptions): RowsRequest {
   const page = state.pagination
   const range =
@@ -78,9 +102,11 @@ export function toRowsRequest(state: QueryState, options: RequestOptions): RowsR
     (page
       ? { start: page.pageIndex * page.pageSize, end: (page.pageIndex + 1) * page.pageSize }
       : { start: 0, end: 100 })
-  const leaves = (state.columnFilters ?? [])
-    .map(f => columnFilterNode(f.id, f.value))
-    .filter(is.truthy)
+  const { search, advanced } = globalFilterParts(state.globalFilter)
+  const leaves = [
+    ...(state.columnFilters ?? []).map(f => columnFilterNode(f.id, f.value)),
+    advanced,
+  ].filter(is.truthy)
   const request: RowsRequest = {
     v: 1,
     range,
@@ -93,8 +119,7 @@ export function toRowsRequest(state: QueryState, options: RequestOptions): RowsR
     aggregate: (options.aggregate ?? []).map(a => ({ ...a, as: a.column })),
   }
   // The parser rejects a key with no value, so an optional key is set only with a value.
-  if (is.string(state.globalFilter) && state.globalFilter !== '')
-    request.search = state.globalFilter
+  if (search) request.search = search
   if (options.pivot) request.pivot = options.pivot
   if (options.columns) request.columns = options.columns
   if (options.count) request.count = true
