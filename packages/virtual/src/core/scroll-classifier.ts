@@ -17,7 +17,7 @@ import { approxEqual } from './utils.ts'
 //                    scroll event reported it
 //   external         anything else: the user, a fling, a smooth animation
 //                    frame
-type ScrollEventKind =
+export type ScrollEventKind =
   'spurious' | 'readBack' | 'clampedReadBack' | 'clampedEcho' | 'restEcho' | 'external'
 
 export interface ScrollEventInput {
@@ -48,16 +48,53 @@ export interface ScrollEventInput {
   ownWriteAt: number | null
 }
 
-export function classifyScrollEvent({
+// Lattice: within the 1.5px that a browser can round a write by.
+const isNear = (offset: number, at: number) => Math.abs(offset - at) < 1.5
+
+// Lattice: whether a report is our non-smooth write, clamped. `max` is the element's max in
+// layout coordinates.
+function isClampedWrite(
+  offset: number,
+  write: { target: number; lowMaxes?: Array<number> },
+  max: number | null,
+): boolean {
+  // A non-smooth write past the element's max reads back at the max: ours,
+  // clamped because the sizer shrank between the write and the report (rows
+  // above the target measured smaller in a same-task render, #1310). The
+  // element is where it says. A finger that drags to the max while such a
+  // write is pending (iOS ignored it) is read the same way; the command then
+  // retires at the next frame, its target clamped to the same max.
+  if (max !== null && write.target > max + 0.5 && isNear(offset, max)) return true
+  // The same, clamped to a smaller max than the element's current one: the
+  // sizer shrank below the target after the write (rows measured smaller,
+  // a count change) and the browser clamped there, then it grew back, all
+  // before the report. The clamp lands on one of those maxima; a position
+  // between them is not one.
+  return write.lowMaxes?.some(low => isNear(offset, low)) ?? false
+}
+
+// Lattice: an event that is not the first report of a pending write.
+function classifyReport({
   offset,
   isScrolling,
-  elementMax,
-  holdOffset,
-  scrollOffset,
-  pendingWrite,
   clampedMaxAtWrite,
   ownWriteAt,
 }: ScrollEventInput): ScrollEventKind {
+  if (clampedMaxAtWrite !== null && isNear(offset, clampedMaxAtWrite)) {
+    return 'clampedEcho'
+  }
+  // A write is reported again when the element comes to rest: `scrollend`
+  // follows its scroll event in the same frame's scroll steps, before
+  // reconcile; the fallback follows it after `isScrollingResetDelay`.
+  // Nothing has moved the element in between.
+  if (!isScrolling && ownWriteAt !== null && isNear(offset, ownWriteAt)) {
+    return 'restEcho'
+  }
+  return 'external'
+}
+
+export function classifyScrollEvent(event: ScrollEventInput): ScrollEventKind {
+  const { offset, isScrolling, elementMax, holdOffset, scrollOffset, pendingWrite } = event
   // A scroll event that reports movement but lands on the offset we already
   // hold — and isn't a self-write read-back — is a spurious no-op re-emit
   // that Safari/Firefox fire after a re-render's layout (Chrome doesn't).
@@ -66,47 +103,12 @@ export function classifyScrollEvent({
   if (isScrolling && pendingWrite === null && offset === scrollOffset) {
     return 'spurious'
   }
-  if (pendingWrite !== null && Math.abs(offset - pendingWrite.target) < 1.5) {
-    return 'readBack'
+  if (pendingWrite !== null) {
+    if (isNear(offset, pendingWrite.target)) return 'readBack'
+    const max = elementMax === null ? null : elementMax + holdOffset
+    if (!pendingWrite.smooth && isClampedWrite(offset, pendingWrite, max)) return 'clampedReadBack'
   }
-  // A non-smooth write past the element's max reads back at the max: ours,
-  // clamped because the sizer shrank between the write and the report (rows
-  // above the target measured smaller in a same-task render, #1310). The
-  // element is where it says. A finger that drags to the max while such a
-  // write is pending (iOS ignored it) is read the same way; the command then
-  // retires at the next frame, its target clamped to the same max.
-  if (
-    pendingWrite !== null &&
-    !pendingWrite.smooth &&
-    elementMax !== null &&
-    pendingWrite.target > elementMax + holdOffset + 0.5 &&
-    Math.abs(offset - (elementMax + holdOffset)) < 1.5
-  ) {
-    return 'clampedReadBack'
-  }
-  // The same, clamped to a smaller max than the element's current one: the
-  // sizer shrank below the target after the write (rows measured smaller,
-  // a count change) and the browser clamped there, then it grew back, all
-  // before the report. The clamp lands on one of those maxima; a position
-  // between them is not one.
-  if (
-    pendingWrite !== null &&
-    !pendingWrite.smooth &&
-    pendingWrite.lowMaxes?.some(max => Math.abs(offset - max) < 1.5)
-  ) {
-    return 'clampedReadBack'
-  }
-  if (clampedMaxAtWrite !== null && Math.abs(offset - clampedMaxAtWrite) < 1.5) {
-    return 'clampedEcho'
-  }
-  // A write is reported again when the element comes to rest: `scrollend`
-  // follows its scroll event in the same frame's scroll steps, before
-  // reconcile; the fallback follows it after `isScrollingResetDelay`.
-  // Nothing has moved the element in between.
-  if (!isScrolling && ownWriteAt !== null && Math.abs(offset - ownWriteAt) < 1.5) {
-    return 'restEcho'
-  }
-  return 'external'
+  return classifyReport(event)
 }
 
 // Where an in-flight scroll command is in its lifecycle, which decides how
@@ -193,6 +195,20 @@ export interface ScrollSample {
 
 const FLING_WINDOW_MS = 40
 
+// Lattice: the index of the last sample at least one window before the sample at `end`, or -1.
+function windowStart(samples: ReadonlyArray<ScrollSample>, end: number): number {
+  let i = end - 1
+  while (i >= 0 && samples[end]!.t - samples[i]!.t < FLING_WINDOW_MS) i--
+  return i
+}
+
+// Lattice: the speed between two samples in px/ms, or null when one is missing.
+function speed(samples: ReadonlyArray<ScrollSample>, from: number, to: number): number | null {
+  const a = samples[from]
+  const b = samples[to]
+  return a && b ? (b.offset - a.offset) / (b.t - a.t) : null
+}
+
 // Whether the scroll sped up: a finger flicked again or dragged on during a
 // fling. iOS fires no touch events for a touch that lands on a fling
 // (#1307), so this, and a turn against the fling, is all that shows it.
@@ -202,18 +218,10 @@ const FLING_WINDOW_MS = 40
 // On an iPhone (27.0.1) the flicks read 2.4–6× faster than the window before
 // and at least 1.5px/ms more, momentum alone at most 1.7× (#1307).
 export function flingSpedUp(samples: ReadonlyArray<ScrollSample>): boolean {
-  const last = samples[samples.length - 1]
-  if (last === undefined) return false
-  let j = samples.length - 2
-  while (j >= 0 && last.t - samples[j]!.t < FLING_WINDOW_MS) j--
-  if (j < 0) return false
-  const mid = samples[j]!
-  let k = j - 1
-  while (k >= 0 && mid.t - samples[k]!.t < FLING_WINDOW_MS) k--
-  if (k < 0) return false
-  const first = samples[k]!
-  const recent = (last.offset - mid.offset) / (last.t - mid.t)
-  const before = (mid.offset - first.offset) / (mid.t - first.t)
+  const mid = windowStart(samples, samples.length - 1)
+  const recent = speed(samples, mid, samples.length - 1)
+  const before = speed(samples, windowStart(samples, mid), mid)
+  if (recent === null || before === null) return false
   return (
     recent * before >= 0 &&
     Math.abs(recent) >= 2 * Math.abs(before) &&
@@ -228,11 +236,7 @@ export function flingSpedUp(samples: ReadonlyArray<ScrollSample>): boolean {
 // touch events, and iOS undoes a write made under it. A tap in the last
 // pixels of a fling reads as its end.
 export function flingCaught(samples: ReadonlyArray<ScrollSample>): boolean {
-  const last = samples[samples.length - 1]
-  if (last === undefined) return false
-  let j = samples.length - 2
-  while (j >= 0 && last.t - samples[j]!.t < FLING_WINDOW_MS) j--
-  if (j < 0) return false
-  const from = samples[j]!
-  return Math.abs(last.offset - from.offset) / (last.t - from.t) >= 0.05
+  const last = samples.length - 1
+  const at = speed(samples, windowStart(samples, last), last)
+  return at !== null && Math.abs(at) >= 0.05
 }

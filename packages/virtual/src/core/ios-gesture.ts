@@ -166,21 +166,24 @@ export class IosGesture {
     if (isScrolling && this._touch?.phase === 'tail') {
       this._openTail(this._touch.moved || !ownReadBack, false)
     } else if (this._touch?.phase === 'lateFling') {
-      // A drag's fling reporting after its tail closed reopens it.
-      if (this.host.now() > this._touch.until) {
-        this._touch = null
-      } else if (external && isScrolling && moved) {
-        this._openTail(true, false)
-      }
+      this._readLateFling(this._touch.until, external && isScrolling && moved)
     }
     // A finger that moved the content is dragging. Our own write landing
     // under a resting finger is not, and neither is a report at rest that
     // leaves the position where it was.
-    if (!ownReadBack && isScrolling && moved && this._touch?.phase === 'down') {
-      this._touch.moved = true
-      return true
+    const dragged = !ownReadBack && isScrolling && moved
+    if (!dragged || this._touch?.phase !== 'down') return false
+    this._touch.moved = true
+    return true
+  }
+
+  // A drag's fling reporting after its tail closed reopens it.
+  private _readLateFling(until: number, flung: boolean) {
+    if (this.host.now() > until) {
+      this._touch = null
+    } else if (flung) {
+      this._openTail(true, false)
     }
-    return false
   }
 
   touchStart = () => {
