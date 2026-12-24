@@ -276,3 +276,25 @@ def test_the_path_child_count_runs_on_mysql() -> None:
     run = _Run(q, parsed, conn)
     sql = str(run.tree_count(run.scope()).compile(dialect=mysql.dialect()))
     assert "concat(" in sql and "AS CHAR)" in sql
+
+
+def test_a_float_that_json_cannot_hold_is_null() -> None:
+    e = sa.create_engine("sqlite://")
+    meta = sa.MetaData()
+    t = sa.Table(
+        "readings",
+        meta,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("v", sa.Float),
+    )
+    cols: list[dict[str, Any]] = [
+        {"name": "id", "type": "number", "key": True},
+        {"name": "v", "type": "number", "sort": True, "aggregate": ["max"]},
+    ]
+    with e.begin() as c:
+        meta.create_all(c)
+        c.execute(t.insert(), [{"id": 1, "v": 1.5}, {"id": 2, "v": float("inf")}])
+        aggregate = [{"column": "v", "fn": "max", "as": "top"}]
+        res = RowsQuery(t, columns=cols)(req(aggregate=aggregate), c)
+    assert res["rows"] == [{"id": 1, "v": 1.5}, {"id": 2, "v": None}]
+    assert res["total"] == {"top": None}

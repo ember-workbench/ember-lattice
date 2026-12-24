@@ -11,6 +11,7 @@ label is a name that this module makes (`c0`, `a1`, `p2`), never a client string
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -196,6 +197,9 @@ class _Run:
             return int(v) if v == v.to_integral_value() else float(v)
         if isinstance(v, datetime | date):
             return v.isoformat()
+        if isinstance(v, float) and not math.isfinite(v):
+            # JSON has no NaN and no Infinity. `JSON.stringify` writes null.
+            return None
         return v
 
     # Expressions
