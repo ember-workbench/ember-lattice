@@ -67,7 +67,15 @@ function loadWasm(wasm: IronCalcOptions['wasm']): Promise<void> {
     initSync({ module: wasm })
     return Promise.resolve()
   }
-  return (loaded ??= init().then(() => undefined))
+  loaded ??= init().then(
+    () => undefined,
+    (error: unknown) => {
+      // The next engine can try again, for example when the network is back.
+      loaded = undefined
+      throw error
+    },
+  )
+  return loaded
 }
 
 /** Loads the IronCalc WASM module and gives a new engine. */
