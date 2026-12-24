@@ -8,7 +8,11 @@ import { ember } from '@harnessed-ts/ember'
 import { SheetHarness } from '@ember-lattice/test-support'
 import { Render } from '@ember-marquetry/ember'
 import type { Spec } from '@ember-marquetry/core'
-import { createLatticeSheetRegistry, latticeSheetCatalog } from '@ember-lattice/marquetry/sheet'
+import {
+  createLatticeSheetRegistry,
+  latticeSheetCatalog,
+  toWorkbook,
+} from '@ember-lattice/marquetry/sheet'
 import { MiniEngine } from 'test-app/sheet/mini-engine'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 
@@ -51,6 +55,53 @@ module('Marquetry | LatticeSheet', function (hooks) {
     assert.deepEqual(
       latticeSheetCatalog.validate(bad).map(issue => issue.elementId),
       ['sheet'],
+    )
+  })
+
+  test('toWorkbook gives the cells, the formulas and the refs outside each sheet', function (assert) {
+    const cells = [
+      { ref: 'A1', value: null },
+      { ref: 'b2', formula: '=A1', value: 5, format: '0' },
+      { ref: 'A2', format: '0.0' },
+      { ref: 'B1' },
+      { ref: 'C1', value: 1 },
+      { ref: 'A3', formula: '=A1' },
+      { ref: 'A', value: 1 },
+    ]
+    assert.deepEqual(
+      toWorkbook([
+        { name: 'One', rows: 2, cols: 2, cells },
+        { name: 'Two', rows: 3, cols: 1, cells: [{ ref: 'A3', formula: '=1' }] },
+      ]),
+      {
+        doc: {
+          sheets: [
+            {
+              id: 's1',
+              name: 'One',
+              rows: ['r1', 'r2'],
+              cols: ['c1', 'c2'],
+              cells: [
+                { row: 'r1', col: 'c1', value: null },
+                { row: 'r2', col: 'c2', format: '0' },
+                { row: 'r2', col: 'c1', format: '0.0' },
+              ],
+            },
+            {
+              id: 's2',
+              name: 'Two',
+              rows: ['r1', 'r2', 'r3'],
+              cols: ['c1'],
+              cells: [{ row: 'r3', col: 'c1' }],
+            },
+          ],
+        },
+        formulas: [
+          { sheet: 's1', row: 'r2', col: 'c2', formula: '=A1' },
+          { sheet: 's2', row: 'r3', col: 'c1', formula: '=1' },
+        ],
+        dropped: ['One!C1', 'One!A3', 'One!A'],
+      },
     )
   })
 
