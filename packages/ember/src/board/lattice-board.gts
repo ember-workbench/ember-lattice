@@ -705,6 +705,9 @@ export default class LatticeBoard<
 
   /** Drop a card: call @onMove, and show the new place while its promise is in progress. */
   private commit(card: Held<T, K>, to: Place<K>) {
+    // The item of the data now: `@items` can change while the user holds the card.
+    const item = this.itemById.get(card.id)
+    if (item === undefined) return this.cancel(card)
     const token = this.setOverride(card.id, to)
     this.message = this.l.t('board.dropped', { card: card.name, ...this.where(to) })
     this.land(card.id)
@@ -729,7 +732,7 @@ export default class LatticeBoard<
     let result: unknown
     try {
       result = this.args.onMove?.(
-        card.item,
+        item,
         to.lane,
         to.index,
         card.from.lane,

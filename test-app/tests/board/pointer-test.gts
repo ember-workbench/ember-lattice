@@ -7,6 +7,7 @@ import {
   find,
   findAll,
   render,
+  settled,
   triggerEvent,
   triggerKeyEvent,
   waitUntil,
@@ -263,6 +264,77 @@ module('Board | pointer', function (hooks) {
     await triggerEvent(document, 'pointermove', { ...touch, ...target })
     await triggerEvent(document, 'pointerup', { ...touch, ...target })
     assert.deepEqual(data.calls, [{ id: 'todo-0', toLane: 'doing', toIndex: 1, fromLane: 'todo' }])
+    await a11yAuditChecked()
+  })
+
+  test('a card that leaves @items during a drag does not move, and a message says so', async function (assert) {
+    const data = new IssueBoard(makeIssues(3))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        <LatticeBoard
+          @items={{data.issues}}
+          @label="Issues"
+          @getItemId={{issueId}}
+          @lanes={{STATUSES}}
+          @laneOf={{statusOf}}
+          @laneLabel={{statusLabel}}
+          @onMove={{data.move}}
+          @estimateSize={{40}}
+          as |issue|
+        >
+          <IssueCard @issue={{issue}} />
+        </LatticeBoard>
+      </template>,
+    )
+    const start = center(card('todo-0'))
+    await down(card('todo-0'))
+    await move({ clientX: start.clientX + 10, clientY: start.clientY })
+    data.issues = data.issues.filter(issue => issue.id !== 'todo-0')
+    await settled()
+    const target = above(card('doing-1'))
+    await move(target)
+    await up(target)
+    assert.deepEqual(data.calls, [], 'no move of a card that is gone')
+    assert.dom('.lt-board-drag-preview').doesNotExist()
+    assert.dom('.lt-board-live').hasText('Move canceled. To do 0 is not on the board.')
+    await a11yAuditChecked()
+  })
+
+  test('a drop gives @onMove the item of @items now', async function (assert) {
+    const data = new IssueBoard(makeIssues(3))
+    await render(
+      <template>
+        <ListStyles />
+        <BoardStyles />
+        <LatticeBoard
+          @items={{data.issues}}
+          @label="Issues"
+          @getItemId={{issueId}}
+          @lanes={{STATUSES}}
+          @laneOf={{statusOf}}
+          @laneLabel={{statusLabel}}
+          @onMove={{data.move}}
+          @estimateSize={{40}}
+          as |issue|
+        >
+          <IssueCard @issue={{issue}} />
+        </LatticeBoard>
+      </template>,
+    )
+    const start = center(card('todo-0'))
+    await down(card('todo-0'))
+    await move({ clientX: start.clientX + 10, clientY: start.clientY })
+    // Another user changes the title during the drag.
+    data.issues = data.issues.map(issue =>
+      issue.id === 'todo-0' ? { ...issue, title: 'New title' } : issue,
+    )
+    await settled()
+    const target = above(card('doing-1'))
+    await move(target)
+    await up(target)
+    assert.strictEqual(data.issues.find(issue => issue.id === 'todo-0')?.title, 'New title')
     await a11yAuditChecked()
   })
 })
