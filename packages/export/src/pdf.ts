@@ -1,6 +1,6 @@
 // PDF through pdf-lib (spike S9). pdf-lib loads on demand, at the first call.
 import is from '@sindresorhus/is'
-import type { PDFFont, PDFPage } from 'pdf-lib'
+import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib'
 import type { ExportCell, ExportSheet } from './sheet'
 
 export interface PdfOptions {
@@ -26,39 +26,66 @@ const PX = 0.75
 const MIN_ADVANCE = 0.15
 const ELLIPSIS = '…'
 
-/**
- * Writes the sheet as a paged table. The header rows repeat on each page. The columns keep
- * their grid widths, or shrink in proportion when the table is wider than the page. Text that
- * does not fit is cut with an ellipsis.
- */
-export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promise<Uint8Array> {
-  const { PDFDocument, PageSizes, StandardFonts } = await import('pdf-lib')
-  const { pageSize = 'A4', orientation = 'portrait', title, fontSize = 9 } = options
-  const doc = await PDFDocument.create()
-  if (title) doc.setTitle(title)
-  const regular = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0)
 
-  const [short, long] = [...(is.array(pageSize) ? pageSize : PageSizes[pageSize])].sort(
-    (a, b) => a - b,
-  ) as [number, number]
-  const size: [number, number] = orientation === 'landscape' ? [long, short] : [short, long]
+/** The place and the size of each part of the table, in points. */
+interface Layout {
+  fontSize: number
+  rowHeight: number
+  /** The width and the height of the page. */
+  size: [number, number]
+  tableWidth: number
+  /** The width of the line under the header: the table can be narrower than the page. */
+  lineWidth: number
+  widths: number[]
+  lefts: number[]
+}
+
+function layoutOf(sheet: ExportSheet, size: [number, number], fontSize: number): Layout {
   const tableWidth = size[0] - 2 * MARGIN
-  const natural = sheet.columns.reduce((sum, column) => sum + column.width * PX, 0)
+  const natural = sheet.columns.reduce((total, column) => total + column.width * PX, 0)
   const scale = natural > tableWidth ? tableWidth / natural : 1
   const widths = sheet.columns.map(column => column.width * PX * scale)
-  const lefts = widths.map((_, c) => MARGIN + widths.slice(0, c).reduce((a, b) => a + b, 0))
-  const rowHeight = fontSize * 1.6
+  const lefts: number[] = []
+  let left = 0
+  for (const width of widths) {
+    lefts.push(MARGIN + left)
+    left += width
+  }
+  return {
+    fontSize,
+    rowHeight: fontSize * 1.6,
+    size,
+    tableWidth,
+    lineWidth: tableWidth * Math.min(1, natural / tableWidth),
+    widths,
+    lefts,
+  }
+}
+
+interface Fonts {
+  regular: PDFFont
+  bold: PDFFont
+}
+
+/** Changes a text to what a font can write, and cuts it to a width. */
+class TextFitter {
+  private readonly charset: Set<number>
 
   // shortcut: the standard fonts have WinAnsi glyphs only; other characters become `?`. Embed a
   // Unicode font with fontkit for CJK and other scripts.
-  const charset = new Set(regular.getCharacterSet())
-  const clean = (text: string) =>
-    [...text.replace(/[\r\n\t]+/g, ' ')]
-      .map(ch => (charset.has(ch.codePointAt(0)!) ? ch : '?'))
+  constructor(font: PDFFont) {
+    this.charset = new Set(font.getCharacterSet())
+  }
+
+  private clean(text: string): string {
+    return [...text.replace(/[\r\n\t]+/g, ' ')]
+      .map(ch => (this.charset.has(ch.codePointAt(0)!) ? ch : '?'))
       .join('')
-  const fit = (text: string, font: PDFFont, width: number, at = fontSize) => {
-    let out = clean(text)
+  }
+
+  fit(text: string, font: PDFFont, width: number, at: number): string {
+    let out = this.clean(text)
     const most = Math.ceil(Math.max(width, 0) / (at * MIN_ADVANCE)) + 1
     if (out.length > most) out = out.slice(0, most)
     else if (font.widthOfTextAtSize(out, at) <= width) return out
@@ -67,62 +94,126 @@ export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promi
     }
     return out + ELLIPSIS
   }
+}
 
-  let page: PDFPage
-  let y = 0
-  const draw = (text: string, x: number, width: number, font: PDFFont, end = false) => {
-    const shown = fit(text, font, width - 2 * PADDING)
-    if (shown === '' || shown === ELLIPSIS) return
-    const textX = end ? x + width - PADDING - font.widthOfTextAtSize(shown, fontSize) : x + PADDING
-    page.drawText(shown, { x: textX, y: y - fontSize - 2, size: fontSize, font })
+/** Draws the table from the top of the first page down, and adds the pages. */
+class PdfTable {
+  private readonly text: TextFitter
+  private page: PDFPage
+  private y: number
+
+  constructor(
+    private readonly doc: PDFDocument,
+    private readonly sheet: ExportSheet,
+    private readonly layout: Layout,
+    private readonly fonts: Fonts,
+  ) {
+    this.text = new TextFitter(fonts.regular)
+    this.page = doc.addPage(layout.size)
+    this.y = layout.size[1] - MARGIN
   }
-  const line = () =>
-    page.drawLine({
-      start: { x: MARGIN, y },
-      end: { x: MARGIN + tableWidth * Math.min(1, natural / tableWidth), y },
-      thickness: 0.5,
+
+  title(title: string) {
+    const { tableWidth, fontSize } = this.layout
+    const size = fontSize * 1.4
+    this.page.drawText(this.text.fit(title, this.fonts.bold, tableWidth, size), {
+      x: MARGIN,
+      y: this.y - size,
+      size,
+      font: this.fonts.bold,
     })
-  const header = () => {
-    for (const groups of sheet.headerGroups) {
-      for (const group of groups) {
-        const width = widths.slice(group.start, group.start + group.span).reduce((a, b) => a + b, 0)
-        draw(group.label, lefts[group.start]!, width, bold)
+    this.y -= fontSize * 2.4
+  }
+
+  header() {
+    const { lefts, widths, rowHeight } = this.layout
+    const font = this.fonts.bold
+    for (const groups of this.sheet.headerGroups) {
+      for (const { label, start, span } of groups) {
+        this.draw({
+          text: label,
+          x: lefts[start]!,
+          width: sum(widths.slice(start, start + span)),
+          font,
+        })
       }
-      y -= rowHeight
+      this.y -= rowHeight
     }
-    sheet.columns.forEach((column, c) => draw(column.header, lefts[c]!, widths[c]!, bold))
-    y -= rowHeight
-    line()
+    this.sheet.columns.forEach((column, c) =>
+      this.draw({ text: column.header, x: lefts[c]!, width: widths[c]!, font }),
+    )
+    this.y -= rowHeight
+    this.line()
   }
-  const newPage = (first: boolean) => {
-    page = doc.addPage(size)
-    y = size[1] - MARGIN
-    if (first && title) {
-      page.drawText(fit(title, bold, tableWidth, fontSize * 1.4), {
-        x: MARGIN,
-        y: y - fontSize * 1.4,
-        size: fontSize * 1.4,
-        font: bold,
-      })
-      y -= fontSize * 2.4
+
+  private row(cells: ExportCell[], font: PDFFont, level = 0) {
+    const { lefts, widths, rowHeight, size } = this.layout
+    if (this.y - rowHeight < MARGIN) {
+      this.page = this.doc.addPage(size)
+      this.y = size[1] - MARGIN
+      this.header()
     }
-    header()
-  }
-  const row = (cells: ExportCell[], font: PDFFont, level = 0) => {
-    if (y - rowHeight < MARGIN) newPage(false)
     cells.forEach((cell, c) => {
       const indent = c === 0 ? level * INDENT : 0
       const end = is.number(cell.value)
-      draw(cell.text, lefts[c]! + indent, widths[c]! - indent, font, end)
+      this.draw({ text: cell.text, x: lefts[c]! + indent, width: widths[c]! - indent, font, end })
     })
-    y -= rowHeight
+    this.y -= rowHeight
   }
 
-  newPage(true)
-  for (const data of sheet.rows) row(data.cells, data.group ? bold : regular, data.level)
-  if (sheet.totals) {
-    line()
-    row(sheet.totals, bold)
+  /** The rows, then the totals row under a line. */
+  body() {
+    const { regular, bold } = this.fonts
+    for (const { cells, group, level } of this.sheet.rows) {
+      this.row(cells, group ? bold : regular, level)
+    }
+    if (this.sheet.totals) {
+      this.line()
+      this.row(this.sheet.totals, bold)
+    }
   }
+
+  private line() {
+    this.page.drawLine({
+      start: { x: MARGIN, y: this.y },
+      end: { x: MARGIN + this.layout.lineWidth, y: this.y },
+      thickness: 0.5,
+    })
+  }
+
+  private draw(cell: { text: string; x: number; width: number; font: PDFFont; end?: boolean }) {
+    const { text, x, width, font, end = false } = cell
+    const { fontSize } = this.layout
+    const shown = this.text.fit(text, font, width - 2 * PADDING, fontSize)
+    if (shown === '' || shown === ELLIPSIS) return
+    const textX = end ? x + width - PADDING - font.widthOfTextAtSize(shown, fontSize) : x + PADDING
+    this.page.drawText(shown, { x: textX, y: this.y - fontSize - 2, size: fontSize, font })
+  }
+}
+
+/** The page size in points, with the short side first in portrait. */
+function pageSizeOf(size: readonly number[], orientation: PdfOptions['orientation']) {
+  const [short, long] = [...size].sort((a, b) => a - b) as [number, number]
+  return (orientation === 'landscape' ? [long, short] : [short, long]) as [number, number]
+}
+
+/**
+ * Writes the sheet as a paged table. The header rows repeat on each page. The columns keep
+ * their grid widths, or shrink in proportion when the table is wider than the page. Text that
+ * does not fit is cut with an ellipsis.
+ */
+export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promise<Uint8Array> {
+  const { PDFDocument, PageSizes, StandardFonts } = await import('pdf-lib')
+  const { pageSize = 'A4', orientation, title, fontSize = 9 } = options
+  const doc = await PDFDocument.create()
+  if (title) doc.setTitle(title)
+  const regular = await doc.embedFont(StandardFonts.Helvetica)
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  const size = pageSizeOf(is.array(pageSize) ? pageSize : PageSizes[pageSize], orientation)
+
+  const table = new PdfTable(doc, sheet, layoutOf(sheet, size, fontSize), { regular, bold })
+  if (title) table.title(title)
+  table.header()
+  table.body()
   return doc.save()
 }

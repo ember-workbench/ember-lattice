@@ -53,47 +53,53 @@ function toValue(value: unknown): CellValue {
   return String(value)
 }
 
+function cellOf(column: ExportTableColumn, raw: unknown, formatted: boolean): ExportCell {
+  const value = toValue(raw)
+  if (value === null) return { value, text: '' }
+  const format = formatted ? column.columnDef.meta?.lattice?.format : undefined
+  if (format) return { value, text: format(raw) }
+  return { value, text: is.validDate(value) ? value.toISOString() : String(value) }
+}
+
+type HeaderGroup = ReturnType<ExportTable['getHeaderGroups']>[number]
+
+function headerCells(group: HeaderGroup): ExportHeaderCell[] {
+  let start = 0
+  return group.headers.flatMap(header => {
+    const at = start
+    start += header.colSpan
+    return header.isPlaceholder
+      ? []
+      : [{ label: headerText(header.column), start: at, span: header.colSpan }]
+  })
+}
+
+// shortcut: header groups only for the visible columns; the hidden columns have no header in
+// `getHeaderGroups()`. Build them from the column defs if `visibleOnly: false` needs them.
+const headerGroupsOf = (table: ExportTable, visibleOnly: boolean) =>
+  visibleOnly ? table.getHeaderGroups().slice(0, -1).map(headerCells) : []
+
+function rowsOf(table: ExportTable, selectedOnly: boolean) {
+  const { rows } = table.getRowModel()
+  return rows.filter(row => !selectedOnly || row.getIsSelected?.() === true)
+}
+
+const leavesOf = (table: ExportTable, visibleOnly: boolean) =>
+  (visibleOnly ? table.getVisibleLeafColumns?.() : undefined) ?? table.getAllLeafColumns()
+
+const totalOf = (column: ExportTableColumn) =>
+  column.columnDef.aggregationFn ? column.getAggregationValue?.() : null
+
 export function fromTable(table: ExportTable, options: FromTableOptions = {}): ExportSheet {
   const { visibleOnly = true, selectedOnly = false, formatted = true, totals = false } = options
-  const leaves = visibleOnly
-    ? (table.getVisibleLeafColumns?.() ?? table.getAllLeafColumns())
-    : table.getAllLeafColumns()
-
-  const cellOf = (column: ExportTableColumn, raw: unknown): ExportCell => {
-    const value = toValue(raw)
-    const format = formatted ? column.columnDef.meta?.lattice?.format : undefined
-    if (value === null) return { value, text: '' }
-    if (format) return { value, text: format(raw) }
-    return { value, text: is.validDate(value) ? value.toISOString() : String(value) }
-  }
-
-  // shortcut: header groups only for the visible columns; the hidden columns have no header in
-  // `getHeaderGroups()`. Build them from the column defs if `visibleOnly: false` needs them.
-  const headerGroups: ExportHeaderCell[][] = visibleOnly
-    ? table
-        .getHeaderGroups()
-        .slice(0, -1)
-        .map(group => {
-          let start = 0
-          return group.headers.flatMap(header => {
-            const at = start
-            start += header.colSpan
-            return header.isPlaceholder
-              ? []
-              : [{ label: headerText(header.column), start: at, span: header.colSpan }]
-          })
-        })
-    : []
-
-  const rows = table
-    .getRowModel()
-    .rows.filter(row => !selectedOnly || row.getIsSelected?.() === true)
-    .map(row => ({
-      id: row.id,
-      level: row.depth ?? 0,
-      group: row.getIsGrouped?.() ?? false,
-      cells: leaves.map(column => cellOf(column, row.getValue(column.id))),
-    }))
+  const leaves = leavesOf(table, visibleOnly)
+  const headerGroups = headerGroupsOf(table, visibleOnly)
+  const rows = rowsOf(table, selectedOnly).map(row => ({
+    id: row.id,
+    level: row.depth ?? 0,
+    group: row.getIsGrouped?.() ?? false,
+    cells: leaves.map(column => cellOf(column, row.getValue(column.id), formatted)),
+  }))
 
   return {
     columns: leaves.map(column => ({
@@ -104,9 +110,7 @@ export function fromTable(table: ExportTable, options: FromTableOptions = {}): E
     headerGroups,
     rows,
     ...(totals && {
-      totals: leaves.map(column =>
-        cellOf(column, column.columnDef.aggregationFn ? column.getAggregationValue?.() : null),
-      ),
+      totals: leaves.map(column => cellOf(column, totalOf(column), formatted)),
     }),
   }
 }
