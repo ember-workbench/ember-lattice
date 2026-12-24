@@ -5,25 +5,41 @@ import Component from '@glimmer/component'
 import { cached, tracked } from '@glimmer/tracking'
 import { assert, warn } from '@ember/debug'
 import { getOwner } from '@ember/owner'
-import { fn, hash } from '@ember/helper'
+import { hash } from '@ember/helper'
 import { guidFor } from '@ember/object/internals'
-import { on } from '@ember/modifier'
 import { renderSettled } from '@ember/renderer'
 import { waitForPromise } from '@ember/test-waiters'
 import { htmlSafe } from '@ember/template'
 import type { SafeString } from '@ember/template'
 import { modifier } from 'ember-modifier'
 import is from '@sindresorhus/is'
-import {
-  ScaledScroll,
-  VirtualScroll,
-  VirtualizerState,
-  bindScaledInput,
-  sizerSize,
-} from '@ember-lattice/virtual'
+import { ScaledScroll, VirtualizerState, bindScaledInput, sizerSize } from '@ember-lattice/virtual'
 import type { ComponentLike } from '@glint/template'
 import { CellStateStore } from './cell-state.ts'
 import { engineRows, shownRanges } from './range-rows.ts'
+import { GridFrame } from './frame.gts'
+import {
+  HIDDEN,
+  asRowView,
+  cellOf,
+  cellText,
+  clamp,
+  columnStyle,
+  formatValue,
+  headerLabel,
+  isFull,
+  maxSizeOf,
+  minSizeOf,
+  px,
+  sizeOf,
+  textOf,
+  DEFAULT_COLUMN_SIZE,
+  MAX_COLUMN_SIZE,
+  MAX_ROW_SIZE,
+  MIN_COLUMN_SIZE,
+  MIN_ROW_SIZE,
+} from './views.ts'
+import type { AnyView, ColumnSlot, GroupSlot, RowLayout, RowView } from './views.ts'
 import { inRange, toHtml, toTsv, tsvRowCount } from './clipboard.ts'
 import { moveCell } from './keyboard.ts'
 import { GridStateHandle } from './state-host.ts'
@@ -35,13 +51,7 @@ import { duplicateIds, initialStateOf, missingFeatures } from './columns/column-
 import { DEFAULT_GRID_FEATURES, makeOwnedTable } from './columns/owned-table.ts'
 import { Anchors, ForRef, Once, SameForKey } from './columns/memo.ts'
 import type { GridState } from './columns/owned-table.ts'
-import {
-  DeclareMode,
-  PartMode,
-  PortalMode,
-  declaredArgs,
-  declaredColumns,
-} from './columns/declarations.gts'
+import { declaredArgs, declaredColumns } from './columns/declarations.gts'
 import type { BlockCell, Declaration, GridColumns } from './columns/declarations.gts'
 import type { LatticeColumnArgs } from './columns/column-def.ts'
 import {
@@ -53,7 +63,6 @@ import type { LatticeLocale, LatticeLocaleTextOverride } from '@ember-lattice/co
 import type { GridHostState, GridStateTarget } from './state-host.ts'
 import type { CellPosition } from './keyboard.ts'
 import type {
-  GridCell,
   GridChromeApi,
   GridEngineTable,
   GridContextMenuApi,
@@ -74,10 +83,7 @@ import type {
   GridRowModel,
   GridRowMove,
   GridTable,
-  LatticeCellSignature,
-  LatticeHeaderLabelSignature,
   GridHeaderApi,
-  LatticeColumnMeta,
   LatticeHeaderSignature,
   PinSide,
 } from './types.ts'
@@ -223,127 +229,12 @@ export interface LatticeGridSignature<T = unknown> {
 
 const DEFAULT_ROW_HEIGHT = 32
 const DEFAULT_OVERSCAN = 4
-const DEFAULT_COLUMN_SIZE = 150
-const MIN_COLUMN_SIZE = 20
-const MAX_COLUMN_SIZE = 2000
 const RESIZE_STEP = 10
-/** The limits of a row height in a row resize: `SIZE_LIMITS.row` of `@ember-lattice/sheet`. */
-const MIN_ROW_SIZE = 16
-const MAX_ROW_SIZE = 400
 const NO_SIZES: Readonly<Record<string, number>> = Object.freeze({})
 /** A header must move this far, in px, before a press becomes a reorder drag. */
 const DRAG_THRESHOLD = 4
 /** Above this row count, a full cell column gets a dev-mode warning (ADR 0002 cost). */
 const FULL_CELL_ROW_LIMIT = 100_000
-
-/**
- * One leaf column in a row. The list has all columns in their order, so a change of the column
- * range never moves a cell element: it only adds or removes cells (focus stays on the cell).
- */
-interface ColumnSlot {
-  key: string
-  column: GridColumn
-  /** False for a center column outside the range: it has no element. */
-  rendered: boolean
-  /** A spacer before the cell, for the center columns before it that are not rendered. */
-  gap: SafeString | null
-  /** The 1-based `aria-colindex`. */
-  aria: number
-  pin: PinSide
-  size: number
-  style: SafeString
-  component: ComponentLike<LatticeCellSignature> | null
-  /** The template form: the column has a `<:cell>` block (`meta.lattice.cellBlock`). */
-  block: boolean
-  full: boolean
-  /** The template form: the column has a `<:header>` block. */
-  headerBlock: boolean
-  /** The template form: the column has a `<:headerEnd>` block. */
-  headerEndBlock: boolean
-  /** The header slot component (`meta.lattice.header`). */
-  headerSlot: ComponentLike<LatticeHeaderSignature> | null
-  /** The component in place of the header label text (`meta.lattice.headerLabel`). */
-  headerLabel: ComponentLike<LatticeHeaderLabelSignature> | null
-  /** The row number column: the cell shows the display position. */
-  rowNumber: boolean
-  /** The cell has a row drag handle. */
-  rowDrag: boolean
-  /** `meta.lattice.cellDescription` and `cellInvalid`. */
-  describe: LatticeColumnMeta['cellDescription'] | null
-  invalid: LatticeColumnMeta['cellInvalid'] | null
-}
-
-/** The cells of a row and the spacer after the center range when no column is end-pinned. */
-interface RowLayout {
-  slots: ColumnSlot[]
-  tail: SafeString | null
-}
-
-/** A header cell in a group row. */
-interface GroupSlot {
-  key: string
-  header: GridHeader
-  label: string
-  aria: number
-  colSpan: number
-  pin: PinSide
-  style: SafeString
-}
-
-/** A data row in a slot or in the held layer. */
-interface RowView {
-  row: GridRow
-  id: string
-  /** The 0-based index in the row model. */
-  index: number
-  /** True for the active row: it stays rendered also outside the range. */
-  held: boolean
-  style: SafeString
-  /** The 1-based `aria-level` in a treegrid. */
-  level: number | undefined
-  group: GridGroupInfo | undefined
-  /** `aria-expanded`: a group row or a tree row with sub rows. */
-  expanded: 'true' | 'false' | undefined
-  /** True for a tree row with sub rows: its first cell has a toggle before the value. */
-  treeToggle: boolean
-  /** True for an open group or tree row: it sticks under the header while its rows scroll. */
-  sticky: boolean
-  /** A pinned row (the engine row pinning): it stays at the top or the bottom of the view. */
-  pinned: 'top' | 'bottom' | undefined
-  /** True for a full-width row (`@isFullWidthRow`): one cell across all columns. */
-  fullWidth: boolean
-}
-
-/** The detail row of a master row (`@detailRow`): one cell across all columns. */
-interface DetailView {
-  row: undefined
-  master: GridRow
-  id: string
-  index: number
-  held: boolean
-  style: SafeString
-}
-
-/** A row that is not loaded: skeleton cells, `aria-busy`, or `data-failed`. */
-interface SkeletonView {
-  row: undefined
-  id: string
-  index: number
-  held: boolean
-  failed: boolean
-  style: SafeString
-  level: number | undefined
-}
-
-type AnyView = RowView | SkeletonView | DetailView
-
-const asRowView = (view: AnyView): RowView | undefined => (view.row ? view : undefined)
-
-const asDetail = (view: AnyView): DetailView | undefined =>
-  !view.row && 'master' in view ? view : undefined
-
-const asSkeleton = (view: AnyView): SkeletonView | undefined =>
-  view.row || 'master' in view ? undefined : view
 
 /** The mounted grids by their `.lt-grid` element: a row drop finds the grid under the pointer. */
 const GRIDS = new WeakMap<Element, LatticeGrid>()
@@ -352,78 +243,6 @@ const NO_DETAILS: ReadonlyMap<number, GridRow> = new Map()
 
 const expandedOf = (expanded: boolean | undefined) =>
   expanded === undefined ? undefined : expanded ? 'true' : 'false'
-
-const rowNumberOf = (index: number) => index + 1
-
-const isOpen = (expanded: string | undefined) => expanded === 'true'
-
-const px = (n: number) => `${n}px`
-const sizeOf = (column: GridColumn) => column.getSize?.() ?? DEFAULT_COLUMN_SIZE
-/** The limits of a user resize: `minSize` and `maxSize` of the column, in the limits of the grid. */
-const minSizeOf = (column: GridColumn) => column.columnDef.minSize ?? MIN_COLUMN_SIZE
-const maxSizeOf = (column: GridColumn) =>
-  Math.min(column.columnDef.maxSize ?? MAX_COLUMN_SIZE, MAX_COLUMN_SIZE)
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
-const textOf = (value: unknown) => (is.string(value) ? value : null)
-
-/** The header text: the string `header` of the column def, or its result, or the column ID. */
-function headerLabel(header: GridHeader): string {
-  const def = header.column.columnDef.header
-  if (is.function(def)) {
-    const result: unknown = Reflect.apply(def, undefined, [header.getContext()])
-    return textOf(result) ?? header.column.id
-  }
-  return textOf(def) ?? header.column.id
-}
-
-const columnStyle = (size: number, pin: PinSide, inset: number, align?: string) =>
-  htmlSafe(
-    `inline-size: ${px(size)}` +
-      (pin ? `; inset-inline-${pin}: ${px(inset)}` : '') +
-      (align ? `; text-align: ${align}` : ''),
-  )
-
-const sortOf = (column: GridColumn) => {
-  if (!column.getCanSort?.()) return undefined
-  const sorted = column.getIsSorted?.()
-  return sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'
-}
-
-const cellOf = (row: GridRow, column: GridColumn): GridCell => {
-  const cell = row.getAllCellsByColumnId()[column.id]
-  if (!cell) throw new Error(`LatticeGrid: row ${row.id} has no cell for column ${column.id}`)
-  return cell
-}
-
-/** A one-item list, so `{{#each}}` keys a full cell by its row ID. */
-const keyed = (id: string) => [id]
-
-const cellText = (row: GridRow, column: GridColumn, locale?: string) =>
-  formatValue(column, row.getValue(column.id), locale)
-
-const formatValue = (column: GridColumn, value: unknown, locale?: string) => {
-  const meta = column.columnDef.meta
-  if (meta?.lattice?.format) return meta.lattice.format(value)
-  // A column type of `@ember-lattice/column-types` shows its value in the locale.
-  if (meta?.columnType) return meta.columnType.format(value, locale)
-  // A value that is not a primitive needs a `format` to show as text. NaN shows as no text.
-  if (is.string(value)) return value
-  if (is.number(value) || is.boolean(value) || is.bigint(value)) return String(value)
-  return ''
-}
-
-/** The first cell of the total row shows the `grid.totalRow` text when its column has no total. */
-const totalText = (row: GridRow, slot: ColumnSlot, l: LatticeLocale) => {
-  const text = cellText(row, slot.column, l.locale)
-  return text === '' && slot.aria === 1 ? l.t('grid.totalRow') : text
-}
-
-const selectedOf = (row: GridRow) => {
-  if (!row.getIsSelected) return undefined
-  return row.getIsSelected() ? 'true' : 'false'
-}
-
-const isPinned = (pin: PinSide) => (pin ? pin : undefined)
 
 /**
  * The width of the view before the grid measures its scroller: the window. With no width, the
@@ -451,8 +270,8 @@ const colOptions = (
   isRtl: rtl,
 })
 
-const or = (a: unknown, b: unknown) => Boolean(a) || Boolean(b)
 const NO_CELLS: ReadonlyArray<BlockCell> = []
+const either = (a: boolean, b: boolean) => a || b
 /** The options of a table whose rows come from a `@rowModel`: the server does the work. */
 const MANUAL_OPTIONS = {
   manualSorting: true,
@@ -462,34 +281,6 @@ const MANUAL_OPTIONS = {
 }
 /** The data of an owned table with no `@data` (a `@rowModel` function): one array, so the memos hold. */
 const NO_DATA: ReadonlyArray<unknown> = Object.freeze([])
-/** The template form: the column has an `<:editor>` block. */
-const editorBlockOf = (column: GridColumn) => column.columnDef.meta?.lattice?.editorBlock === true
-
-/** A full cell is keyed by row ID (ADR 0002): a new component for each new row. */
-const isFull = (column: GridColumn) => {
-  const lattice = column.columnDef.meta?.lattice
-  const custom = lattice?.cell !== undefined || lattice?.cellBlock === true
-  return custom && lattice?.cellKind !== 'cheap'
-}
-
-/** The fields of a center column outside the range. */
-const HIDDEN = {
-  rendered: false,
-  gap: null,
-  pin: false,
-  style: htmlSafe(''),
-  component: null,
-  block: false,
-  full: false,
-  headerBlock: false,
-  headerEndBlock: false,
-  headerSlot: null,
-  headerLabel: null,
-  rowNumber: false,
-  rowDrag: false,
-  describe: null,
-  invalid: null,
-} as const
 
 /** The elements that a header slot or a floating filter can focus. */
 const FOCUSABLE = 'button, input, select, textarea, [tabindex]'
@@ -501,13 +292,6 @@ const WIDGET_CONTROL =
 
 /** A cell of a row: a data cell, a row header (row numbers) or a column header. */
 const CELL = '[role="gridcell"], [role="rowheader"], [role="columnheader"]'
-
-/** A visually hidden live region: it stays in the accessibility tree. */
-const LIVE_STYLE = htmlSafe(
-  'position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap',
-)
-/** With a side bar, the root puts the grid and the side bar in one line. */
-const SPLIT_STYLE = htmlSafe('display: flex; align-items: stretch')
 
 /**
  * The assignment of rows to slots. A row keeps its slot while it is wanted. A new row takes a
@@ -542,278 +326,6 @@ class SlotPool {
     for (const [index, slot] of next) slots[slot] = index
     return slots
   }
-}
-
-class LatticeRow extends Component<{
-  Args: { grid: LatticeGrid; view: RowView; slot: number }
-}> {
-  get ariaRow() {
-    return this.args.grid.headerRowCount + this.args.view.index + 1
-  }
-
-  /** The first cell of a group row holds the toggle and the group label. */
-  groupCell = (aria: number) => this.args.view.group !== undefined && aria === 1
-
-  /** The first cell of a tree row with sub rows holds the toggle, then the value. */
-  treeCell = (aria: number) => this.args.view.treeToggle && aria === 1
-
-  /** With `@detailRow`, the first cell of a master row holds the detail toggle. */
-  detailCell = (aria: number) => aria === 1 && this.args.grid.hasDetail(this.args.view.row)
-
-  toggleDetail = () => this.args.grid.toggleDetail(this.args.view.row)
-
-  toggle = () => this.args.grid.toggleGroup(this.args.view.index)
-
-  <template>
-    <div
-      class='lt-row'
-      role='row'
-      aria-rowindex={{this.ariaRow}}
-      aria-selected={{selectedOf @view.row}}
-      aria-level={{@view.level}}
-      aria-expanded={{@view.expanded}}
-      data-row-id={{@view.id}}
-      data-lt-slot={{@slot}}
-      data-held={{if @view.held ''}}
-      data-sticky={{if @view.sticky ''}}
-      data-row-pinned={{@view.pinned}}
-      data-index={{@view.index}}
-      data-measured={{if @grid.measured ''}}
-      style={{@view.style}}
-      {{@grid.measureRow @view.index @grid.measured}}
-    >
-      {{#if @view.fullWidth}}
-        <div
-          class='lt-cell lt-full-width-cell'
-          role='gridcell'
-          aria-colindex='1'
-          aria-colspan={{@grid.colCount}}
-          tabindex={{@grid.rowTabIndex this.ariaRow}}
-          style={{@grid.fullWidthStyle}}
-        >
-          {{#let @grid.fullWidthComponent as |FullWidth|}}
-            {{#if FullWidth}}<FullWidth @row={{@view.row}} />{{/if}}
-          {{/let}}
-        </div>
-      {{else}}
-        {{#each @grid.layout.slots key='key' as |slot|}}
-          {{#if slot.rendered}}
-            {{#if slot.gap}}
-              <div class='lt-spacer' aria-hidden='true' style={{slot.gap}}></div>
-            {{/if}}
-            {{#let (@grid.spanOf @view.row slot) as |merge|}}
-              {{#if merge.covered}}
-                {{#if merge.spacer}}
-                  <div class='lt-spacer' aria-hidden='true' style={{merge.spacer}}></div>
-                {{/if}}
-              {{else}}
-                <div
-                  class='lt-cell'
-                  role={{if slot.rowNumber 'rowheader' 'gridcell'}}
-                  aria-colindex={{slot.aria}}
-                  aria-rowspan={{merge.rowSpan}}
-                  aria-colspan={{merge.colSpan}}
-                  aria-selected={{@grid.cellSelected @view.index slot.aria}}
-                  data-range-edge={{@grid.rangeEdge @view.index slot.aria}}
-                  data-column-id={{slot.column.id}}
-                  data-pinned={{isPinned slot.pin}}
-                  data-dirty={{if (@grid.isDirty @view.row slot.column) ''}}
-                  data-find-match={{@grid.findMatch @view.row slot.column}}
-                  data-note={{if (@grid.hasNote @view.row slot.column) ''}}
-                  aria-describedby={{@grid.describedBy @view.index slot @view.row}}
-                  aria-invalid={{@grid.invalidFor @view.row slot}}
-                  tabindex={{@grid.tabIndexFor this.ariaRow slot.aria}}
-                  style={{if merge merge.style slot.style}}
-                >
-                  {{#if (this.groupCell slot.aria)}}
-                    <button
-                      type='button'
-                      class='lt-group-toggle'
-                      tabindex='-1'
-                      aria-label={{if
-                        @view.group.expanded
-                        (@grid.l.t 'grid.collapse')
-                        (@grid.l.t 'grid.expand')
-                      }}
-                      {{on 'click' this.toggle}}
-                    ></button>
-                    <span class='lt-group-label'>{{@view.group.label}}</span>
-                  {{else}}
-                    {{#if (this.detailCell slot.aria)}}
-                      <button
-                        type='button'
-                        class='lt-group-toggle lt-detail-toggle'
-                        tabindex='-1'
-                        aria-label={{@grid.l.t 'grid.details'}}
-                        aria-expanded={{if (@grid.isDetailOpen @view.row) 'true' 'false'}}
-                        {{on 'click' this.toggleDetail}}
-                      ></button>
-                    {{/if}}
-                    {{#if slot.rowDrag}}
-                      <span
-                        class='lt-row-drag-handle'
-                        aria-hidden='true'
-                        {{on 'pointerdown' (fn @grid.onRowDragStart @view.row @view.index)}}
-                      ></span>
-                    {{/if}}
-                    {{#if (this.treeCell slot.aria)}}
-                      <button
-                        type='button'
-                        class='lt-group-toggle'
-                        tabindex='-1'
-                        aria-label={{if
-                          (isOpen @view.expanded)
-                          (@grid.l.t 'grid.collapse')
-                          (@grid.l.t 'grid.expand')
-                        }}
-                        {{on 'click' this.toggle}}
-                      ></button>
-                    {{/if}}
-                    {{#if slot.rowNumber}}
-                      {{rowNumberOf @view.index}}
-                      {{#if @grid.canResizeRows}}
-                        <div
-                          class='lt-row-resize-handle'
-                          role='separator'
-                          aria-orientation='horizontal'
-                          aria-valuenow={{@grid.heightAt @view.index}}
-                          aria-valuemin={{MIN_ROW_SIZE}}
-                          aria-valuemax={{MAX_ROW_SIZE}}
-                          aria-label={{@grid.l.t 'grid.resizeRow' row=(rowNumberOf @view.index)}}
-                          tabindex='-1'
-                          {{on 'pointerdown' (fn @grid.onRowResizeStart @view.row @view.index)}}
-                          {{on 'keydown' (fn @grid.onRowResizeKey @view.row @view.index)}}
-                          {{on 'click' @grid.stopClick}}
-                          {{on 'dblclick' (fn @grid.onRowResizeDoubleClick @view.row)}}
-                        ></div>
-                      {{/if}}
-                    {{else if slot.block}}
-                      {{! The template form: the <:cell> block of the column renders into the anchor. }}
-                      {{@grid.anchorFor @slot slot}}
-                    {{else if slot.component}}
-                      {{#if slot.full}}
-                        {{#each (keyed @view.id) key='@identity'}}
-                          <slot.component
-                            @cell={{cellOf @view.row slot.column}}
-                            @row={{@view.row}}
-                            @column={{slot.column}}
-                            @value={{@grid.valueFor @view.row slot.column}}
-                            @state={{@grid.stateFor @view.id slot.column}}
-                          />
-                        {{/each}}
-                      {{else}}
-                        <slot.component
-                          @cell={{cellOf @view.row slot.column}}
-                          @row={{@view.row}}
-                          @column={{slot.column}}
-                          @value={{@grid.valueFor @view.row slot.column}}
-                          @state={{@grid.stateFor @view.id slot.column}}
-                        />
-                      {{/if}}
-                    {{else}}
-                      {{@grid.textFor @view.row slot.column}}
-                    {{/if}}
-                  {{/if}}
-                  {{#if (@grid.isFillCorner @view.index slot.aria)}}
-                    <div
-                      class='lt-fill-handle'
-                      aria-hidden='true'
-                      {{on 'pointerdown' @grid.onFillStart}}
-                    ></div>
-                  {{/if}}
-                </div>
-              {{/if}}
-            {{/let}}
-          {{/if}}
-        {{/each}}
-        {{#if @grid.layout.tail}}
-          <div class='lt-spacer' aria-hidden='true' style={{@grid.layout.tail}}></div>
-        {{/if}}
-      {{/if}}
-    </div>
-  </template>
-}
-
-/** The detail row of a master row: one cell across all columns, with the `@detailRow` component. */
-class DetailRow extends Component<{
-  Args: { grid: LatticeGrid; view: DetailView; slot: number }
-}> {
-  get ariaRow() {
-    return this.args.grid.headerRowCount + this.args.view.index + 1
-  }
-
-  <template>
-    <div
-      class='lt-row lt-detail-row'
-      role='row'
-      aria-rowindex={{this.ariaRow}}
-      data-row-id={{@view.id}}
-      data-lt-slot={{@slot}}
-      data-index={{@view.index}}
-      data-held={{if @view.held ''}}
-      data-measured={{if @grid.measured ''}}
-      style={{@view.style}}
-      {{@grid.measureRow @view.index @grid.measured}}
-    >
-      <div
-        class='lt-cell lt-full-width-cell'
-        role='gridcell'
-        aria-colindex='1'
-        aria-colspan={{@grid.colCount}}
-        tabindex={{@grid.rowTabIndex this.ariaRow}}
-        style={{@grid.fullWidthStyle}}
-      >
-        {{#let @grid.detailComponent as |Detail|}}
-          {{#if Detail}}<Detail @row={{@view.master}} />{{/if}}
-        {{/let}}
-      </div>
-    </div>
-  </template>
-}
-
-/** A row that is not loaded yet: empty cells with `data-loading`, so the theme can style them. */
-class SkeletonRow extends Component<{
-  Args: { grid: LatticeGrid; view: SkeletonView; slot: number }
-}> {
-  get ariaRow() {
-    return this.args.grid.headerRowCount + this.args.view.index + 1
-  }
-
-  <template>
-    <div
-      class='lt-row'
-      role='row'
-      aria-rowindex={{this.ariaRow}}
-      aria-busy={{if @view.failed undefined 'true'}}
-      aria-level={{@view.level}}
-      data-failed={{if @view.failed ''}}
-      data-lt-slot={{@slot}}
-      data-held={{if @view.held ''}}
-      data-measured={{if @grid.measured ''}}
-      style={{@view.style}}
-    >
-      {{#each @grid.layout.slots key='key' as |slot|}}
-        {{#if slot.rendered}}
-          {{#if slot.gap}}
-            <div class='lt-spacer' aria-hidden='true' style={{slot.gap}}></div>
-          {{/if}}
-          <div
-            class='lt-cell'
-            role='gridcell'
-            aria-colindex={{slot.aria}}
-            data-column-id={{slot.column.id}}
-            data-pinned={{isPinned slot.pin}}
-            data-loading
-            tabindex={{@grid.tabIndexFor this.ariaRow slot.aria}}
-            style={{slot.style}}
-          ></div>
-        {{/if}}
-      {{/each}}
-      {{#if @grid.layout.tail}}
-        <div class='lt-spacer' aria-hidden='true' style={{@grid.layout.tail}}></div>
-      {{/if}}
-    </div>
-  </template>
 }
 
 export default class LatticeGrid<T = unknown>
@@ -3711,459 +3223,29 @@ export default class LatticeGrid<T = unknown>
   }
 
   <template>
-    {{~! The template form (ADR 0028): the declarations render first, and render no element. ~}}
-    {{~#if (has-block 'columns')~}}
-      <DeclareMode @registry={{this.registry}} @locale={{this.l}} as |g|>{{yield
-          g
-          to='columns'
-        }}</DeclareMode>
-    {{~else if (has-block)~}}
-      <DeclareMode @registry={{this.registry}} @locale={{this.l}} as |g|>{{yield g}}</DeclareMode>
-    {{~/if~}}
-    {{#if (has-block 'toolbar')}}
-      <div class='lt-toolbar-region'>{{yield this.chromeApi to='toolbar'}}</div>
-    {{/if}}
-    <div
-      class='lt-grid-root'
-      dir={{this.dir}}
-      style={{if (has-block 'sideBar') SPLIT_STYLE}}
-      {{this.saveOnOutsidePress @stopEditingWhenCellsLoseFocus}}
+    <GridFrame
+      @grid={{this.rowHost}}
+      @given={{hash
+        declarations=(either (has-block 'columns') (has-block))
+        toolbar=(has-block 'toolbar')
+        statusBar=(has-block 'statusBar')
+        sideBar=(has-block 'sideBar')
+        contextMenu=(has-block 'contextMenu')
+      }}
+      ...attributes
     >
-      <div
-        class='lt-grid'
-        role={{this.role}}
-        aria-label={{@label}}
-        aria-rowcount={{this.ariaRowCount}}
-        aria-colcount={{this.colCount}}
-        aria-multiselectable={{if this.multiselectable 'true'}}
-        aria-busy={{if @loading 'true'}}
-        data-lt-density={{this.density}}
-        data-lt-borders='rows'
-        style={{this.gridStyle (has-block 'sideBar')}}
-        ...attributes
-        {{on 'focusin' this.onFocusIn}}
-        {{on 'keydown' this.onKeyDown}}
-        {{on 'dblclick' this.onDoubleClick}}
-        {{on 'click' this.onClick}}
-        {{on 'mousedown' this.onMouseDown}}
-        {{on 'mouseover' this.onMouseOver}}
-        {{on 'mouseout' this.onMouseOut}}
-        {{on 'focusout' this.onFocusOut}}
-        {{on 'pointerdown' this.onPointerDown}}
-        {{on 'copy' this.onCopy}}
-        {{on 'cut' this.onCut}}
-        {{on 'paste' this.onPaste}}
-        {{on 'contextmenu' (fn this.onContextMenu (has-block 'contextMenu'))}}
-        {{this.noteMenuBlock (has-block 'contextMenu')}}
-      >
-        <div
-          class='lt-scroller'
-          {{this.setup}}
-          {{VirtualScroll this.rowState}}
-          {{VirtualScroll this.colState}}
-          {{this.syncRows
-            this.rowCount
-            this.rowHeight
-            this.overscan
-            this.headerHeight
-            this.footerHeight
-            this.pinnedTopHeight
-            this.pinnedBottomHeight
-            this.measured
-            this.display
-            this.rowSizes
-          }}
-          {{this.syncModel this.rowModel this.rangeStart this.rangeEnd this.rowModel.queryKey}}
-          {{this.syncAligned @aligned (if @aligned this.alignedKey)}}
-          {{this.syncAutoColumns this.wantsAutoColumns}}
-          {{this.syncCols
-            this.columns.centerSizes
-            this.columns.startWidth
-            this.columns.endWidth
-            this.rtl
-            @table
-          }}
-        >
-          <div class='lt-sizer' style={{this.sizerStyle}}>
-            <div class='lt-header' role='rowgroup'>
-              {{#each this.groupRows key='key' as |group|}}
-                <div
-                  class='lt-row lt-header-row'
-                  role='row'
-                  aria-rowindex={{group.aria}}
-                  style={{this.rowWidthStyle}}
-                >
-                  {{#each group.cells key='key' as |cell|}}
-                    {{#if cell.header.isPlaceholder}}
-                      <div class='lt-spacer' aria-hidden='true' style={{cell.style}}></div>
-                    {{else}}
-                      <div
-                        class='lt-header-cell lt-group-header'
-                        role='columnheader'
-                        aria-colindex={{cell.aria}}
-                        aria-colspan={{cell.colSpan}}
-                        data-column-id={{cell.header.column.id}}
-                        data-pinned={{isPinned cell.pin}}
-                        tabindex='-1'
-                        style={{cell.style}}
-                      >
-                        <span class='lt-header-label'>{{cell.label}}</span>
-                      </div>
-                    {{/if}}
-                  {{/each}}
-                </div>
-              {{/each}}
-              <div
-                class='lt-row lt-header-row'
-                role='row'
-                aria-rowindex={{this.leafHeaderRow}}
-                style={{this.rowWidthStyle}}
-              >
-                {{#each this.layout.slots key='key' as |slot|}}
-                  {{#if slot.rendered}}
-                    {{#if slot.gap}}
-                      <div class='lt-spacer' aria-hidden='true' style={{slot.gap}}></div>
-                    {{/if}}
-                    <div
-                      class='lt-header-cell'
-                      role='columnheader'
-                      aria-colindex={{slot.aria}}
-                      aria-sort={{sortOf slot.column}}
-                      data-column-id={{slot.column.id}}
-                      data-pinned={{isPinned slot.pin}}
-                      aria-label={{if
-                        (or slot.headerSlot slot.headerEndBlock)
-                        (this.headerLabelFor slot.column)
-                      }}
-                      tabindex={{this.tabIndexFor this.leafHeaderRow slot.aria}}
-                      style={{slot.style}}
-                      {{on 'click' (fn this.onHeaderClick slot.column)}}
-                      {{on 'pointerdown' (fn this.onHeaderPointerDown slot.column)}}
-                    >
-                      <span class='lt-header-label'>
-                        {{~#if slot.headerBlock~}}
-                          {{~#let
-                            (hash
-                              column=slot.column
-                              label=(this.headerLabelFor slot.column)
-                              grid=this.headerApi
-                            )
-                            as |ctx|
-                          ~}}
-                            {{~#if (has-block 'columns')~}}
-                              <PartMode
-                                @target={{slot.column.id}}
-                                @part='header'
-                                @ctx={{ctx}}
-                                as |g|
-                              >{{yield g to='columns'}}</PartMode>
-                            {{~else~}}
-                              <PartMode
-                                @target={{slot.column.id}}
-                                @part='header'
-                                @ctx={{ctx}}
-                                as |g|
-                              >{{yield g}}</PartMode>
-                            {{~/if~}}
-                          {{~/let~}}
-                        {{~else if slot.headerLabel~}}
-                          <slot.headerLabel
-                            @column={{slot.column}}
-                            @label={{this.headerLabelFor slot.column}}
-                          />
-                        {{~else~}}
-                          {{this.headerLabelFor slot.column}}
-                        {{~/if~}}
-                      </span>
-                      {{#if slot.headerSlot}}
-                        <span class='lt-header-slot'><slot.headerSlot
-                            @column={{slot.column}}
-                            @grid={{this.headerApi}}
-                          /></span>
-                      {{else if slot.headerEndBlock}}
-                        {{#let
-                          (hash
-                            column=slot.column
-                            label=(this.headerLabelFor slot.column)
-                            grid=this.headerApi
-                          )
-                          as |ctx|
-                        }}
-                          <span class='lt-header-slot'>
-                            {{~#if (has-block 'columns')~}}
-                              <PartMode
-                                @target={{slot.column.id}}
-                                @part='headerEnd'
-                                @ctx={{ctx}}
-                                as |g|
-                              >{{yield g to='columns'}}</PartMode>
-                            {{~else~}}
-                              <PartMode
-                                @target={{slot.column.id}}
-                                @part='headerEnd'
-                                @ctx={{ctx}}
-                                as |g|
-                              >{{yield g}}</PartMode>
-                            {{~/if~}}
-                          </span>
-                        {{/let}}
-                      {{/if}}
-                      {{#if (this.canResize slot.column)}}
-                        <div
-                          class='lt-resize-handle'
-                          role='separator'
-                          aria-orientation='vertical'
-                          aria-valuenow={{slot.size}}
-                          aria-valuemin={{minSizeOf slot.column}}
-                          aria-valuemax={{maxSizeOf slot.column}}
-                          aria-label={{this.l.t
-                            'grid.resizeColumn'
-                            column=(this.headerLabelFor slot.column)
-                          }}
-                          tabindex='-1'
-                          {{on 'pointerdown' (fn this.onResizeStart slot.column)}}
-                          {{on 'keydown' (fn this.onResizeKey slot.column)}}
-                          {{on 'click' this.stopClick}}
-                          {{on 'dblclick' (fn this.onResizeDoubleClick slot.column)}}
-                        ></div>
-                      {{/if}}
-                    </div>
-                  {{/if}}
-                {{/each}}
-                {{#if this.layout.tail}}
-                  <div class='lt-spacer' aria-hidden='true' style={{this.layout.tail}}></div>
-                {{/if}}
-              </div>
-              {{#if @floatingFilter}}
-                <div
-                  class='lt-row lt-header-row lt-floating-row'
-                  role='row'
-                  aria-rowindex={{this.floatingRow}}
-                  style={{this.rowWidthStyle}}
-                >
-                  {{#each this.layout.slots key='key' as |slot|}}
-                    {{#if slot.rendered}}
-                      {{#if slot.gap}}
-                        <div class='lt-spacer' aria-hidden='true' style={{slot.gap}}></div>
-                      {{/if}}
-                      <div
-                        class='lt-header-cell lt-floating-cell'
-                        role='gridcell'
-                        aria-colindex={{slot.aria}}
-                        data-column-id={{slot.column.id}}
-                        data-pinned={{isPinned slot.pin}}
-                        tabindex={{this.tabIndexFor this.floatingRow slot.aria}}
-                        style={{slot.style}}
-                      >
-                        <@floatingFilter @column={{slot.column}} @grid={{this.headerApi}} />
-                      </div>
-                    {{/if}}
-                  {{/each}}
-                  {{#if this.layout.tail}}
-                    <div class='lt-spacer' aria-hidden='true' style={{this.layout.tail}}></div>
-                  {{/if}}
-                </div>
-              {{/if}}
-            </div>
-            <div class='lt-body' role='rowgroup' style={{this.bodyStyle}}>
-              {{#each this.slots key='@index' as |view index|}}
-                {{#if view}}
-                  {{#let
-                    (asRowView view) (asSkeleton view) (asDetail view)
-                    as |rowView skeleton detail|
-                  }}
-                    {{#if rowView}}
-                      <LatticeRow @grid={{this.rowHost}} @view={{rowView}} @slot={{index}} />
-                    {{else if detail}}
-                      <DetailRow @grid={{this.rowHost}} @view={{detail}} @slot={{index}} />
-                    {{else if skeleton}}
-                      <SkeletonRow @grid={{this.rowHost}} @view={{skeleton}} @slot={{index}} />
-                    {{/if}}
-                  {{/let}}
-                {{/if}}
-              {{/each}}
-            </div>
-            {{#if this.rowModel.totalRow}}
-              <div class='lt-footer' role='rowgroup' style={{this.footerStyle}}>
-                <div
-                  class='lt-row lt-total-row'
-                  role='row'
-                  aria-rowindex={{this.totalAriaRow}}
-                  style={{this.rowWidthStyle}}
-                >
-                  {{#each this.layout.slots key='key' as |slot|}}
-                    {{#if slot.rendered}}
-                      {{#if slot.gap}}
-                        <div class='lt-spacer' aria-hidden='true' style={{slot.gap}}></div>
-                      {{/if}}
-                      <div
-                        class='lt-cell'
-                        role='gridcell'
-                        aria-colindex={{slot.aria}}
-                        data-column-id={{slot.column.id}}
-                        data-pinned={{isPinned slot.pin}}
-                        style={{slot.style}}
-                      >{{totalText this.rowModel.totalRow slot this.l}}</div>
-                    {{/if}}
-                  {{/each}}
-                  {{#if this.layout.tail}}
-                    <div class='lt-spacer' aria-hidden='true' style={{this.layout.tail}}></div>
-                  {{/if}}
-                </div>
-              </div>
-            {{/if}}
-          </div>
-        </div>
-      </div>
-      {{#if (has-block 'sideBar')}}
-        <div class='lt-side-bar-region'>{{yield this.chromeApi to='sideBar'}}</div>
-      {{/if}}
-      {{#if this.overlayMessage}}
-        <div
-          class='lt-overlay-message'
-          role='status'
-          aria-label={{this.l.t 'grid.status'}}
-        >{{this.overlayMessage}}</div>
-      {{/if}}
-      {{#if this.tooltip}}
-        <div
-          class='lt-tooltip'
-          role='tooltip'
-          id={{this.tooltipId}}
-          style={{this.tooltip.style}}
-        >{{this.tooltip.text}}</div>
-      {{/if}}
-      {{#if this.note}}
-        <div
-          class='lt-note'
-          role='note'
-          id={{this.noteId}}
-          {{this.placeNote this.note this.tooltip}}
-        >{{this.note.text}}</div>
-      {{/if}}
-      {{#if this.cellDescriptions.length}}
-        <div class='lt-cell-descriptions' hidden>
-          {{#each this.cellDescriptions as |description|}}
-            <span id={{description.id}}>{{description.text}}</span>
-          {{/each}}
-        </div>
-      {{/if}}
-      <div
-        class='lt-live'
-        role='status'
-        aria-label={{this.l.t 'grid.messages'}}
-        style={{LIVE_STYLE}}
-      >
-        <span data-live='message'>{{this.liveMessage}}</span>
-        <span data-live='edit'>{{@editing.message}}</span>
-        <span data-live='count'>{{this.countMessage}}</span>
-      </div>
-      {{! The keys of the editor do not reach role=grid: the overlay is outside it. }}
-      <div
-        class='lt-overlay'
-        {{on 'keydown' this.onEditorEscape capture=true}}
-        {{on 'keydown' this.onEditorKeyDown}}
-        {{on 'focusout' this.onEditorFocusOut}}
-      >
-        {{yield
-          (hash
-            table=this.table
-            target=this.contextTarget
-            selection=this.selection
-            close=this.closeMenu
-            copyText=this.copyText
-            pasteText=this.pasteText
-          )
-          to='contextMenu'
-        }}
-        {{#if @editing}}
-          {{#if @editing.active}}
-            <div
-              class='lt-editor'
-              data-lt-edit-state={{@editing.state}}
-              data-lt-edit-mode={{this.editMode}}
-              {{this.placeEditor this.editPosition}}
-            >
-              {{#if (editorBlockOf @editing.active.column)}}
-                {{#let
-                  (hash
-                    cell=@editing.active
-                    id=this.editorId
-                    label=(this.headerLabelFor @editing.active.column)
-                    value=@editing.draft
-                    onChange=@editing.setDraft
-                    invalid=this.editInvalid
-                  )
-                  as |ctx|
-                }}
-                  {{#if (has-block 'columns')}}
-                    <PartMode
-                      @target={{@editing.active.column.id}}
-                      @part='editor'
-                      @ctx={{ctx}}
-                      as |g|
-                    >{{yield g to='columns'}}</PartMode>
-                  {{else}}
-                    <PartMode
-                      @target={{@editing.active.column.id}}
-                      @part='editor'
-                      @ctx={{ctx}}
-                      as |g|
-                    >{{yield g}}</PartMode>
-                  {{/if}}
-                {{/let}}
-              {{else}}
-                <@editing.Editor
-                  @cell={{@editing.active}}
-                  @id={{this.editorId}}
-                  @label={{this.headerLabelFor @editing.active.column}}
-                  @value={{@editing.draft}}
-                  @onChange={{@editing.setDraft}}
-                  @invalid={{this.editInvalid}}
-                />
-              {{/if}}
-              {{#each @editing.errors as |error|}}
-                <div class='lt-editor-error' role='alert'>{{error}}</div>
-              {{/each}}
-            </div>
-          {{/if}}
-          {{#let @editing.RowEditor @editing.activeRow as |RowEditor row|}}
-            {{#if RowEditor}}
-              {{#if row}}
-                <div
-                  class='lt-row-editor'
-                  role='group'
-                  aria-label={{this.l.t 'grid.editRow' row=this.editRowNumber}}
-                  data-lt-edit-state={{@editing.state}}
-                  {{this.placeRowEditor this.editPosition}}
-                >
-                  <RowEditor
-                    @row={{row}}
-                    @fields={{this.rowEditFields}}
-                    @values={{this.rowDraft}}
-                    @onChange={{this.setRowValue}}
-                  />
-                  {{#each @editing.errors as |error|}}
-                    <div class='lt-editor-error' role='alert'>{{error}}</div>
-                  {{/each}}
-                </div>
-              {{/if}}
-            {{/if}}
-          {{/let}}
-        {{/if}}
-      </div>
-    </div>
-    {{#if (has-block 'statusBar')}}
-      <div class='lt-status-bar-region'>{{yield this.chromeApi to='statusBar'}}</div>
-    {{/if}}
-    {{~! The template form: the <:cell> blocks render into the anchors of their cells. ~}}
-    {{~#if this.hasBlockCells~}}
-      {{~#if (has-block 'columns')~}}
-        <PortalMode @host={{this}} as |g|>{{yield g to='columns'}}</PortalMode>
-      {{~else~}}
-        <PortalMode @host={{this}} as |g|>{{yield g}}</PortalMode>
-      {{~/if~}}
-    {{~/if~}}
+      <:declarations as |g|>
+        {{~#if (has-block 'columns')~}}
+          {{yield g to='columns'}}
+        {{~else~}}
+          {{yield g}}
+        {{~/if~}}
+      </:declarations>
+      <:toolbar as |api|>{{yield api to='toolbar'}}</:toolbar>
+      <:statusBar as |api|>{{yield api to='statusBar'}}</:statusBar>
+      <:sideBar as |api|>{{yield api to='sideBar'}}</:sideBar>
+      <:contextMenu as |menu|>{{yield menu to='contextMenu'}}</:contextMenu>
+    </GridFrame>
   </template>
 
   get rowDraft() {
