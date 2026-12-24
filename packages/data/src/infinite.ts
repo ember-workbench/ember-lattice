@@ -6,6 +6,7 @@ import type { Aggregate, Transaction } from '@ember-lattice/protocol'
 import { BaseRowModel, type RowModelOptions } from './base.ts'
 import { BlockState, type Block } from './block.ts'
 import { BlockCache, checkBlockOptions } from './block-cache.ts'
+import { CountRequest } from './count-request.ts'
 import { toRowsRequest } from './request.ts'
 
 export interface InfiniteRowModelOptions<
@@ -29,6 +30,9 @@ export class InfiniteRowModel<
   @tracked private count: number | null = null
   /** The rows known to exist, when the count is not known. */
   @tracked private seen = 0
+  private countRequest = new CountRequest<Row>()
+  /** The rows changed, and no block showed the end of the rows after that. */
+  private endMoved = false
   private key: string | null = null
 
   /**
@@ -56,7 +60,7 @@ export class InfiniteRowModel<
         toRowsRequest(this.query, {
           range: { start: block.start, end: block.start + this.blockSize },
           ...(aggregate && { aggregate }),
-          count: block.index === 0 && this.source.capabilities.count,
+          count: this.countRequest.wants(block) && this.source.capabilities.count,
         }),
       fetch: (request, signal) => this.source.getRows(request, signal),
       onLoad: (block, response) => this.onLoad(block, response.rows.length, response.count),
@@ -88,9 +92,19 @@ export class InfiniteRowModel<
   }
 
   private onLoad(block: Block<Row>, length: number, count: number | undefined) {
-    if (count !== undefined) this.count = count
-    else if (length < this.blockSize) this.count = block.start + length
-    else if (block.start + length > this.seen) this.seen = block.start + length
+    const end = block.start + length
+    if (count !== undefined) {
+      this.count = count
+      this.countRequest.done()
+    } else if (length < this.blockSize) {
+      this.count = end
+      this.endMoved = false
+    } else {
+      // A source with no count: a full block at the old end means that more rows can come.
+      const hasCount = this.source.capabilities.count
+      if (!hasCount && this.endMoved && this.count !== null && end >= this.count) this.count = null
+      if (end > this.seen) this.seen = end
+    }
   }
 
   protected flush() {
@@ -107,12 +121,17 @@ export class InfiniteRowModel<
     this.cache.refresh(true)
     this.count = null
     this.seen = 0
+    this.countRequest.invalidate()
   }
 
   /** Load the rows again. Without `purge` the old rows stay on screen until the new rows come. */
   refresh({ purge = false }: { purge?: boolean } = {}) {
     if (purge) this.reset()
-    else this.cache.refresh(false)
+    else {
+      this.cache.refresh(false)
+      this.countRequest.invalidate()
+      this.endMoved = true
+    }
     this.schedule()
   }
 
