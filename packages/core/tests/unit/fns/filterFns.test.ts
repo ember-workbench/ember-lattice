@@ -553,6 +553,24 @@ describe('Filter Functions', () => {
       })
     })
 
+    // Lattice: JSON makes `null` of an `undefined` endpoint.
+    describe.each(['between', 'betweenInclusive'] as const)('filterFns.%s', name => {
+      it('treats a null endpoint as open-ended', () => {
+        const table = constructTable({
+          features: testFeatures({ columnFilteringFeature }),
+          data: [{ n: -3 }, { n: 5 }, { n: 9 }],
+          columns: [{ accessorKey: 'n' }],
+        })
+        const passing = (range: [unknown, unknown]) =>
+          table
+            .getCoreRowModel()
+            .rows.filter(row => filterFns[name](row, 'n', range))
+            .map(row => row.getValue('n'))
+        expect(passing([null, 7])).toEqual([-3, 5])
+        expect(passing([-5, null])).toEqual([-3, 5, 9])
+      })
+    })
+
     describe('filterFns.between.autoRemove', () => {
       const autoRemove = filterFns.between.autoRemove!
 
