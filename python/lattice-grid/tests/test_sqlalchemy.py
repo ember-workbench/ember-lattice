@@ -264,8 +264,8 @@ def test_the_path_child_count_runs_on_mysql() -> None:
 
     from sqlalchemy.dialects import mysql
 
+    from lattice_grid._sql.run import Run, Source
     from lattice_grid.protocol import parse_rows_request
-    from lattice_grid.sqlalchemy import _Run
 
     dataset = suite()["datasets"]["tree_path"]
     table = sa.Table("t", sa.MetaData(), *(sa.Column(c["name"]) for c in dataset["columns"]))
@@ -273,8 +273,9 @@ def test_the_path_child_count_runs_on_mysql() -> None:
     parsed = parse_rows_request(req(tree={"keys": [2]}), q.columns).value
     assert parsed is not None
     conn = cast(sa.Connection, SimpleNamespace(dialect=mysql.dialect()))
-    run = _Run(q, parsed, conn)
-    sql = str(run.tree_count(run.scope()).compile(dialect=mysql.dialect()))
+    run = Run(Source(q.source, q.columns, q.key, q.tree_column), parsed, conn)
+    assert run.tree is not None
+    sql = str(run.tree.count(run.scope.rows([], [])).compile(dialect=mysql.dialect()))
     assert "concat(" in sql and "AS CHAR)" in sql
 
 
