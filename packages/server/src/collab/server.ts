@@ -37,6 +37,8 @@ interface OpenDoc {
   conns: Set<Conn>
   presence: Map<string, { name: string; state: Presence; conn: Conn }>
   queue: Promise<unknown>
+  /** The model and the engine have an op that the log does not have. */
+  stale: boolean
 }
 
 export interface DocServer {
@@ -97,6 +99,7 @@ export function createDocServer(options: DocServerOptions): DocServer {
       conns: new Set(),
       presence: new Map(),
       queue: Promise.resolve(),
+      stale: false,
     }
   }
 
@@ -115,9 +118,22 @@ export function createDocServer(options: DocServerOptions): DocServer {
 
   /** Runs `fn` after the earlier work on the doc, one at a time. */
   function serial<T>(doc: OpenDoc, fn: () => Promise<T> | T): Promise<T> {
-    const next = doc.queue.then(fn)
+    const next = doc.queue.then(async () => {
+      if (doc.stale) await restore(doc)
+      return fn()
+    })
     doc.queue = next.catch(() => undefined)
     return next
+  }
+
+  /** Goes back to the state of the log. */
+  async function restore(doc: OpenDoc) {
+    doc.stale = true
+    const { model } = (await rebuild(doc.id))!
+    await doc.engine.load(model.sheetDoc())
+    if (doc.engine.watch) model.take(await doc.engine.watch(null))
+    doc.model = model
+    doc.stale = false
   }
 
   async function join(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'join' }>) {
@@ -167,16 +183,21 @@ export function createDocServer(options: DocServerOptions): DocServer {
       changes = engineOps.length ? await doc.engine.apply(engineOps) : []
     } catch {
       // The engine refused an op. Go back to the state of the log, and reject the submit.
-      doc.model = (await rebuild(doc.id))!.model
-      await doc.engine.load(doc.model.sheetDoc())
-      if (doc.engine.watch) doc.model.take(await doc.engine.watch(null))
+      await restore(doc)
       conn.send({ v, type: 'reject', docId: doc.id, opId: m.opId, reason: 'invalid' })
       return
     }
     doc.model.take(changes)
-    const entry: LogEntry = { seq: ++doc.seq, clientId: m.clientId, opId: m.opId, ops, changes }
+    const entry: LogEntry = { seq: doc.seq + 1, clientId: m.clientId, opId: m.opId, ops, changes }
+    try {
+      await store.append(doc.id, entry)
+    } catch (error) {
+      // The log is the truth: without the entry, the submit did not occur.
+      doc.stale = true
+      throw error
+    }
+    doc.seq = entry.seq
     doc.done.set(key(m.clientId, m.opId), entry.seq)
-    await store.append(doc.id, entry)
     for (const c of doc.conns) c.send({ v, type: 'ops', docId: doc.id, ...entry })
     if (entry.seq % snapshotEvery === 0) {
       await store.saveSnapshot(doc.id, {
