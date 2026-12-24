@@ -85,6 +85,9 @@ interface SeriesInfo {
 /** The data key of the x-axis labels. A column id cannot start with `__lattice`. */
 const CATEGORY = '__lattice_category'
 
+/** An id that can be a part of a CSS variable: `--color-<id>`. */
+const CSS_NAME = /^[\w\u0080-\uffff-]+$/
+
 /** The data table is for screen readers only: it is not visible. */
 const HIDDEN = htmlSafe(
   'position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap',
@@ -150,6 +153,11 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
     return declared
   }
 
+  /** The data key of each series: the column id, or a safe key when CSS cannot read the id. */
+  get seriesKeys(): string[] {
+    return this.seriesIds.map((id, i) => (CSS_NAME.test(id) ? id : `__lattice_series_${i}`))
+  }
+
   /**
    * The name and the color of each series: the `@label` and the `@color` of its declaration, or
    * the column header and the chart token of its place.
@@ -157,11 +165,11 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
   get seriesInfo(): SeriesInfo[] {
     const parts = new Map(this.declared('series').map(part => [part.column, part]))
     const declared = this.args.columns === undefined
-    return this.seriesIds.map((key, i) => {
-      const part = declared ? parts.get(key) : undefined
+    return this.seriesIds.map((id, i) => {
+      const part = declared ? parts.get(id) : undefined
       return {
-        key,
-        label: part?.label ?? this.headerOf(key),
+        key: this.seriesKeys[i]!,
+        label: part?.label ?? this.headerOf(id),
         color: part?.color ?? `var(--chart-${(i % 5) + 1})`,
       }
     })
@@ -204,8 +212,8 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
     const number = new Intl.NumberFormat(this.l.locale)
     return this.data.map(datum => ({
       category: String(datum[CATEGORY]),
-      values: this.seriesIds.map(id => {
-        const value = datum[id]
+      values: this.seriesKeys.map(key => {
+        const value = datum[key]
         return is.number(value) ? number.format(value) : ''
       }),
     }))
@@ -239,13 +247,14 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
   }
 
   get series() {
-    return this.seriesIds.map(key => ({ key, color: `var(--color-${key})` }))
+    return this.seriesKeys.map(key => ({ key, color: `var(--color-${key})` }))
   }
 
   get data() {
     const ids = this.args.rowIds ? new Set(this.args.rowIds) : undefined
     const category = this.category
     const series = this.seriesIds
+    const keys = this.seriesKeys
     return this.table
       .getRowModel()
       .rows.filter(row => !ids || ids.has(row.id))
@@ -253,10 +262,10 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
         const datum: Record<string, unknown> = {
           [CATEGORY]: category ? String(row.getValue(category) ?? '') : row.id,
         }
-        for (const id of series) {
+        series.forEach((id, i) => {
           const value = row.getValue(id)
-          datum[id] = is.number(value) ? value : null
-        }
+          datum[keys[i]!] = is.number(value) ? value : null
+        })
         return datum
       })
   }
