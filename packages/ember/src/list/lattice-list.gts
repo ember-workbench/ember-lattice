@@ -445,7 +445,14 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
     const loading = edge === 'end' ? this.loadingEnd : this.loadingStart
     if (!fn || loading) return
     this.setLoading(edge, true)
-    void Promise.resolve(fn()).finally(() => {
+    let result: unknown
+    try {
+      result = fn()
+    } catch (error) {
+      // A throw ends the load, as a reject does. The app still gets its error.
+      result = Promise.reject(error)
+    }
+    void Promise.resolve(result).finally(() => {
       if (!this.isDestroying) this.setLoading(edge, false)
     })
   }
