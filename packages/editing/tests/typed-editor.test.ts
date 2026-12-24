@@ -1,11 +1,25 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import type { EditColumnType } from '../src/typed-editor.ts'
-import { editorOf, fromControl, parserOf, toControl } from '../src/typed-editor.ts'
 import { decimalType, dateType, numberType } from '../../column-types/src/index.ts'
-import type { GridColumn } from '@ember-lattice/ember'
 
-const column = (type: unknown, lattice: object = { editable: true }) =>
-  ({ columnDef: { meta: { columnType: type as EditColumnType, lattice } } }) as GridColumn
+type Column = object
+type Parse = (text: string) => unknown
+interface TypedEditor {
+  editorOf(column: Column): unknown
+  parserOf(column: Column, locale?: string): Parse | undefined
+  toControl(column: Column, value: unknown): unknown
+  fromControl(column: Column, rowValue: unknown, value: unknown, locale?: string): unknown
+}
+
+// The source needs the column meta that `src/index.ts` declares, and that file imports `.gts`
+// files, which the type check of these tests cannot read. So the import has its own types.
+const source = '../src/typed-editor.ts'
+const { editorOf, fromControl, parserOf, toControl } = (await import(
+  /* @vite-ignore */ source
+)) as TypedEditor
+
+const column = (type: unknown, lattice: object = { editable: true }): Column => ({
+  columnDef: { meta: { columnType: type, lattice } },
+})
 
 const amount = decimalType.parse('1234.5', 'en-US')!
 
