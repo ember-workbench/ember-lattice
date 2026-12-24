@@ -567,6 +567,7 @@ export class Workbook {
     replacement: string,
     options: { matchCase?: boolean; formulas?: boolean } = {},
   ): Promise<number> {
+    if (query === '') return 0
     const flags = options.matchCase ? 'g' : 'gi'
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
     const ops: SheetOp[] = []
@@ -574,7 +575,11 @@ export class Workbook {
       const sheet = this.sheet(ref.sheet)
       const cell = sheet.cell(ref.row, ref.col)
       if (cell?.formula && !options.formulas) continue
-      const next = this.formulaText(ref.sheet, ref.row, ref.col).replace(pattern, replacement)
+      const text = this.formulaText(ref.sheet, ref.row, ref.col)
+      // A function, so `$$` and `$&` in the replacement are plain text.
+      const next = text.replace(pattern, () => replacement)
+      // The query can be only in the shown text, for example the comma of `1,234`.
+      if (next === text) continue
       const input = parseInput(next)
       const formula = input.formula && toStored(input.formula, ref.sheet, this.refs())
       ops.push(

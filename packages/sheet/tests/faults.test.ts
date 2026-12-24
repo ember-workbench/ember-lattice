@@ -52,3 +52,30 @@ describe('Workbook: list validation', () => {
     expect(await book.setInput('s1', 'r1', 'c1', '2')).toMatchObject({ ok: false })
   })
 })
+
+describe('Workbook: replace', () => {
+  it('puts the replacement in as it is, also with a dollar sign', async () => {
+    const { book, s1 } = await setup()
+    await book.setInput('s1', 'r1', 'c1', 'EUR 5')
+    await book.replace('EUR', "$$ $& $'")
+    expect(s1.cell('r1', 'c1')?.value).toBe("$$ $& $' 5")
+  })
+
+  it('changes nothing for an empty query', async () => {
+    const { book, s1 } = await setup()
+    await book.setInput('s1', 'r1', 'c1', 'abc')
+    expect(await book.replace('', 'x')).toBe(0)
+    expect(s1.cell('r1', 'c1')?.value).toBe('abc')
+  })
+
+  it('does not count or write a cell with a match only in the shown text', async () => {
+    const { book, engine } = await setup()
+    await book.apply([
+      { type: 'setCell', sheet: 's1', row: 'r1', col: 'c1', value: 1234 },
+      { type: 'setFormat', range: { sheet: 's1', ...area('r1', 'c1') }, format: '#,##0' },
+    ])
+    const before = engine.applied.length
+    expect(await book.replace(',', '.')).toBe(0)
+    expect(engine.applied.length).toBe(before)
+  })
+})
