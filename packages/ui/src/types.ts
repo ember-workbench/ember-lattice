@@ -73,6 +73,7 @@ export interface UiColumn {
   }
   getFilterValue?(): unknown
   setFilterValue?(value: unknown): void
+  getCanFilter?(): boolean
   getIsFiltered?(): boolean
   getFacetedUniqueValues?(): Map<unknown, number>
   getCanSort?(): boolean
@@ -133,7 +134,10 @@ export interface UiTable {
     columnPivoting?: { get(): UiColumnPivoting }
     globalFilter?: { get(): unknown }
     columnOrder?: { get(): string[] }
-    grouping?: { get(): string[] }
+    grouping?: {
+      get(): string[]
+      subscribe?(listener: (grouping: string[]) => void): { unsubscribe(): void }
+    }
     columnFilters?: { get(): Array<{ id: string; value: unknown }> }
     rowSelection?: { get(): Record<string, boolean> }
   }
