@@ -200,11 +200,13 @@ export function createDocServer(options: DocServerOptions): DocServer {
     doc.done.set(key(m.clientId, m.opId), entry.seq)
     for (const c of doc.conns) c.send({ v, type: 'ops', docId: doc.id, ...entry })
     if (entry.seq % snapshotEvery === 0) {
-      await store.saveSnapshot(doc.id, {
-        seq: entry.seq,
-        doc: doc.model.toDoc(),
-        axes: doc.model.axes(),
-      })
+      const snapshot = { seq: entry.seq, doc: doc.model.toDoc(), axes: doc.model.axes() }
+      try {
+        await store.saveSnapshot(doc.id, snapshot)
+      } catch (error) {
+        // The clients have the ops, and the log has them too. A later snapshot can save.
+        console.error(`Lattice: the snapshot ${entry.seq} of "${doc.id}" did not save.`, error)
+      }
     }
   }
 
