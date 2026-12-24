@@ -82,6 +82,10 @@ export function migrate(input: unknown, options: MigrateOptions = {}): GridState
     warn(`Lattice state: a migration failed, so the state is not used. ${String(error)}`)
     return undefined
   }
+  if (!is.plainObject(state)) {
+    warn('Lattice state: a migration did not give a state, so the state is not used.')
+    return undefined
+  }
   const out: Raw = { v: version }
   for (const [key, value] of Object.entries(state)) {
     if (key === 'v') continue
