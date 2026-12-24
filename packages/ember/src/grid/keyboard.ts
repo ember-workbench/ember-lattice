@@ -25,34 +25,49 @@ interface Keys {
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
-/** The next active cell for a key, or null when the key does not move the active cell. */
+/**
+ * The next active cell for a key, or null when the key does not move the active cell. A step past
+ * an edge stays at the edge.
+ */
 export function moveCell(event: Keys, from: CellPosition, bounds: GridBounds): CellPosition | null {
-  const { firstRow, lastRow, colCount, pageRows, rtl } = bounds
-  const ctrl = event.ctrlKey || event.metaKey
-  const to = (row: number, col: number): CellPosition => ({
-    row: clamp(row, firstRow, lastRow),
-    col: clamp(col, 1, colCount),
-  })
+  const to = stepCell(event.key, from, bounds) ?? edgeCell(event, from, bounds)
+  return (
+    to && {
+      row: clamp(to.row, bounds.firstRow, bounds.lastRow),
+      col: clamp(to.col, 1, bounds.colCount),
+    }
+  )
+}
+
+/** The arrow keys, PageUp and PageDown. */
+function stepCell(key: string, { row, col }: CellPosition, bounds: GridBounds) {
   // In RTL, the inline start is on the right: Left and Right swap.
-  const forward = rtl ? -1 : 1
-  switch (event.key) {
+  const forward = bounds.rtl ? -1 : 1
+  const page = Math.max(bounds.pageRows, 1)
+  switch (key) {
     case 'ArrowUp':
-      return to(from.row - 1, from.col)
+      return { row: row - 1, col }
     case 'ArrowDown':
-      return to(from.row + 1, from.col)
+      return { row: row + 1, col }
     case 'ArrowLeft':
-      return to(from.row, from.col - forward)
+      return { row, col: col - forward }
     case 'ArrowRight':
-      return to(from.row, from.col + forward)
-    case 'Home':
-      return ctrl ? to(firstRow, 1) : to(from.row, 1)
-    case 'End':
-      return ctrl ? to(lastRow, colCount) : to(from.row, colCount)
+      return { row, col: col + forward }
     case 'PageUp':
-      return to(from.row - Math.max(pageRows, 1), from.col)
+      return { row: row - page, col }
     case 'PageDown':
-      return to(from.row + Math.max(pageRows, 1), from.col)
+      return { row: row + page, col }
     default:
       return null
   }
+}
+
+/** Home and End: the ends of the row, or with Ctrl, the first and the last cell of the grid. */
+function edgeCell(event: Keys, from: CellPosition, bounds: GridBounds) {
+  const ctrl = event.ctrlKey || event.metaKey
+  if (event.key === 'Home') return { row: ctrl ? bounds.firstRow : from.row, col: 1 }
+  if (event.key === 'End') {
+    return { row: ctrl ? bounds.lastRow : from.row, col: bounds.colCount }
+  }
+  return null
 }

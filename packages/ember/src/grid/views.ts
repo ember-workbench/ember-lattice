@@ -62,6 +62,16 @@ export interface ColumnSlot {
   invalid: LatticeColumnMeta['cellInvalid'] | null
 }
 
+/** A merged cell, or a cell that a merged cell covers (`covered`). */
+export interface CellMerge {
+  covered: boolean
+  /** The spacer in place of a covered cell, or null for no element. */
+  spacer: SafeString | null
+  rowSpan?: number | undefined
+  colSpan?: number | undefined
+  style?: SafeString
+}
+
 /** The cells of a row and the spacer after the center range when no column is end-pinned. */
 export interface RowLayout {
   slots: ColumnSlot[]
@@ -213,3 +223,50 @@ export const HIDDEN = {
   describe: null,
   invalid: null,
 } as const
+
+/** Where the cells of a column go in the rows. */
+interface ColumnPlace {
+  /** The 1-based `aria-colindex`. */
+  aria: number
+  pin: PinSide
+  /** The sizes of the pinned columns nearer the edge, in px. */
+  inset: number
+  /** A spacer before the cell. */
+  gap: SafeString | null
+}
+
+/** The parts of a slot that come from `meta.lattice` of the column. */
+const cellPartsOf = (lattice: LatticeColumnMeta) => ({
+  component: lattice.cell ?? null,
+  block: lattice.cellBlock === true,
+  rowNumber: lattice.rowNumber === true,
+  rowDrag: lattice.rowDrag === true,
+  describe: lattice.cellDescription ?? null,
+  invalid: lattice.cellInvalid ?? null,
+})
+
+const headerPartsOf = (lattice: LatticeColumnMeta) => ({
+  headerBlock: lattice.headerBlock === true,
+  headerEndBlock: lattice.headerEndBlock === true,
+  headerSlot: lattice.header ?? null,
+  headerLabel: lattice.headerLabel ?? null,
+})
+
+/** The slot of a rendered column. */
+export function columnSlot(column: GridColumn, place: ColumnPlace): ColumnSlot {
+  const lattice = column.columnDef.meta?.lattice ?? {}
+  const size = sizeOf(column)
+  return {
+    key: column.id,
+    column,
+    rendered: true,
+    gap: place.gap,
+    aria: place.aria,
+    pin: place.pin,
+    size,
+    style: columnStyle(size, place.pin, place.inset, lattice.align),
+    full: isFull(column),
+    ...cellPartsOf(lattice),
+    ...headerPartsOf(lattice),
+  }
+}

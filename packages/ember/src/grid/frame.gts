@@ -16,7 +16,58 @@ import type { GridChromeApi, GridContextMenuApi } from './types.ts'
 /** With a side bar, the root puts the grid and the side bar in one line. */
 const SPLIT_STYLE = htmlSafe('display: flex; align-items: stretch')
 
-/** The element with `role=grid`: the header rows, the body and the total row in one scroller. */
+/** The scroller: the header rows, the body and the total row. */
+const GridScroller: TOC<{
+  Args: { grid: LatticeGrid }
+  Blocks: { default: [GridColumns<never>] }
+}> = <template>
+  <div
+    class='lt-scroller'
+    {{@grid.setup}}
+    {{VirtualScroll @grid.rowState}}
+    {{VirtualScroll @grid.colState}}
+    {{@grid.syncRows
+      @grid.rowCount
+      @grid.rowHeight
+      @grid.overscan
+      @grid.headerHeight
+      @grid.footerHeight
+      @grid.pinnedTopHeight
+      @grid.pinnedBottomHeight
+      @grid.measured
+      @grid.display
+      @grid.rowSizes
+    }}
+    {{@grid.syncModel @grid.rowModel @grid.rangeStart @grid.rangeEnd @grid.rowModel.queryKey}}
+    {{@grid.syncAligned @grid.args.aligned (if @grid.args.aligned @grid.alignedKey)}}
+    {{@grid.syncAutoColumns @grid.wantsAutoColumns}}
+    {{@grid.syncCols
+      @grid.columns.centerSizes
+      @grid.columns.startWidth
+      @grid.columns.endWidth
+      @grid.rtl
+      @grid.args.table
+    }}
+  >
+    <div class='lt-sizer' style={{@grid.sizerStyle}}>
+      <div class='lt-header' role='rowgroup'>
+        {{#each @grid.groupRows key='key' as |group|}}
+          <GroupHeaderRow @grid={{@grid}} @aria={{group.aria}} @cells={{group.cells}} />
+        {{/each}}
+        <LeafHeaderRow @grid={{@grid}} as |g|>{{yield g}}</LeafHeaderRow>
+        {{#if @grid.args.floatingFilter}}
+          <FloatingFilterRow @grid={{@grid}} @filter={{@grid.args.floatingFilter}} />
+        {{/if}}
+      </div>
+      <GridBody @grid={{@grid}} />
+      {{#if @grid.rowModel.totalRow}}
+        <TotalRow @grid={{@grid}} @row={{@grid.rowModel.totalRow}} />
+      {{/if}}
+    </div>
+  </div>
+</template>
+
+/** The element with `role=grid`. */
 const GridSurface: TOC<{
   Element: HTMLDivElement
   Args: { grid: LatticeGrid; sideBar: boolean; contextMenu: boolean }
@@ -49,50 +100,7 @@ const GridSurface: TOC<{
     {{on 'contextmenu' (fn @grid.onContextMenu @contextMenu)}}
     {{@grid.noteMenuBlock @contextMenu}}
   >
-    <div
-      class='lt-scroller'
-      {{@grid.setup}}
-      {{VirtualScroll @grid.rowState}}
-      {{VirtualScroll @grid.colState}}
-      {{@grid.syncRows
-        @grid.rowCount
-        @grid.rowHeight
-        @grid.overscan
-        @grid.headerHeight
-        @grid.footerHeight
-        @grid.pinnedTopHeight
-        @grid.pinnedBottomHeight
-        @grid.measured
-        @grid.display
-        @grid.rowSizes
-      }}
-      {{@grid.syncModel @grid.rowModel @grid.rangeStart @grid.rangeEnd @grid.rowModel.queryKey}}
-      {{@grid.syncAligned @grid.args.aligned (if @grid.args.aligned @grid.alignedKey)}}
-      {{@grid.syncAutoColumns @grid.wantsAutoColumns}}
-      {{@grid.syncCols
-        @grid.columns.centerSizes
-        @grid.columns.startWidth
-        @grid.columns.endWidth
-        @grid.rtl
-        @grid.args.table
-      }}
-    >
-      <div class='lt-sizer' style={{@grid.sizerStyle}}>
-        <div class='lt-header' role='rowgroup'>
-          {{#each @grid.groupRows key='key' as |group|}}
-            <GroupHeaderRow @grid={{@grid}} @aria={{group.aria}} @cells={{group.cells}} />
-          {{/each}}
-          <LeafHeaderRow @grid={{@grid}} as |g|>{{yield g}}</LeafHeaderRow>
-          {{#if @grid.args.floatingFilter}}
-            <FloatingFilterRow @grid={{@grid}} @filter={{@grid.args.floatingFilter}} />
-          {{/if}}
-        </div>
-        <GridBody @grid={{@grid}} />
-        {{#if @grid.rowModel.totalRow}}
-          <TotalRow @grid={{@grid}} @row={{@grid.rowModel.totalRow}} />
-        {{/if}}
-      </div>
-    </div>
+    <GridScroller @grid={{@grid}} as |g|>{{yield g}}</GridScroller>
   </div>
 </template>
 

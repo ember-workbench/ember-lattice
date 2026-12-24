@@ -24,6 +24,7 @@ import {
   cellOf,
   cellText,
   clamp,
+  columnSlot,
   columnStyle,
   formatValue,
   headerLabel,
@@ -39,7 +40,10 @@ import {
   MIN_COLUMN_SIZE,
   MIN_ROW_SIZE,
 } from './views.ts'
-import type { AnyView, ColumnSlot, GroupSlot, RowLayout, RowView } from './views.ts'
+import { putEditor, putRowEditor, putUnder } from './place.ts'
+import type { CellView } from './place.ts'
+import type { AnyView, CellMerge, ColumnSlot, GroupSlot, RowLayout, RowView } from './views.ts'
+import { capturePointer, followPointer, releasePointer } from '../pointer.ts'
 import { inRange, toHtml, toTsv, tsvRowCount } from './clipboard.ts'
 import { moveCell } from './keyboard.ts'
 import { GridStateHandle } from './state-host.ts'
@@ -85,7 +89,6 @@ import type {
   GridTable,
   GridHeaderApi,
   LatticeHeaderSignature,
-  PinSide,
 } from './types.ts'
 
 export interface LatticeGridSignature<T = unknown> {
@@ -227,6 +230,8 @@ export interface LatticeGridSignature<T = unknown> {
   }
 }
 
+const isCell = (target: EventTarget | null) => target instanceof Element && target.matches(CELL)
+
 const DEFAULT_ROW_HEIGHT = 32
 const DEFAULT_OVERSCAN = 4
 const RESIZE_STEP = 10
@@ -241,7 +246,11 @@ const GRIDS = new WeakMap<Element, LatticeGrid>()
 
 const NO_DETAILS: ReadonlyMap<number, GridRow> = new Map()
 
-const expandedOf = (expanded: boolean | undefined) =>
+/** The 0-based level of a row in the tree of a row model. */
+const levelIn = (model: GridRowModel | undefined, index: number) =>
+  model?.tree ? model.levelAt?.(index) : undefined
+
+const expandedOf = (expanded: boolean | undefined): 'true' | 'false' | undefined =>
   expanded === undefined ? undefined : expanded ? 'true' : 'false'
 
 /**
@@ -251,6 +260,36 @@ const expandedOf = (expanded: boolean | undefined) =>
  * in the bench.
  */
 const viewRect = () => ({ width: globalThis.innerWidth ?? 0, height: globalThis.innerHeight ?? 0 })
+
+const isShown = (column: GridColumn) => column.getIsVisible?.() ?? true
+
+/** The values of `state` that the columns do not have now, by column ID. Undefined with none. */
+function changesOf<V>(
+  columns: ReadonlyArray<GridColumn>,
+  state: Readonly<Record<string, V>>,
+  now: (column: GridColumn) => V,
+): Record<string, V> | undefined {
+  const changes: Record<string, V> = {}
+  for (const column of columns) {
+    const value = state[column.id]
+    if (value !== undefined && value !== now(column)) changes[column.id] = value
+  }
+  return Object.keys(changes).length > 0 ? changes : undefined
+}
+
+const isRowNumber = (column: GridColumn) => column.columnDef.meta?.lattice?.rowNumber === true
+const widthOf = (list: ReadonlyArray<GridColumn>) => list.reduce((n, c) => n + sizeOf(c), 0)
+
+/** The start of each size in a line, and the width of the line. */
+function startsOf(sizes: ReadonlyArray<number>) {
+  const starts: number[] = []
+  let width = 0
+  for (const size of sizes) {
+    starts.push(width)
+    width += size
+  }
+  return { starts, width }
+}
 
 /** The options of the column virtualizer: the center column sizes and the pinned widths. */
 const colOptions = (
@@ -269,6 +308,36 @@ const colOptions = (
   scrollPaddingEnd: endWidth,
   isRtl: rtl,
 })
+
+/** The edges of a range, and the check that a cell of the range is on the edge. */
+const EDGES: ReadonlyArray<
+  readonly [string, (range: GridRange, row: number, col: number) => boolean]
+> = [
+  ['block-start', (range, row) => row === range.minRowIndex],
+  ['block-end', (range, row) => row === range.maxRowIndex],
+  ['inline-start', (range, _row, col) => col === range.minColumnIndex],
+  ['inline-end', (range, _row, col) => col === range.maxColumnIndex],
+]
+
+/** The range between two corners, given as row and column indexes. */
+function rangeOf({ anchor, focus }: OwnRange): GridRange {
+  const [r1, c1] = anchor
+  const [r2, c2] = focus
+  return {
+    minRowIndex: Math.min(r1, r2),
+    maxRowIndex: Math.max(r1, r2),
+    minColumnIndex: Math.min(c1, c2),
+    maxColumnIndex: Math.max(c1, c2),
+  }
+}
+
+/** The grid range with `@rowModel`: two corners as 0-based row and column indexes. */
+interface OwnRange {
+  anchor: [number, number]
+  focus: [number, number]
+}
+
+type Direction = 'up' | 'down' | 'left' | 'right'
 
 const NO_CELLS: ReadonlyArray<BlockCell> = []
 const either = (a: boolean, b: boolean) => a || b
@@ -289,6 +358,34 @@ const FOCUSABLE = 'button, input, select, textarea, [tabindex]'
 const WIDGETS = '.lt-header-label, .lt-header-slot'
 const WIDGET_CONTROL =
   ':is(.lt-header-label, .lt-header-slot) :is(button, input, select, textarea, [tabindex])'
+
+/** True when a cell or a row is in edit. */
+const isEditing = (editing: GridEditing | undefined): editing is GridEditing =>
+  Boolean(editing?.active) || Boolean(editing?.activeRow)
+
+/** True when `open` is the cell at a position. */
+const isAt = (open: CellPosition | null, position: CellPosition | null) =>
+  open !== null && open.row === position?.row && open.col === position.col
+
+const hasModifier = (event: MouseEvent) =>
+  event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+const onControl = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('button, a[href]') !== null
+
+/** A key that types a character. Space stays the row selection key. */
+const isTyped = (event: KeyboardEvent) =>
+  event.key.length === 1 && event.key !== ' ' && !(event.ctrlKey || event.metaKey || event.altKey)
+
+/** The way of the fill of Ctrl+D and Ctrl+R, by the key. */
+function fillWayOf(event: KeyboardEvent): 'down' | 'right' | undefined {
+  if (event.shiftKey || event.altKey) return undefined
+  const key = event.key.toLowerCase()
+  return key === 'd' ? 'down' : key === 'r' ? 'right' : undefined
+}
+
+/** Ctrl+A or Cmd+A. */
+const isSelectAll = (event: KeyboardEvent) =>
+  (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a'
 
 /** A cell of a row: a data cell, a row header (row numbers) or a column header. */
 const CELL = '[role="gridcell"], [role="rowheader"], [role="columnheader"]'
@@ -725,21 +822,22 @@ export default class LatticeGrid<T = unknown>
     const doc = this._element?.ownerDocument ?? document
     this._element?.setAttribute('data-row-dragging', '')
     const end = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
-      doc.removeEventListener('pointerup', end)
-      doc.removeEventListener('pointercancel', end)
       this._element?.removeAttribute('data-row-dragging')
-      if (e.type === 'pointercancel') return
-      const target = doc.elementFromPoint(e.clientX, e.clientY)?.closest('.lt-body .lt-row')
-      const grid = target?.closest('.lt-grid')
-      const owner = grid ? GRIDS.get(grid) : undefined
-      if (!target || !owner) return
-      const toIndex = Number(target.getAttribute('aria-rowindex')) - owner.headerRowCount - 1
-      if (owner === this) this.moveRow(row, fromIndex, toIndex)
-      else owner.args.onRowDrop?.({ row, source: this.args.label, toIndex })
+      if (e.type === 'pointerup')
+        this.dropRow(row, fromIndex, doc.elementFromPoint(e.clientX, e.clientY))
     }
-    doc.addEventListener('pointerup', end)
-    doc.addEventListener('pointercancel', end)
+    followPointer(doc, event.pointerId, { end })
+  }
+
+  /** Drops a row on the row of an element, in this grid or in another grid. */
+  private dropRow(row: GridRow, fromIndex: number, at: Element | null) {
+    const target = at?.closest('.lt-body .lt-row')
+    const grid = target?.closest('.lt-grid')
+    const owner = grid ? GRIDS.get(grid) : undefined
+    if (!target || !owner) return
+    const toIndex = Number(target.getAttribute('aria-rowindex')) - owner.headerRowCount - 1
+    if (owner === this) this.moveRow(row, fromIndex, toIndex)
+    else owner.args.onRowDrop?.({ row, source: this.args.label, toIndex })
   }
 
   // Cell spanning (ADR 0018) ------------------------------------------------------------------
@@ -754,30 +852,43 @@ export default class LatticeGrid<T = unknown>
    * above covers leaves a spacer of the width of its column span; a cell that a cell before it covers leaves
    * nothing, because the spanning cell is as wide as all its columns.
    */
-  spanOf = (row: GridRow, slot: ColumnSlot) => {
+  spanOf = (row: GridRow, slot: ColumnSlot): CellMerge | undefined => {
     if (!this.spanning) return undefined
     const cell = row.getAllCellsByColumnId()[slot.column.id]
     const rowSpan = cell?.getRowSpan?.() ?? 1
     const colSpan = cell?.getColSpan?.() ?? 1
     if (rowSpan === 1 && colSpan === 1) return undefined
     if (colSpan === 0) return { covered: true, spacer: null }
+    return this.mergeOf(row, slot, { rowSpan, colSpan })
+  }
+
+  /** The merged cell, or the spacer under a merged cell. */
+  private mergeOf(
+    row: GridRow,
+    slot: ColumnSlot,
+    { rowSpan, colSpan }: { rowSpan: number; colSpan: number },
+  ): CellMerge {
     // shortcut: a column span assumes its columns are side by side (not split by pinning or by the column range).
-    const width = this.columns.all
-      .slice(slot.aria - 1, slot.aria - 1 + colSpan)
-      .reduce((n, c) => n + sizeOf(c), 0)
+    const width = widthOf(this.columns.all.slice(slot.aria - 1, slot.aria - 1 + colSpan))
     // A cell under a merge of many columns leaves a spacer as wide as the merge.
     if (rowSpan === 0) return { covered: true, spacer: htmlSafe(`inline-size: ${px(width)}`) }
-    const index = this.sized ? (this.clientIndexes.get(row.id) ?? -1) : -1
-    const spanHeight =
-      index < 0 ? rowSpan * this.rowHeight : this.rowsHeight(index, index + rowSpan)
-    const height = rowSpan > 1 ? `; block-size: ${px(spanHeight)}; align-self: flex-start` : ''
     return {
       covered: false,
       spacer: null,
       rowSpan: rowSpan > 1 ? rowSpan : undefined,
       colSpan: colSpan > 1 ? colSpan : undefined,
-      style: htmlSafe(`${String(slot.style)}; inline-size: ${px(width)}${height}`),
+      style: htmlSafe(
+        `${String(slot.style)}; inline-size: ${px(width)}${this.spanHeight(row, rowSpan)}`,
+      ),
     }
+  }
+
+  /** The style of the height of a cell that spans rows. */
+  private spanHeight(row: GridRow, rowSpan: number) {
+    if (rowSpan <= 1) return ''
+    const index = this.sized ? (this.clientIndexes.get(row.id) ?? -1) : -1
+    const height = index < 0 ? rowSpan * this.rowHeight : this.rowsHeight(index, index + rowSpan)
+    return `; block-size: ${px(height)}; align-self: flex-start`
   }
 
   /** The first row of each row span that covers a row: it stays rendered with its merged cell. */
@@ -949,27 +1060,23 @@ export default class LatticeGrid<T = unknown>
       table.getVisibleLeafColumns?.() ??
       table.getAllLeafColumns()
     // The row number column is pinned at the start, before the pinned columns (ADR 0018).
-    const isNumber = (c: GridColumn) => c.columnDef.meta?.lattice?.rowNumber === true
-    const start = [...allCenter.filter(isNumber), ...(table.getStartVisibleLeafColumns?.() ?? [])]
-    const center = allCenter.some(isNumber) ? allCenter.filter(c => !isNumber(c)) : allCenter
-    const width = (list: ReadonlyArray<GridColumn>) => list.reduce((n, c) => n + sizeOf(c), 0)
+    const start = [
+      ...allCenter.filter(isRowNumber),
+      ...(table.getStartVisibleLeafColumns?.() ?? []),
+    ]
+    const center = allCenter.some(isRowNumber) ? allCenter.filter(c => !isRowNumber(c)) : allCenter
     const centerSizes = center.map(sizeOf)
-    const centerStarts: number[] = []
-    let at = 0
-    for (const size of centerSizes) {
-      centerStarts.push(at)
-      at += size
-    }
+    const { starts, width } = startsOf(centerSizes)
     return {
       start,
       center,
       end,
       all: [...start, ...center, ...end],
       centerSizes,
-      centerStarts,
-      startWidth: width(start),
-      centerWidth: at,
-      endWidth: width(end),
+      centerStarts: starts,
+      startWidth: widthOf(start),
+      centerWidth: width,
+      endWidth: widthOf(end),
     }
   }
 
@@ -1039,42 +1146,9 @@ export default class LatticeGrid<T = unknown>
     const { start, center, end, centerSizes, centerStarts, centerWidth } = this.columns
     const slots: ColumnSlot[] = []
     const spacer = (size: number) => (size > 0 ? htmlSafe(`inline-size: ${px(size)}`) : null)
-    const cell = (
-      column: GridColumn,
-      aria: number,
-      pin: PinSide,
-      inset: number,
-      gap: SafeString | null = null,
-    ): ColumnSlot => {
-      const lattice = column.columnDef.meta?.lattice
-      const component = lattice?.cell ?? null
-      const size = sizeOf(column)
-      return {
-        key: column.id,
-        column,
-        rendered: true,
-        gap,
-        aria,
-        pin,
-        size,
-        style: columnStyle(size, pin, inset, lattice?.align),
-        component,
-        block: lattice?.cellBlock === true,
-        full: isFull(column),
-        headerBlock: lattice?.headerBlock === true,
-        headerEndBlock: lattice?.headerEndBlock === true,
-        headerSlot: lattice?.header ?? null,
-        headerLabel: lattice?.headerLabel ?? null,
-        rowNumber: lattice?.rowNumber === true,
-        rowDrag: lattice?.rowDrag === true,
-        describe: lattice?.cellDescription ?? null,
-        invalid: lattice?.cellInvalid ?? null,
-      }
-    }
-
     let inset = 0
     start.forEach((column, i) => {
-      slots.push(cell(column, i + 1, 'start', inset))
+      slots.push(columnSlot(column, { aria: i + 1, pin: 'start', inset, gap: null }))
       inset += sizeOf(column)
     })
 
@@ -1093,7 +1167,7 @@ export default class LatticeGrid<T = unknown>
         return
       }
       const begin = centerStarts[i] ?? 0
-      slots.push(cell(column, aria, false, 0, spacer(begin - at)))
+      slots.push(columnSlot(column, { aria, pin: false, inset: 0, gap: spacer(begin - at) }))
       at = begin + (centerSizes[i] ?? 0)
     })
     let rest = spacer(centerWidth - at)
@@ -1101,7 +1175,8 @@ export default class LatticeGrid<T = unknown>
     let after = end.reduce((n, c) => n + sizeOf(c), 0)
     end.forEach((column, i) => {
       after -= sizeOf(column)
-      slots.push(cell(column, start.length + center.length + i + 1, 'end', after, rest))
+      const aria = start.length + center.length + i + 1
+      slots.push(columnSlot(column, { aria, pin: 'end', inset: after, gap: rest }))
       rest = null
     })
     return { slots, tail: rest }
@@ -1184,66 +1259,91 @@ export default class LatticeGrid<T = unknown>
       0,
       Math.max(this.bodyHeight - this.heightAt(index), 0),
     )
-    const height = this.heightAt(index)
-    const measured = this.measured ? `; block-size: auto; min-block-size: ${px(height)}` : ''
-    // A row with its own height sets the row height token, so its cells follow it.
-    const own = height === this.rowHeight ? '' : `; --lt-row-height: ${px(height)}`
-    let style = htmlSafe(
-      `transform: translateY(${px(top)}); inline-size: ${px(this.totalWidth)}${measured}${own}`,
-    )
+    const base = { index, held, style: this.rowStyle(index, top) }
     const master = this.display.details.get(index)
     if (master && !this.rowModel) {
-      const id = `detail:${this.rowIdOf(master)}`
-      return { row: undefined, master, id, index, held, style }
+      return { ...base, row: undefined, master, id: `detail:${this.rowIdOf(master)}` }
     }
-    const model = this.rowModel
-    const level = model?.tree ? model.levelAt?.(index) : undefined
     const row = this.rowAt(index)
-    if (!row) {
-      const failed = model?.failedAt?.(index) ?? false
-      return { row: undefined, id: `loading-${index}`, index, held, failed, style, level }
-    }
-    if (model) {
-      const group = model.groupAt?.(index)
-      const expanded = expandedOf(group?.expanded)
-      return {
-        row,
-        id: this.rowIdOf(row),
-        index,
-        held,
-        style,
-        level,
-        group,
-        expanded,
-        treeToggle: false,
-        sticky: false,
-        pinned: undefined,
-        fullWidth: this.args.isFullWidthRow?.(row) ?? false,
-      }
-    }
-    const clientLevel = this.clientTree ? (row.depth ?? 0) + 1 : undefined
-    const group = clientLevel === undefined ? undefined : this.clientGroup(row, clientLevel)
-    const canExpand = clientLevel !== undefined && (row.getCanExpand?.() ?? false)
-    const expanded = expandedOf(canExpand ? (row.getIsExpanded?.() ?? false) : undefined)
-    const treeToggle = canExpand && !group
-    const sticky = expanded === 'true'
-    if (sticky && clientLevel !== undefined) style = this.stickyStyle(index, top, clientLevel)
-    const pinned = this.pinnedAt(index)
-    if (pinned) style = this.pinnedStyle(index, top, pinned)
-    if (this.spansDown(row)) style = htmlSafe(`${String(style)}; z-index: 1`)
+    if (!row) return { ...base, ...this.skeletonParts(index) }
+    const model = this.rowModel
     return {
+      ...base,
       row,
       id: this.rowIdOf(row),
-      index,
-      held,
-      style,
-      level: clientLevel,
+      ...(model ? this.modelRow(model, index) : this.clientRow(row, base, top)),
+      fullWidth: this.args.isFullWidthRow?.(row) ?? false,
+    }
+  }
+
+  /** The parts of a row that is not loaded. */
+  private skeletonParts(index: number) {
+    const model = this.rowModel
+    const failed = model?.failedAt?.(index) ?? false
+    return { row: undefined, id: `loading-${index}`, failed, level: levelIn(model, index) }
+  }
+
+  /** The style of a row at `top`, in body px. */
+  private rowStyle(index: number, top: number) {
+    const height = this.heightAt(index)
+    const measured = this.measured ? `; block-size: auto; min-block-size: ${px(height)}` : ''
+    return htmlSafe(
+      `transform: translateY(${px(top)}); inline-size: ${px(this.totalWidth)}${measured}${this.ownHeight(height)}`,
+    )
+  }
+
+  /** A row with its own height sets the row height token, so its cells follow it. */
+  private ownHeight(height: number) {
+    return height === this.rowHeight ? '' : `; --lt-row-height: ${px(height)}`
+  }
+
+  /** The tree parts of a row of the row model. */
+  private modelRow(model: GridRowModel, index: number) {
+    const group = model.groupAt?.(index)
+    return {
+      level: levelIn(model, index),
+      group,
+      expanded: expandedOf(group?.expanded),
+      treeToggle: false,
+      sticky: false,
+      pinned: undefined,
+    } as const
+  }
+
+  /** The tree parts and the pinned parts of a client row. A sticky or pinned row has its style. */
+  private clientRow(row: GridRow, base: { index: number; style: SafeString }, top: number) {
+    const { index } = base
+    const { level, group, canExpand, expanded } = this.clientLevel(row)
+    const sticky = expanded === 'true'
+    const pinned = this.pinnedAt(index)
+    const floating = pinned
+      ? this.pinnedStyle(index, top, pinned)
+      : sticky && level !== undefined
+        ? this.stickyStyle(index, top, level)
+        : base.style
+    return {
+      level,
       group,
       expanded,
-      treeToggle,
+      treeToggle: canExpand && !group,
       sticky,
       pinned,
-      fullWidth: this.args.isFullWidthRow?.(row) ?? false,
+      style: this.spansDown(row) ? htmlSafe(`${String(floating)}; z-index: 1`) : floating,
+    }
+  }
+
+  /** The level, the group and the open state of a client row (ADR 0018). */
+  private clientLevel(row: GridRow) {
+    if (!this.clientTree) {
+      return { level: undefined, group: undefined, canExpand: false, expanded: undefined }
+    }
+    const level = (row.depth ?? 0) + 1
+    const canExpand = row.getCanExpand?.() ?? false
+    return {
+      level,
+      group: this.clientGroup(row, level),
+      canExpand,
+      expanded: expandedOf(canExpand ? (row.getIsExpanded?.() ?? false) : undefined),
     }
   }
 
@@ -1257,8 +1357,7 @@ export default class LatticeGrid<T = unknown>
     const end = top + this.rowsHeight(index, last)
     const offset = (level - 1) * this.rowHeight + this.pinnedTopHeight
     const stuck = `calc(var(--lt-view-top, 0px) + ${px(offset)})`
-    const height = this.heightAt(index)
-    const own = height === this.rowHeight ? '' : `; --lt-row-height: ${px(height)}`
+    const own = this.ownHeight(this.heightAt(index))
     return htmlSafe(
       `transform: translateY(clamp(${px(top)}, ${stuck}, ${px(end)})); z-index: 1; ` +
         `inline-size: ${px(this.totalWidth)}${own}`,
@@ -1303,8 +1402,7 @@ export default class LatticeGrid<T = unknown>
       pinned === 'top'
         ? `max(${px(top)}, calc(var(--lt-view-top, 0px) + ${px(this.rowsHeight(0, index))}))`
         : `min(${px(top)}, calc(var(--lt-view-bottom, 0px) - ${px(this.rowsHeight(index, this.rowCount))}))`
-    const height = this.heightAt(index)
-    const own = height === this.rowHeight ? '' : `; --lt-row-height: ${px(height)}`
+    const own = this.ownHeight(this.heightAt(index))
     return htmlSafe(
       `transform: translateY(${at}); z-index: 2; inline-size: ${px(this.totalWidth)}${own}`,
     )
@@ -1575,55 +1673,64 @@ export default class LatticeGrid<T = unknown>
     this._keyMenu = false
     const position = this.positionOf(event.target)
     if (!position) return
-    const target = event.target instanceof Element ? event.target : null
-    const onCell = target?.matches(CELL) ?? false
+    const escape = event.key === 'Escape'
+    if (escape && this.tooltip) this.tooltip = null
+    if (!isCell(event.target)) {
+      if (escape) this.leaveWidget(event)
+      return
+    }
     const isHeader = position.row <= this.headerRowCount
-    const ctrl = event.ctrlKey || event.metaKey
+    if (isHeader ? this.headerKey(event, position) : this.bodyKey(event, position)) return
+    if (isSelectAll(event)) this.selectAllRows(event)
+    else this.navigate(event)
+  }
 
-    if (event.key === 'Escape' && this.tooltip) this.tooltip = null
-    if (!onCell && event.key === 'Escape') {
-      this.leaveWidget(event)
-      return
-    }
-    if (onCell && !isHeader && this.menuKey(event)) {
+  /** F2 (and Enter on a floating filter cell) goes into the control of the cell. Enter sorts. */
+  private headerKey(event: KeyboardEvent, position: CellPosition): boolean {
+    const enter = event.key === 'Enter'
+    const widget = event.key === 'F2' || (enter && position.row === this.floatingRow)
+    if (!widget && !enter) return false
+    event.preventDefault()
+    if (widget) this.enterWidget(position)
+    else this.toggleSort(position, event)
+    return true
+  }
+
+  private bodyKey(event: KeyboardEvent, position: CellPosition): boolean {
+    if (this.menuKey(event)) {
       event.preventDefault()
-      this.openContextMenu(position, true)
-      return
+      this.openContextMenu(position)
+      return true
     }
-    if (onCell && isHeader && (event.key === 'F2' || position.row === this.floatingRow)) {
-      // F2 (and Enter on a floating filter cell) moves the focus into the cell's control.
-      if (event.key === 'F2' || event.key === 'Enter') {
-        event.preventDefault()
-        this.enterWidget(position)
-        return
-      }
-    }
-    if (onCell && !isHeader && this.moveKey(event, position)) return
-    if (onCell && !isHeader && this.editKey(event, position)) return
-    if (onCell && !isHeader && this.rangeKey(event)) return
-    if (event.key === 'Enter' && onCell) {
+    if (this.moveKey(event, position)) return true
+    if (this.editKey(event, position) || this.rangeKey(event)) return true
+    if (event.key === 'Enter') {
       event.preventDefault()
-      if (isHeader) this.toggleSort(position, event)
-      else this.activateCell(position)
-      return
+      this.activateCell(position)
+      return true
     }
-    if (event.key === ' ' && onCell && !isHeader) {
-      const row = this.rowAt(position.row - this.headerRowCount - 1)
-      if (row?.toggleSelected && row.getCanSelect?.() !== false) {
-        event.preventDefault()
-        row.toggleSelected(event.shiftKey ? true : !row.getIsSelected?.())
-      }
-      return
-    }
-    if (ctrl && event.key.toLowerCase() === 'a' && onCell) {
-      const table = this.table
-      if (table.toggleAllRowsSelected && this.multiSelect) {
-        event.preventDefault()
-        table.toggleAllRowsSelected(true)
-      }
-      return
-    }
-    if (!onCell) return
+    if (event.key !== ' ') return false
+    this.selectRow(event, position)
+    return true
+  }
+
+  /** Space selects or clears the row; Shift+Space selects it. */
+  private selectRow(event: KeyboardEvent, position: CellPosition) {
+    const row = this.rowAt(position.row - this.headerRowCount - 1)
+    if (!row?.toggleSelected || row.getCanSelect?.() === false) return
+    event.preventDefault()
+    row.toggleSelected(event.shiftKey ? true : !row.getIsSelected?.())
+  }
+
+  private selectAllRows(event: KeyboardEvent) {
+    const table = this.table
+    if (!table.toggleAllRowsSelected || !this.multiSelect) return
+    event.preventDefault()
+    table.toggleAllRowsSelected(true)
+  }
+
+  /** The keys that move the active cell. */
+  private navigate(event: KeyboardEvent) {
     const next = moveCell(event, this.activeCell, {
       firstRow: this.leafHeaderRow,
       lastRow: this.headerRowCount + this.rowCount,
@@ -1668,24 +1775,32 @@ export default class LatticeGrid<T = unknown>
   /** True after a key opened the menu: the `contextmenu` event of the same key is ignored. */
   private _keyMenu = false
 
-  private openContextMenu(position: CellPosition, keyboard: boolean, x = 0, y = 0) {
+  /**
+   * Opens the menu of a cell at a point of the pointer (client px). With no point (a key), the
+   * menu opens under the cell.
+   */
+  private openContextMenu(position: CellPosition, point?: { x: number; y: number }) {
     const row = this.rowAt(position.row - this.headerRowCount - 1)
     const column = this.columnAt(position.col)
     if (!row || !column) return false
-    if (keyboard) {
+    if (!point) {
       this._keyMenu = true
-      const box = this.cellElement(position)?.getBoundingClientRect()
-      x = box?.left ?? 0
-      y = box?.bottom ?? 0
     } else if (!this.inSelection(position)) {
       // Outside the ranges, the cell of the menu is the selection. In a range, the range stays.
       this._active = position
       this.focusSelection(position)
     }
-    const target = { row, column, x, y, keyboard }
+    const { x, y } = point ?? this.underCell(position)
+    const target = { row, column, x, y, keyboard: !point }
     this.contextTarget = target
     this.args.onCellContextMenu?.(target)
     return true
+  }
+
+  /** The start of the lower edge of a cell, in client px. */
+  private underCell(position: CellPosition) {
+    const box = this.cellElement(position)?.getBoundingClientRect()
+    return { x: box?.left ?? 0, y: box?.bottom ?? 0 }
   }
 
   /** A right click on a body cell. With no hook and no block, the browser menu opens. */
@@ -1714,7 +1829,8 @@ export default class LatticeGrid<T = unknown>
     if (!position || position.row <= this.headerRowCount) return
     // The focus goes to the cell now, before the menu opens, as a press of a real pointer does.
     this.cellElement(position)?.focus()
-    if (this.openContextMenu(position, false, event.clientX, event.clientY)) event.preventDefault()
+    const point = { x: event.clientX, y: event.clientY }
+    if (this.openContextMenu(position, point)) event.preventDefault()
   }
 
   closeMenu = () => {
@@ -1841,18 +1957,12 @@ export default class LatticeGrid<T = unknown>
    */
   private pointerEdit(event: MouseEvent, position: CellPosition, trigger: GridEditTrigger) {
     const editing = this.args.editing
-    if (!editing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
-    const target = event.target
-    if (target instanceof Element && target.closest('button, a[href]')) {
-      return false
-    }
+    if (!editing || hasModifier(event) || onControl(event.target)) return false
     // A group row toggles; it has no editor.
     const index = position.row - this.headerRowCount - 1
     if (this.isToggleRow(index)) return false
     const cell = this.cellRefAt(index, position.col - 1)
-    if (!cell || !editing.canEdit(cell)) return false
-    const own = cell.column.columnDef.meta?.lattice?.editTrigger
-    if ((own ?? this.args.editTrigger ?? 'doubleClick') !== trigger) return false
+    if (!cell || !editing.canEdit(cell) || this.triggerOf(cell.column) !== trigger) return false
     // The press on the cell saved the open edit first. A value that is not valid keeps it open.
     const saved = this._pressCommit ?? Promise.resolve(true)
     void waitForPromise(
@@ -1861,6 +1971,11 @@ export default class LatticeGrid<T = unknown>
       }),
     )
     return true
+  }
+
+  private triggerOf(column: GridColumn): GridEditTrigger {
+    const own = column.columnDef.meta?.lattice?.editTrigger
+    return own ?? this.args.editTrigger ?? 'doubleClick'
   }
 
   get selectable() {
@@ -1888,7 +2003,7 @@ export default class LatticeGrid<T = unknown>
   }
 
   /** The grid range with `@rowModel`: two corners as 0-based row and column indexes. */
-  @tracked private _range: { anchor: [number, number]; focus: [number, number] } | null = null
+  @tracked private _range: OwnRange | null = null
 
   /**
    * The ranges of the engine, by the row indexes of the grid. The engine counts all its rows; the
@@ -1909,18 +2024,7 @@ export default class LatticeGrid<T = unknown>
     const ranges = this.engineRanges ? this.engineSelection : []
     if (ranges.length > 0) return ranges
     const own = this.rowModel ? this._range : null
-    if (own) {
-      const [r1, c1] = own.anchor
-      const [r2, c2] = own.focus
-      return [
-        {
-          minRowIndex: Math.min(r1, r2),
-          maxRowIndex: Math.max(r1, r2),
-          minColumnIndex: Math.min(c1, c2),
-          maxColumnIndex: Math.max(c1, c2),
-        },
-      ]
-    }
+    if (own) return [rangeOf(own)]
     const index = this.activeIndex
     const col = this.activeCell.col - 1
     if (index < 0) return []
@@ -1942,16 +2046,10 @@ export default class LatticeGrid<T = unknown>
   rangeEdge = (index: number, ariaCol: number) => {
     if (!this.cellSelectable) return undefined
     const col = ariaCol - 1
-    const edges = new Set<string>()
-    for (const range of this.selection) {
-      if (!inRange(range, index, col)) continue
-      if (index === range.minRowIndex) edges.add('block-start')
-      if (index === range.maxRowIndex) edges.add('block-end')
-      if (col === range.minColumnIndex) edges.add('inline-start')
-      if (col === range.maxColumnIndex) edges.add('inline-end')
-    }
-    const order = ['block-start', 'block-end', 'inline-start', 'inline-end']
-    return edges.size > 0 ? order.filter(edge => edges.has(edge)).join(' ') : undefined
+    const ranges = this.selection.filter(range => inRange(range, index, col))
+    if (ranges.length === 0) return undefined
+    const edges = EDGES.filter(([, isEdge]) => ranges.some(range => isEdge(range, index, col)))
+    return edges.length > 0 ? edges.map(([edge]) => edge).join(' ') : undefined
   }
 
   /** The fill handle is on the end corner of the last range. */
@@ -1967,6 +2065,11 @@ export default class LatticeGrid<T = unknown>
     const row = index >= 0 ? this.rowAt(index) : undefined
     const column = this.columns.all[col]
     return row && column ? { row, column } : undefined
+  }
+
+  /** The body cell at a position, or undefined for a header cell or a row that is not loaded. */
+  private cellRefOf({ row, col }: CellPosition): GridEditCell | undefined {
+    return this.cellRefAt(row - this.headerRowCount - 1, col - 1)
   }
 
   /** The cells of a range, row by row. */
@@ -1995,38 +2098,49 @@ export default class LatticeGrid<T = unknown>
 
   /** Shift+arrows extend the last range; Ctrl+A selects all cells. */
   private rangeKey(event: KeyboardEvent): boolean {
-    const table = this.table
     if (!this.cellSelectable) return false
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    if (isSelectAll(event)) {
       event.preventDefault()
-      if (this.engineRanges) table.selectAllCells?.()
+      if (this.engineRanges) this.table.selectAllCells?.()
       else this._range = { anchor: [0, 0], focus: [this.rowCount - 1, this.colCount - 1] }
       return true
     }
-    const forward = this.rtl ? 'left' : 'right'
-    const back = this.rtl ? 'right' : 'left'
-    const directions = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: back, ArrowRight: forward }
-    const direction =
-      event.shiftKey && !event.ctrlKey
-        ? directions[event.key as keyof typeof directions]
-        : undefined
+    const direction = event.shiftKey && !event.ctrlKey ? this.directionOf(event.key) : undefined
     if (!direction) return false
     event.preventDefault()
-    if (!this.engineRanges) {
-      this.extendOwnRange(direction)
-      return true
-    }
-    if (!table.getFocusedCell?.()) this.focusSelection(this.activeCell)
-    table.extendCellSelection?.(direction as 'up' | 'down' | 'left' | 'right')
+    if (this.engineRanges) this.extendEngineRange(direction)
+    else this.extendOwnRange(direction)
     return true
   }
 
+  /** The direction of an arrow key, in the order of the columns. */
+  private directionOf(key: string): Direction | undefined {
+    switch (key) {
+      case 'ArrowUp':
+        return 'up'
+      case 'ArrowDown':
+        return 'down'
+      case 'ArrowLeft':
+        return this.rtl ? 'right' : 'left'
+      case 'ArrowRight':
+        return this.rtl ? 'left' : 'right'
+      default:
+        return undefined
+    }
+  }
+
+  private extendEngineRange(direction: Direction) {
+    const table = this.table
+    if (!table.getFocusedCell?.()) this.focusSelection(this.activeCell)
+    table.extendCellSelection?.(direction)
+  }
+
   /** Moves the focus corner of the grid range (`@rowModel`), from the active cell at first. */
-  private extendOwnRange(direction: string) {
+  private extendOwnRange(direction: Direction) {
     const start: [number, number] = [this.activeIndex, this.activeCell.col - 1]
     const range = this._range ?? { anchor: start, focus: start }
     const [row, col] = range.focus
-    const step = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] }[direction] ?? [0, 0]
+    const step = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] }[direction]
     const focus: [number, number] = [
       clamp(row + (step[0] ?? 0), 0, this.rowCount - 1),
       clamp(col + (step[1] ?? 0), 0, this.colCount - 1),
@@ -2136,17 +2250,17 @@ export default class LatticeGrid<T = unknown>
   @cached get cellDescriptions(): Array<{ id: string; text: string }> {
     const described = this.layout.slots.filter(slot => slot.rendered && slot.describe)
     if (described.length === 0) return []
-    const list: Array<{ id: string; text: string }> = []
-    for (const slot of this.slots) {
+    return this.slots.flatMap(slot => {
       const view = slot ? asRowView(slot) : undefined
-      const row = view?.row
-      if (!view || !row) continue
-      for (const slot of described) {
-        const text = slot.describe?.(row, slot.column)
-        if (text) list.push({ id: this.descriptionId(view.index, slot.aria), text })
-      }
-    }
-    return list
+      return view ? this.descriptionsOf(view, described) : []
+    })
+  }
+
+  private descriptionsOf({ row, index }: RowView, described: ReadonlyArray<ColumnSlot>) {
+    return described.flatMap(slot => {
+      const text = slot.describe?.(row, slot.column)
+      return text ? [{ id: this.descriptionId(index, slot.aria), text }] : []
+    })
   }
 
   // Notes (contract section 11) -----------------------------------------------------------------
@@ -2164,11 +2278,10 @@ export default class LatticeGrid<T = unknown>
   private showNote(position: CellPosition) {
     const notes = this.args.notes
     if (!notes) return
-    const row = this.rowAt(position.row - this.headerRowCount - 1)
-    const column = this.columnAt(position.col)
-    const text = row && column ? notes.noteAt(row.id, column.id) : undefined
+    const cell = this.cellRefOf(position)
+    const text = cell && notes.noteAt(cell.row.id, cell.column.id)
     const old = this.note
-    if (old && old.row === position.row && old.col === position.col && old.text === text) return
+    if (isAt(old, position) && old?.text === text) return
     // A tracked write renders all cells again: write only a change.
     if (text) this.note = { row: position.row, col: position.col, text }
     else if (old) this.note = null
@@ -2176,7 +2289,7 @@ export default class LatticeGrid<T = unknown>
 
   private hideNote(position: CellPosition) {
     const note = this.note
-    if (note && note.row === position.row && note.col === position.col) this.note = null
+    if (isAt(note, position)) this.note = null
   }
 
   /**
@@ -2185,52 +2298,47 @@ export default class LatticeGrid<T = unknown>
    * overlap. When the cell is not rendered, the note hides.
    */
   placeNote = modifier(
-    (box: HTMLElement, [note, tip]: [CellPosition | null, CellPosition | null]) => {
-      const scroller = this._scroller
-      const place = () => {
+    (box: HTMLElement, [note, tip]: [CellPosition | null, CellPosition | null]) =>
+      this.onEachScroll(() => {
         const cell = note && this.cellElement(note)
         box.hidden = !cell
         if (!cell) return
-        const sameCell =
-          tip !== null && note !== null && tip.row === note.row && tip.col === note.col
-        const anchor =
-          (sameCell && box.parentElement?.querySelector<HTMLElement>(':scope > .lt-tooltip')) ||
-          cell
-        Object.assign(box.style, { position: 'absolute', top: '0px', left: '0px', zIndex: '10' })
-        const at = box.getBoundingClientRect()
-        const scale = box.offsetWidth > 0 ? at.width / box.offsetWidth : 1
-        const to = anchor.getBoundingClientRect()
-        box.style.top = px((to.bottom - at.top) / (scale || 1))
-        box.style.left = px((to.left - at.left) / (scale || 1))
-      }
-      place()
-      scroller?.addEventListener('scroll', place, { passive: true })
-      return () => scroller?.removeEventListener('scroll', place)
-    },
+        const tooltip = isAt(tip, note)
+          ? box.parentElement?.querySelector<HTMLElement>(':scope > .lt-tooltip')
+          : null
+        putUnder(box, tooltip ?? cell)
+      }),
   )
+
+  /** Runs `place` now and on each scroll of the grid. The returned function stops it. */
+  private onEachScroll(place: () => void) {
+    const scroller = this._scroller
+    place()
+    scroller?.addEventListener('scroll', place, { passive: true })
+    return () => scroller?.removeEventListener('scroll', place)
+  }
 
   private showTooltip(position: CellPosition) {
     const row = this.rowAt(position.row - this.headerRowCount - 1)
     const column = this.columnAt(position.col)
     const tip = column?.columnDef.meta?.lattice?.tooltip
     const text = row && tip ? tip(this.valueFor(row, column), row) : undefined
-    if (!text) {
-      // A tracked write renders all cells again: write only a change.
-      if (this.tooltip) this.tooltip = null
-      return
-    }
+    // A tracked write renders all cells again: write only a change.
+    if (text) this.openTooltip(position, text)
+    else if (this.tooltip) this.tooltip = null
+  }
+
+  private openTooltip(position: CellPosition, text: string) {
     const old = this.tooltip
-    if (old && old.row === position.row && old.col === position.col && old.text === text) return
-    const box = this.cellElement(position)?.getBoundingClientRect()
-    const style = htmlSafe(
-      `position: fixed; top: ${px(box?.bottom ?? 0)}; left: ${px(box?.left ?? 0)}; z-index: 10`,
-    )
+    if (isAt(old, position) && old?.text === text) return
+    const { x, y } = this.underCell(position)
+    const style = htmlSafe(`position: fixed; top: ${px(y)}; left: ${px(x)}; z-index: 10`)
     this.tooltip = { row: position.row, col: position.col, text, style }
   }
 
   private hideTooltip(position: CellPosition) {
     const tip = this.tooltip
-    if (tip && tip.row === position.row && tip.col === position.col) this.tooltip = null
+    if (isAt(tip, position)) this.tooltip = null
   }
 
   // Touch (ADR 0018) ----------------------------------------------------------------------------
@@ -2261,7 +2369,7 @@ export default class LatticeGrid<T = unknown>
       stop()
       this.cellElement(position)?.focus()
       // The browser can send its own `contextmenu` after a long press: it is ignored.
-      if (this.openContextMenu(position, false, x, y)) this._keyMenu = true
+      if (this.openContextMenu(position, { x, y })) this._keyMenu = true
     }, LatticeGrid.LONG_PRESS)
     this._stopPress = stop
     doc.addEventListener('pointermove', move, true)
@@ -2333,21 +2441,12 @@ export default class LatticeGrid<T = unknown>
       down = rows >= cols ? Math.max(rows, 0) : 0
       right = rows >= cols ? 0 : Math.max(cols, 0)
     }
-    const move = (e: PointerEvent) => {
-      if (e.pointerId === event.pointerId) track(e)
-    }
     const end = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
-      doc.removeEventListener('pointermove', move)
-      doc.removeEventListener('pointerup', end)
-      doc.removeEventListener('pointercancel', end)
       if (e.type === 'pointercancel') return
       track(e)
       if (down > 0 || right > 0) void waitForPromise(this.fill(editing, source, down, right))
     }
-    doc.addEventListener('pointermove', move)
-    doc.addEventListener('pointerup', end)
-    doc.addEventListener('pointercancel', end)
+    followPointer(doc, event.pointerId, { move: track, end })
   }
 
   private async fill(editing: GridEditing, range: GridRange, down: number, right: number) {
@@ -2463,28 +2562,40 @@ export default class LatticeGrid<T = unknown>
     const editing = this.args.editing
     if (!editing) return false
     const ctrl = event.ctrlKey || event.metaKey
+    if (ctrl && this.historyKey(editing, event)) return true
+    const way = ctrl ? fillWayOf(event) : undefined
+    if (way) return this.fillShortcut(editing, event, way)
+    return this.openKey(editing, event, position)
+  }
+
+  /** Ctrl+Z undoes; Ctrl+Y and Ctrl+Shift+Z redo. */
+  private historyKey(editing: GridEditing, event: KeyboardEvent) {
     const key = event.key.toLowerCase()
-    if (ctrl && (key === 'z' || key === 'y')) {
-      event.preventDefault()
-      void waitForPromise(key === 'y' || event.shiftKey ? editing.redo() : editing.undo())
-      return true
-    }
-    if (ctrl && !event.shiftKey && !event.altKey && (key === 'd' || key === 'r')) {
-      const range = this.selection[this.selection.length - 1]
-      // shortcut: no keyboard fill with `@rowModel`, as no fill handle; the fill reads loaded rows.
-      if (!this.engineRanges || !range) return false
-      // The browser binds these keys to a bookmark and a reload.
-      event.preventDefault()
-      void waitForPromise(this.fillKey(editing, range, key === 'd' ? 'down' : 'right'))
-      return true
-    }
+    if (key !== 'z' && key !== 'y') return false
+    event.preventDefault()
+    void waitForPromise(key === 'y' || event.shiftKey ? editing.redo() : editing.undo())
+    return true
+  }
+
+  /** Ctrl+D and Ctrl+R. False: there is no range to fill. */
+  private fillShortcut(editing: GridEditing, event: KeyboardEvent, way: 'down' | 'right') {
+    const range = this.selection[this.selection.length - 1]
+    // shortcut: no keyboard fill with `@rowModel`, as no fill handle; the fill reads loaded rows.
+    if (!this.engineRanges || !range) return false
+    // The browser binds these keys to a bookmark and a reload.
+    event.preventDefault()
+    void waitForPromise(this.fillKey(editing, range, way))
+    return true
+  }
+
+  /** Enter, F2 or a typed key opens the editor of the cell. */
+  private openKey(editing: GridEditing, event: KeyboardEvent, position: CellPosition) {
     const index = position.row - this.headerRowCount - 1
     // Enter on a group row toggles it; a group row has no editor.
     if (this.isToggleRow(index)) return false
     const cell = this.cellRefAt(index, position.col - 1)
     if (!cell || !editing.canEdit(cell)) return false
-    // Space stays the row selection key.
-    const typed = event.key.length === 1 && event.key !== ' ' && !ctrl && !event.altKey
+    const typed = isTyped(event)
     if (event.key !== 'Enter' && event.key !== 'F2' && !typed) return false
     event.preventDefault()
     this.startEdit(position, cell, typed ? event.key : undefined)
@@ -2561,26 +2672,35 @@ export default class LatticeGrid<T = unknown>
   onEditorKeyDown = (event: KeyboardEvent) => {
     const editing = this.args.editing
     // A key that the control used (a list in the editor closes on Escape) is not the grid key.
-    if ((!editing?.active && !editing?.activeRow) || event.defaultPrevented) return
+    if (!isEditing(editing) || event.defaultPrevented) return
     const edited = this.editPosition ?? this.activeCell
-    if (editing.activeRow) {
-      // Full-row edit: Tab moves between the fields; Enter saves the row and moves down.
-      if (event.key !== 'Enter') return
-      event.preventDefault()
-      void waitForPromise(this.commitRowAndMove(editing, edited, event.shiftKey ? -1 : 1))
-      return
-    }
     const back = event.shiftKey ? -1 : 1
-    const step = event.key === 'Enter' ? [back, 0] : event.key === 'Tab' ? [0, back] : null
-    if (!step) return
-    const move = () => this.commitAndMove(editing, edited, step[0] ?? 0, step[1] ?? 0)
-    if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {
-      // Enter clicks the button (a calendar day) after this event: save after that click.
-      void waitForPromise(new Promise(resolve => setTimeout(resolve)).then(move))
+    if (editing.activeRow)
+      this.rowEditorKey(event, () => this.commitRowAndMove(editing, edited, back))
+    else if (event.key === 'Enter') {
+      this.saveKey(event, () => this.commitAndMove(editing, edited, back, 0))
+    } else if (event.key === 'Tab') {
+      event.preventDefault()
+      void waitForPromise(this.commitAndMove(editing, edited, 0, back))
+    }
+  }
+
+  /** Full-row edit: Tab moves between the fields; Enter saves the row and moves down. */
+  private rowEditorKey(event: KeyboardEvent, save: () => Promise<void>) {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    void waitForPromise(save())
+  }
+
+  /** Enter saves. On a button, it clicks the button first (a calendar day). */
+  private saveKey(event: KeyboardEvent, save: () => Promise<void>) {
+    if (event.target instanceof HTMLButtonElement) {
+      // The click comes after this event: save after that click.
+      void waitForPromise(new Promise(resolve => setTimeout(resolve)).then(save))
       return
     }
     event.preventDefault()
-    void waitForPromise(move())
+    void waitForPromise(save())
   }
 
   /**
@@ -2591,7 +2711,7 @@ export default class LatticeGrid<T = unknown>
   onEditorEscape = (event: KeyboardEvent) => {
     const editing = this.args.editing
     if (event.key !== 'Escape' || event.defaultPrevented) return
-    if (!editing?.active && !editing?.activeRow) return
+    if (!isEditing(editing)) return
     event.preventDefault()
     const edited = this.editPosition ?? this.activeCell
     editing.cancel()
@@ -2629,112 +2749,52 @@ export default class LatticeGrid<T = unknown>
    * on each scroll, so the editor follows its cell. The edited row is held (ADR 0002, amendment 1):
    * when the cell leaves the view, the editor is clipped, not hidden, so its control keeps focus.
    */
-  placeEditor = modifier((editor: HTMLElement, [position]: [CellPosition | null]) => {
-    const scroller = this._scroller
-    const place = () => {
+  placeEditor = modifier((editor: HTMLElement, [position]: [CellPosition | null]) =>
+    this.onEachScroll(() => {
       const cell = position && this.cellElement(position)
-      const view = scroller?.getBoundingClientRect()
-      if (!cell || !view) return
-      // A popup editor can be larger than the cell (a calendar): the cell size is its minimum.
-      const popup = editor.dataset['ltEditMode'] === 'popup'
-      Object.assign(editor.style, {
-        position: 'absolute',
-        top: '0px',
-        left: '0px',
-        width: popup ? 'max-content' : px(cell.offsetWidth),
-        minWidth: popup ? px(cell.offsetWidth) : '',
-        minHeight: px(cell.offsetHeight),
-      })
-      editor.style.setProperty('--lt-editor-block-size', px(cell.offsetHeight))
-      const box = cell.getBoundingClientRect()
-      const at = editor.getBoundingClientRect()
-      const scale = editor.offsetWidth > 0 ? at.width / editor.offsetWidth : 1
-      // The sticky header and the total row cover the ends of the view.
-      const ratio = scroller && scroller.offsetHeight > 0 ? view.height / scroller.offsetHeight : 1
-      const top = view.top + this.headerHeight * ratio
-      const bottom = view.bottom - this.footerHeight * ratio
-      // A popup editor opens under the cell, so the cell stays in view. When it does not fit
-      // under the cell, it opens over the cell; when it fits neither, it moves up into the view.
-      const under = box.bottom + at.height <= bottom
-      const over = box.top - at.height >= top
-      const y = !popup
-        ? box.top
-        : under
-          ? box.bottom
-          : over
-            ? box.top - at.height
-            : Math.max(top, bottom - at.height)
-      editor.style.top = px((y - at.top) / (scale || 1))
-      editor.style.left = px((box.left - at.left) / (scale || 1))
-      const out =
-        box.bottom <= top || box.top >= bottom || box.right <= view.left || box.left >= view.right
-      editor.toggleAttribute('data-lt-offscreen', out)
-      editor.style.clipPath = out ? 'inset(50%)' : ''
+      if (cell && this._scroller) putEditor(editor, cell, this.cellView(this._scroller))
+    }),
+  )
+
+  /** The view of the cells: the sticky header and the total row cover its ends. */
+  private cellView(scroller: HTMLElement): CellView {
+    const { top, bottom, left, right, height } = scroller.getBoundingClientRect()
+    const ratio = scroller.offsetHeight > 0 ? height / scroller.offsetHeight : 1
+    return {
+      top: top + this.headerHeight * ratio,
+      bottom: bottom - this.footerHeight * ratio,
+      left,
+      right,
     }
-    place()
-    scroller?.addEventListener('scroll', place, { passive: true })
-    return () => scroller?.removeEventListener('scroll', place)
-  })
+  }
 
   /**
    * Puts the row editor over the edited row, and each field over its cell, by measurement as in
    * `placeEditor`. It does this again on each scroll.
    */
-  placeRowEditor = modifier((box: HTMLElement, [position]: [CellPosition | null]) => {
-    const scroller = this._scroller
-    const place = () => {
+  placeRowEditor = modifier((box: HTMLElement, [position]: [CellPosition | null]) =>
+    this.onEachScroll(() => {
       // Only a row of this grid: a detail row can hold a nested grid with the same indexes.
       const row =
         position &&
         this._element?.querySelector<HTMLElement>(
           `:scope > .lt-scroller > .lt-sizer > .lt-body > .lt-row[aria-rowindex="${position.row}"]`,
         )
-      const view = scroller?.getBoundingClientRect()
-      if (!row || !view || !scroller) return
-      Object.assign(box.style, {
-        position: 'absolute',
-        top: '0px',
-        left: '0px',
-        width: px(scroller.clientWidth),
-        minHeight: px(row.offsetHeight),
-      })
-      const at = box.getBoundingClientRect()
-      const scale = box.offsetWidth > 0 ? at.width / box.offsetWidth : 1
-      const rowBox = row.getBoundingClientRect()
-      box.style.top = px((rowBox.top - at.top) / (scale || 1))
-      box.style.left = px((view.left - at.left) / (scale || 1))
-      for (const field of box.querySelectorAll<HTMLElement>('[data-column-id]')) {
-        const id = field.dataset['columnId'] ?? ''
-        const cell = row.querySelector<HTMLElement>(`:scope > [data-column-id="${CSS.escape(id)}"]`)
-        if (!cell) continue
-        const cellBox = cell.getBoundingClientRect()
-        Object.assign(field.style, {
-          position: 'absolute',
-          top: '0px',
-          left: px((cellBox.left - view.left) / (scale || 1)),
-          width: px(cell.offsetWidth),
-          height: px(cell.offsetHeight),
-        })
-      }
-    }
-    place()
-    scroller?.addEventListener('scroll', place, { passive: true })
-    return () => scroller?.removeEventListener('scroll', place)
-  })
+      if (row && this._scroller) putRowEditor(box, row, this._scroller)
+    }),
+  )
 
   // Saved state (ADR 0011) -------------------------------------------------------------------
 
   /** The scroll offset (virtual px, ADR 0003) and the active cell that the user chose. */
   readState(): Required<GridHostState> {
-    const active = this._active ? this.activeCell : null
-    const row = active ? this.rowAt(active.row - this.headerRowCount - 1) : undefined
-    const column = active ? this.columnAt(active.col) : undefined
+    const cell = this._active ? this.cellRefOf(this.activeCell) : undefined
     return {
       scroll: {
         top: this.rowState.virtualizer.scrollOffset ?? 0,
         left: this.colState.virtualizer.scrollOffset ?? 0,
       },
-      activeCell: row && column ? { rowId: this.rowIdOf(row), columnId: column.id } : null,
+      activeCell: cell ? { rowId: this.rowIdOf(cell.row), columnId: cell.column.id } : null,
     }
   }
 
@@ -2816,29 +2876,14 @@ export default class LatticeGrid<T = unknown>
     const direction = this.rtl ? -1 : 1
     const doc = handle.ownerDocument
     const move = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
       this.resize(column, startSize + (direction * (e.clientX - startX)) / (ratio || 1), 'move')
     }
-    const end = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
-      doc.removeEventListener('pointermove', move)
-      doc.removeEventListener('pointerup', end)
-      doc.removeEventListener('pointercancel', end)
+    const end = () => {
       this.args.onColumnResize?.(column.id, sizeOf(column), 'end')
-      try {
-        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
-      } catch {
-        // An event that a test makes has no pointer to capture.
-      }
+      releasePointer(handle, event.pointerId)
     }
-    doc.addEventListener('pointermove', move)
-    doc.addEventListener('pointerup', end)
-    doc.addEventListener('pointercancel', end)
-    try {
-      handle.setPointerCapture(event.pointerId)
-    } catch {
-      // An event that a test makes has no pointer to capture.
-    }
+    followPointer(doc, event.pointerId, { move, end })
+    capturePointer(handle, event.pointerId)
   }
 
   stopClick = (event: MouseEvent) => event.stopPropagation()
@@ -2879,30 +2924,15 @@ export default class LatticeGrid<T = unknown>
     const doc = handle.ownerDocument
     let size = startSize
     const move = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
       size = startSize + (e.clientY - startY) / (ratio || 1)
       this.resizeRow(row, size, 'move')
     }
-    const end = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
-      doc.removeEventListener('pointermove', move)
-      doc.removeEventListener('pointerup', end)
-      doc.removeEventListener('pointercancel', end)
+    const end = () => {
       this.resizeRow(row, size, 'end')
-      try {
-        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
-      } catch {
-        // An event that a test makes has no pointer to capture.
-      }
+      releasePointer(handle, event.pointerId)
     }
-    doc.addEventListener('pointermove', move)
-    doc.addEventListener('pointerup', end)
-    doc.addEventListener('pointercancel', end)
-    try {
-      handle.setPointerCapture(event.pointerId)
-    } catch {
-      // An event that a test makes has no pointer to capture.
-    }
+    followPointer(doc, event.pointerId, { move, end })
+    capturePointer(handle, event.pointerId)
   }
 
   /** A double click on the row separator gives the row the row height again. */
@@ -3090,35 +3120,32 @@ export default class LatticeGrid<T = unknown>
     return {
       sizes: Object.fromEntries(leaves.map(c => [c.id, sizeOf(c)])),
       order: this.columns.all.map(c => c.id),
-      visible: Object.fromEntries(leaves.map(c => [c.id, c.getIsVisible?.() ?? true])),
+      visible: Object.fromEntries(leaves.map(c => [c.id, isShown(c)])),
     }
   }
 
   alignColumns(state: AlignedColumns) {
     const table = this.table
     const leaves = table.getAllLeafColumns()
-    const sizes: Record<string, number> = {}
-    const visible: Record<string, boolean> = {}
-    for (const c of leaves) {
-      const size = state.sizes[c.id]
-      if (size !== undefined && size !== sizeOf(c)) sizes[c.id] = size
-      const shown = state.visible[c.id]
-      if (shown !== undefined && shown !== (c.getIsVisible?.() ?? true)) visible[c.id] = shown
-    }
+    const sizes = changesOf(leaves, state.sizes, sizeOf)
+    const visible = changesOf(leaves, state.visible, isShown)
+    const order = this.alignedOrder(leaves, state.order)
+    // `syncAligned` calls this after the render, so it can write.
+    if (sizes) table.setColumnSizing?.(old => ({ ...old, ...sizes }))
+    if (visible) table.setColumnVisibility?.(old => ({ ...old, ...visible }))
+    if (order) table.setColumnOrder?.(order)
+  }
+
+  /** The new column order, or undefined when the shared columns have that order now. */
+  private alignedOrder(leaves: ReadonlyArray<GridColumn>, order: ReadonlyArray<string>) {
     // The order is the visible order: the column order state is an engine atom, and a read of
     // it in a render can dirty it. Hidden columns keep their place at the end.
     const ids = new Set(leaves.map(c => c.id))
     const own = this.columns.all.map(c => c.id)
-    const shared = state.order.filter(id => ids.has(id))
+    const shared = order.filter(id => ids.has(id))
     const ownShared = own.filter(id => shared.includes(id))
-    const sameOrder = ownShared.every((id, i) => shared[i] === id)
-    const order = [...shared, ...leaves.map(c => c.id).filter(id => !shared.includes(id))]
-    // `syncAligned` calls this after the render, so it can write.
-    if (Object.keys(sizes).length > 0) table.setColumnSizing?.(old => ({ ...old, ...sizes }))
-    if (Object.keys(visible).length > 0) {
-      table.setColumnVisibility?.(old => ({ ...old, ...visible }))
-    }
-    if (!sameOrder) table.setColumnOrder?.(order)
+    if (ownShared.every((id, i) => shared[i] === id)) return undefined
+    return [...shared, ...leaves.map(c => c.id).filter(id => !shared.includes(id))]
   }
 
   /** The offset that an aligned grid set: the scroll event of it is not sent back. */
@@ -3186,30 +3213,26 @@ export default class LatticeGrid<T = unknown>
     const startX = event.clientX
     let dragging = false
     const move = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
       if (!dragging && Math.abs(e.clientX - startX) >= DRAG_THRESHOLD) {
         dragging = true
         header.setAttribute('data-dragging', '')
       }
     }
     const end = (e: PointerEvent) => {
-      if (e.pointerId !== event.pointerId) return
-      doc.removeEventListener('pointermove', move)
-      doc.removeEventListener('pointerup', end)
-      doc.removeEventListener('pointercancel', end)
       header.removeAttribute('data-dragging')
       if (!dragging || e.type === 'pointercancel') return
       // The click after a drag must not sort. The next press clears this.
       this._suppressClick = true
-      const target = doc
-        .elementFromPoint(e.clientX, e.clientY)
-        ?.closest<HTMLElement>('.lt-header-cell[data-column-id]')
-      const targetId = target && this.contains(target) ? target.dataset['columnId'] : undefined
-      if (targetId && targetId !== column.id) this.moveColumn(column.id, targetId)
+      this.dropColumn(column.id, doc.elementFromPoint(e.clientX, e.clientY))
     }
-    doc.addEventListener('pointermove', move)
-    doc.addEventListener('pointerup', end)
-    doc.addEventListener('pointercancel', end)
+    followPointer(doc, event.pointerId, { move, end })
+  }
+
+  /** Drops a column on the header cell of an element of this grid. */
+  private dropColumn(id: string, at: Element | null) {
+    const target = at?.closest<HTMLElement>('.lt-header-cell[data-column-id]')
+    const targetId = target && this.contains(target) ? target.dataset['columnId'] : undefined
+    if (targetId && targetId !== id) this.moveColumn(id, targetId)
   }
 
   private moveColumn(sourceId: string, targetId: string) {
