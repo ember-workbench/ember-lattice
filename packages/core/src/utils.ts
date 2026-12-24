@@ -327,7 +327,13 @@ export const memo = <TDeps extends ReadonlyArray<unknown>, TDepArgs, TResult>({
 
     onBeforeUpdate?.()
     // Without `memoDeps` the function gets no arguments.
-    result = fn(...(newDeps ?? ([] as unknown as TDeps)))
+    try {
+      result = fn(...(newDeps ?? ([] as unknown as TDeps)))
+    } catch (error) {
+      // Lattice: the next call must not get the old result for the new dependencies.
+      deps = undefined
+      throw error
+    }
     onAfterUpdate?.(result)
 
     return result
