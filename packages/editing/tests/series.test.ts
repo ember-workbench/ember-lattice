@@ -20,6 +20,16 @@ describe('fillSeries', () => {
     expect(fillSeries(['Q08', 'Q10'], 2)).toEqual(['Q12', 'Q14'])
   })
 
+  it('counts up again after zero, as a spreadsheet does', () => {
+    expect(fillSeries(['A3', 'A2'], 4)).toEqual(['A1', 'A0', 'A1', 'A2'])
+    expect(fillSeries(['A002', 'A001'], 3)).toEqual(['A000', 'A001', 'A002'])
+  })
+
+  it('repeats a text with a number that is too large to count exactly', () => {
+    const serial = 'SN12345678901234567890'
+    expect(fillSeries([serial], 2)).toEqual([serial, serial])
+  })
+
   it('repeats other values in order', () => {
     expect(fillSeries(['a', 'b'], 5)).toEqual(['a', 'b', 'a', 'b', 'a'])
     expect(fillSeries([true, null], 3)).toEqual([true, null, true])

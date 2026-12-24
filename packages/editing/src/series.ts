@@ -40,10 +40,16 @@ export function fillSeries(source: readonly unknown[], count: number): unknown[]
     }
     const parts = source.map(s => TRAILING_NUMBER.exec(s))
     const prefix = parts[0]?.[1]
-    if (parts.every(p => p !== null && p[1] === prefix)) {
+    // A number that is too large is a serial number: the count would change its other digits.
+    const isCounted = (p: RegExpExecArray | null) =>
+      p !== null && p[1] === prefix && Number.isSafeInteger(Number(p[2]))
+    if (parts.every(isCounted)) {
       const digits = parts[parts.length - 1]![2]!
       const numbers = parts.map(p => Number(p![2]))
-      return extend(numbers, 1, count, n => `${prefix}${String(n).padStart(digits.length, '0')}`)
+      return extend(numbers, 1, count, n => {
+        // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
+        return `${prefix}${String(Math.abs(n)).padStart(digits.length, '0')}`
+      })
     }
   }
   return Array.from({ length: count }, (_, i) => source[i % source.length])
