@@ -237,7 +237,12 @@ export class ServerRowModel<
           } else if (response.rows.length < this.blockSize)
             node.count = block.start + response.rows.length
           if (this.options.tree || node.level < this.groupBy.length) {
-            const groups = new Map(node.groups)
+            // The groups that this block had before can be gone.
+            const groups = new Map(
+              [...node.groups].filter(
+                ([, { index }]) => index < block.start || index >= block.start + this.blockSize,
+              ),
+            )
             response.rows.forEach((row, i) => {
               const group = this.groupOf(node, row)
               if (!group) return
