@@ -234,4 +234,42 @@ describe('input in virtual space', () => {
     el.dispatchEvent(wheel)
     expect(wheel.defaultPrevented).toBe(false)
   })
+
+  const press = (el: HTMLElement, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { cancelable: true, ...init })
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  it('moves by one page for Space, and back for Shift+Space', () => {
+    const { el, scroll } = scaledElement()
+    expect(press(el, { key: ' ' })).toBe(true)
+    expect(scroll.virtualOffset).toBe(VIEWPORT)
+    expect(press(el, { key: ' ', shiftKey: true })).toBe(true)
+    expect(scroll.virtualOffset).toBe(0)
+  })
+
+  it('leaves a key with Ctrl, Alt or Meta to the browser', () => {
+    const { el, scroll } = scaledElement()
+    for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) {
+      expect(press(el, { key: 'ArrowDown', [modifier]: true })).toBe(false)
+    }
+    expect(scroll.virtualOffset).toBe(0)
+  })
+
+  it('leaves the wheel to the browser at an end, so the page scrolls', () => {
+    const { el, scroll } = scaledElement()
+    const wheel = (deltaY: number) => {
+      const event = new WheelEvent('wheel', { deltaY, cancelable: true })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(wheel(-100)).toBe(false)
+    expect(wheel(100)).toBe(true)
+    press(el, { key: 'End' })
+    const end = scroll.virtualOffset
+    expect(wheel(100)).toBe(false)
+    expect(scroll.virtualOffset).toBe(end)
+    expect(wheel(-100)).toBe(true)
+  })
 })
