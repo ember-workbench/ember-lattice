@@ -70,9 +70,11 @@ function separators(locale?: string) {
 
 /**
  * Turns locale number text into plain decimal text (`1.234,5` in `de-DE` gives `1234.5`). It
- * drops currency signs, letters and spaces. Text that is not a number gives `undefined`.
+ * drops currency signs, letters and spaces. Text that is not a number gives `undefined`, and so
+ * does an exponent: with no letters, `1e3` is 13.
  */
 export function normalizeNumber(text: string, locale?: string): string | undefined {
+  if (/\de[-+]?\d/i.test(text)) return undefined
   const { group, point } = separators(locale)
   const plain = asciiMinus(text)
     .split(group)
