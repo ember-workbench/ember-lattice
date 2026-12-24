@@ -442,7 +442,7 @@ function toInput(value: CellValue | undefined): string {
   if (value === null || value === undefined) return ''
   if (value === true) return 'TRUE'
   if (value === false) return 'FALSE'
-  if (is.number(value)) return String(value)
+  if (is.number(value) || is.nan(value)) return Number.isFinite(value) ? String(value) : '#NUM!'
   if (is.string(value)) return value === '' ? '' : `'${value}`
   return value.error
 }
