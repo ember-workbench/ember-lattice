@@ -19,6 +19,11 @@ const PADDING = 3
 const INDENT = 8
 /** CSS pixels to points. */
 const PX = 0.75
+/**
+ * No glyph of the two fonts moves the pen less than this, in ems (0.152 with the kerning). So a
+ * longer text cannot fit, and `fit` does not measure it.
+ */
+const MIN_ADVANCE = 0.15
 const ELLIPSIS = '…'
 
 /**
@@ -54,7 +59,9 @@ export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promi
       .join('')
   const fit = (text: string, font: PDFFont, width: number, at = fontSize) => {
     let out = clean(text)
-    if (font.widthOfTextAtSize(out, at) <= width) return out
+    const most = Math.ceil(Math.max(width, 0) / (at * MIN_ADVANCE)) + 1
+    if (out.length > most) out = out.slice(0, most)
+    else if (font.widthOfTextAtSize(out, at) <= width) return out
     while (out.length > 0 && font.widthOfTextAtSize(out + ELLIPSIS, at) > width) {
       out = out.slice(0, -1)
     }
