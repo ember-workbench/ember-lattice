@@ -15,6 +15,10 @@ import type {
 export interface PortLike {
   postMessage(message: unknown): void
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
+  /** Ends a `Worker`. `dispose` of the engine calls it. */
+  terminate?(): void
+  /** Closes a `MessagePort`. `dispose` of the engine calls it. */
+  close?(): void
 }
 
 export type EngineRequest =
@@ -57,11 +61,16 @@ export function serveEngine(port: PortLike, create: () => Promise<FormulaEngine>
   })
 }
 
-/** The page side: a `FormulaEngine` whose calls go to the engine in the worker. */
+/**
+ * The page side: a `FormulaEngine` whose calls go to the engine in the worker. `dispose` ends the
+ * worker (or closes the port), and rejects the calls in flight and each later call.
+ */
 export function createWorkerEngine(port: PortLike): FormulaEngine & {
   watch(ranges: WatchRange[] | null): Promise<CellChange[]>
+  dispose(): void
 } {
   let next = 0
+  let disposed = false
   let functions: FunctionInfo[] = []
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   port.addEventListener('message', event => {
@@ -72,8 +81,10 @@ export function createWorkerEngine(port: PortLike): FormulaEngine & {
     if (response.ok) call.resolve(response.result)
     else call.reject(new Error(response.error))
   })
+  const ended = () => new Error('Lattice: the engine is disposed')
   const send = <T>(method: EngineRequest['method'], args: unknown[]) =>
     new Promise<T>((resolve, reject) => {
+      if (disposed) return reject(ended())
       const id = next++
       pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
       port.postMessage({ id, method, args })
@@ -86,5 +97,12 @@ export function createWorkerEngine(port: PortLike): FormulaEngine & {
     evaluate: (sheet, formula) => send<CellValue>('evaluate', [sheet, formula]),
     watch: ranges => send<CellChange[]>('watch', [ranges]),
     functions: () => functions,
+    dispose() {
+      disposed = true
+      port.terminate?.()
+      port.close?.()
+      for (const call of pending.values()) call.reject(ended())
+      pending.clear()
+    },
   }
 }
