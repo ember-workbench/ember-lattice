@@ -129,6 +129,37 @@ describe('persistGridState', () => {
     persist.stop()
   })
 
+  it('a slow save ends before the next save of that store starts', async () => {
+    const table = makeTable()
+    const log: string[] = []
+    const release: Array<() => void> = []
+    const slow: StateStore = {
+      load: () => undefined,
+      save: (_key, state) => {
+        const name = String(state.grouping)
+        log.push(`start ${name}`)
+        return new Promise(resolve => release.push(() => (log.push(`end ${name}`), resolve())))
+      },
+    }
+    const fast = memoryStore()
+    const persist = persistGridState(table, { key: 'k', stores: [slow, fast], ...quiet })
+    table.setGrouping(['a'])
+    const first = persist.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    table.setGrouping(['b'])
+    const second = persist.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toEqual(['start a'])
+    expect(fast.saved).toHaveLength(2)
+    release.shift()!()
+    await first
+    await vi.advanceTimersByTimeAsync(0)
+    release.shift()!()
+    await second
+    expect(log).toEqual(['start a', 'end a', 'start b', 'end b'])
+    persist.stop()
+  })
+
   it('the routeDidChange echo of its own save does not undo a newer change', async () => {
     const queued: Array<() => void> = []
     const listeners = new Set<() => void>()

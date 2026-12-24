@@ -22,6 +22,16 @@ describe('encodeState', () => {
     )
   })
 
+  it('decodes a state with the names of Object.prototype as keys', () => {
+    const warn = vi.fn()
+    const text = btoa('{"v":1,"constructor":1,"__proto__":{},"g":["a"]}')
+    expect(decodeState(text, { warn })).toEqual({ v: 1, grouping: ['a'] })
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+      expect.stringContaining('"constructor"'),
+      expect.stringContaining('"__proto__"'),
+    ])
+  })
+
   it('decodes bad input to undefined', () => {
     for (const bad of ['', '***', 'bm90IGpzb24', btoa('{"v":"x"}')]) {
       expect(decodeState(bad, quiet)).toBeUndefined()
@@ -95,6 +105,19 @@ describe('urlStore', () => {
     stop()
     win.back('https://app.test/orders')
     expect(fn).toHaveBeenCalledOnce()
+  })
+
+  it('tells a subscriber when the back button gives the state of before a save', () => {
+    const first = `https://app.test/orders?grid=${encodeState({ v: 1, grouping: ['a'] })}`
+    const win = fakeWindow(first)
+    const store = urlStore({ window: win, ...quiet })
+    const fn = vi.fn()
+    store.subscribe!('grid', fn)
+    // The app pushes an entry, and the grid saves a new state there.
+    win.location = new URL('https://app.test/orders?tab=2')
+    store.save('grid', { v: 1, grouping: ['b'] })
+    win.back(first)
+    expect(fn.mock.calls).toEqual([[{ v: 1, grouping: ['a'] }]])
   })
 
   it('with a router, reads currentRoute and writes through replaceWith', () => {

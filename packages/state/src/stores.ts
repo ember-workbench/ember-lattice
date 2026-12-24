@@ -34,7 +34,12 @@ const SHORT: Record<string, string> = {
 }
 const LONG = Object.fromEntries(Object.entries(SHORT).map(([long, short]) => [short, long]))
 const rename = (state: object, names: Record<string, string>) =>
-  Object.fromEntries(Object.entries(state).map(([key, value]) => [names[key] ?? key, value]))
+  Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [
+      Object.hasOwn(names, key) ? names[key]! : key,
+      value,
+    ]),
+  )
 
 /**
  * A short and stable string for `state`: JSON with one-letter top-level keys and sorted keys,

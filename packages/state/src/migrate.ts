@@ -85,7 +85,8 @@ export function migrate(input: unknown, options: MigrateOptions = {}): GridState
   const out: Raw = { v: version }
   for (const [key, value] of Object.entries(state)) {
     if (key === 'v') continue
-    const check = VALID[key]
+    // `hasOwn`: the name of a key can come from a URL, for example `constructor`.
+    const check = Object.hasOwn(VALID, key) ? VALID[key] : undefined
     if (!check) warn(`Lattice state: unknown key "${key}" is dropped.`)
     else if (!check(value)) warn(`Lattice state: key "${key}" has a bad value and is dropped.`)
     else out[key] = value
