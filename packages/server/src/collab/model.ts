@@ -109,6 +109,23 @@ function applySizes(old: Map<string, number>, sizes: Sizes) {
   }
 }
 
+/** Sets the sizes of a doc on an empty size map. */
+function loadSizes(axis: 'col' | 'row', map: Map<string, number>, sizes: Sizes = {}, live: Axis) {
+  applySizes(map, fitSizes(axis, sizes, live) ?? {})
+}
+
+/** The state of a cell of a doc. As `Workbook.load`: a plain value is its own computed value. */
+function cellState(
+  { row: _row, col: _col, style, ...rest }: CollabCell,
+  styles: Map<string, CellStyle>,
+): CellState {
+  const cell: CellState = { ...rest }
+  if (!cell.formula && cell.computed === undefined) cell.computed = cell.value
+  const look = style === undefined ? undefined : styles.get(style)
+  if (look) cell.style = look
+  return cell
+}
+
 interface ModelSheet {
   id: string
   name: string
@@ -222,16 +239,9 @@ export class DocModel {
     sheet.merges = (s.merges ?? []).map(m => structuredClone(m))
     const { rows = 0, cols = 0 } = s.frozen ?? {}
     sheet.frozen = { rows, cols }
-    applySizes(sheet.colSizes, fitSizes('col', s.colSizes ?? {}, sheet.cols) ?? {})
-    applySizes(sheet.rowSizes, fitSizes('row', s.rowSizes ?? {}, sheet.rows) ?? {})
-    for (const { row, col, style, ...rest } of s.cells) {
-      // As `Workbook.load`: a plain value is its own computed value.
-      const cell: CellState = { ...rest }
-      if (!cell.formula && cell.computed === undefined) cell.computed = cell.value
-      const look = style === undefined ? undefined : styles.get(style)
-      if (look) cell.style = look
-      this.#put(sheet, row, col, cell)
-    }
+    loadSizes('col', sheet.colSizes, s.colSizes, sheet.cols)
+    loadSizes('row', sheet.rowSizes, s.rowSizes, sheet.rows)
+    for (const cell of s.cells) this.#put(sheet, cell.row, cell.col, cellState(cell, styles))
     return sheet
   }
 
@@ -469,9 +479,10 @@ export class DocModel {
     const gone = new Set(op.ids)
     const axis = rows ? sheet.rows : sheet.cols
     sheet.merges = shrinkMerges(sheet.merges, rows ? 'row' : 'col', axis.live, gone)
-    for (const id of gone) (rows ? sheet.rowSizes : sheet.colSizes).delete(id)
-    if (rows) for (const id of gone) sheet.cells.delete(id)
-    else for (const cols of sheet.cells.values()) for (const id of gone) cols.delete(id)
+    const sizes = rows ? sheet.rowSizes : sheet.colSizes
+    // A row is one entry of the cells; a column is an entry of each row.
+    const maps = rows ? [sizes, sheet.cells] : [sizes, ...sheet.cells.values()]
+    for (const map of maps) for (const id of gone) map.delete(id)
     axis.remove(gone)
   }
 

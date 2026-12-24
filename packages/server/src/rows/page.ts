@@ -31,6 +31,17 @@ export interface PagedQuery {
 
 const ALL = sql`1 = 1`
 
+function cursorOf(range: CursorRange, keys: SortKey[], after: boolean): Value[] | undefined {
+  const cursor = range.after ?? range.before
+  return cursor === undefined ? undefined : decodeCursor(cursor, keys, after)
+}
+
+/** The cursor of a row: the JSON list of its sort values. No row gives no cursor. */
+function cursorAt(side: 'next' | 'prev', keys: SortKey[], row: DbRow | undefined) {
+  if (!row) return undefined
+  return { [side]: JSON.stringify(keys.map((k, i) => decode(k.type, row[`$k${i}`]))) }
+}
+
 export class Pager {
   constructor(
     private readonly run: Run,
@@ -73,9 +84,8 @@ export class Pager {
   ): Promise<Page> {
     const { keys } = query
     const after = range.before === undefined
-    const cursor = range.after ?? range.before
-    const at = cursor === undefined ? undefined : decodeCursor(cursor, keys, after)
-    const extra = at === undefined ? ALL : this.columns.keyset(keys, at, after)
+    const at = cursorOf(range, keys, after)
+    const extra = at ? this.columns.keyset(keys, at, after) : ALL
     const order = after ? this.columns.orderBy(keys) : this.columns.orderByReverse(keys)
     const raw = await this.run(
       sql`${query.select(extra)} order by ${order} limit ${range.limit + 1}`,
@@ -86,13 +96,13 @@ export class Pager {
     const rows = got.map(r => query.toRow(r))
     const other = await this.hasOtherSide(query, at, after, rows.length > 0)
     const [hasNext, hasPrev] = after ? [more, other] : [other, more]
-    const c: { next?: string; prev?: string } = {}
-    if (rows.length > 0) {
-      const tuple = (r: DbRow) => JSON.stringify(keys.map((k, i) => decode(k.type, r[`$k${i}`])))
-      if (hasNext) c.next = tuple(got[got.length - 1]!)
-      if (hasPrev) c.prev = tuple(got[0]!)
+    const page: Page = {
+      rows,
+      cursor: {
+        ...cursorAt('next', keys, hasNext ? got.at(-1) : undefined),
+        ...cursorAt('prev', keys, hasPrev ? got[0] : undefined),
+      },
     }
-    const page: Page = { rows, cursor: c }
     if (!hasNext || wantsCount) page.count = await this.countAll(query)
     return page
   }
@@ -116,14 +126,23 @@ export class Pager {
 
 /** A page of one row, paged as the reference evaluator pages it. */
 export function pageOfOne({ range, count }: RowsRequest, row: Row): Page {
-  if ('start' in range) {
-    const page: Page = { rows: range.start < 1 && range.end > 0 ? [row] : [] }
-    if (count === true || range.end >= 1) page.count = 1
-    return page
+  const { has, page, isLast } = 'start' in range ? oneByOffset(range) : oneByCursor(range)
+  return {
+    rows: has ? [row] : [],
+    ...page,
+    ...((count === true || isLast) && { count: 1 }),
   }
-  const cursor = range.after ?? range.before
-  if (cursor !== undefined) decodeCursor(cursor, [], range.before === undefined)
-  const page: Page = { rows: cursor === undefined ? [row] : [], cursor: {} }
-  if (count === true || range.before === undefined) page.count = 1
-  return page
+}
+
+const oneByOffset = ({ start, end }: OffsetRange) => ({
+  has: start < 1 && end > 0,
+  isLast: end >= 1,
+  page: {},
+})
+
+function oneByCursor(range: CursorRange) {
+  const isLast = range.before === undefined
+  // The row has no sort key, so a cursor is an empty list, and it is at the row.
+  const at = cursorOf(range, [], isLast)
+  return { has: at === undefined, isLast, page: { cursor: {} } }
 }
