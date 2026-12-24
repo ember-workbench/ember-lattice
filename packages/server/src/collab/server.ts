@@ -25,6 +25,7 @@ interface Conn {
   doc?: OpenDoc
   clientId?: string
   name?: string
+  closed: boolean
 }
 
 interface OpenDoc {
@@ -136,7 +137,20 @@ export function createDocServer(options: DocServerOptions): DocServer {
     doc.stale = false
   }
 
+  /** Takes a link off its doc, and tells the other clients. */
+  function leave(conn: Conn) {
+    const { doc, clientId } = conn
+    if (!doc || clientId === undefined) return
+    doc.conns.delete(conn)
+    conn.doc = undefined
+    if (doc.presence.get(clientId)?.conn === conn) doc.presence.delete(clientId)
+    for (const c of doc.conns) c.send({ v: 1, type: 'leave', docId: doc.id, clientId })
+  }
+
   async function join(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'join' }>) {
+    if (conn.closed) return
+    // A link has one doc and one client ID at a time.
+    if (conn.doc !== doc || conn.clientId !== m.clientId) leave(conn)
     conn.doc = doc
     conn.clientId = m.clientId
     conn.name = m.name ?? m.clientId
@@ -229,9 +243,24 @@ export function createDocServer(options: DocServerOptions): DocServer {
     },
 
     connect(send) {
-      const conn: Conn = { send }
+      const conn: Conn = {
+        closed: false,
+        send(message) {
+          if (conn.closed) return
+          try {
+            send(message)
+          } catch {
+            // The socket is gone. The other links must still get their messages.
+            close()
+          }
+        },
+      }
+      function close() {
+        conn.closed = true
+        leave(conn)
+      }
       const reject = (docId: string, opId: string | null, reason: string) =>
-        send({ v: 1, type: 'reject', docId, opId, reason })
+        conn.send({ v: 1, type: 'reject', docId, opId, reason })
       async function handle(input: unknown): Promise<void> {
         const parsed = parseClientMessage(input)
         if (!parsed.ok) {
@@ -262,14 +291,7 @@ export function createDocServer(options: DocServerOptions): DocServer {
           chain = run
           return run
         },
-        close() {
-          const { doc, clientId } = conn
-          if (!doc || clientId === undefined) return
-          doc.conns.delete(conn)
-          conn.doc = undefined
-          if (doc.presence.get(clientId)?.conn === conn) doc.presence.delete(clientId)
-          for (const c of doc.conns) c.send({ v: 1, type: 'leave', docId: doc.id, clientId })
-        },
+        close,
       }
     },
 
