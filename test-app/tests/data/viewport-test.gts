@@ -98,14 +98,19 @@ module('Data | viewport row model', function (hooks) {
     }
     requestAnimationFrame(tick)
     let n = 0
-    // 10 updates every 10 ms: 1,000 updates a second, on the rows in view.
+    // 10 updates every 10 ms: 1,000 updates a second, on the rows in view. A slow browser fires the
+    // timer late, so each call sends all the updates that are due.
+    const started = performance.now()
     const timer = setInterval(() => {
-      const update = Array.from({ length: 10 }, (_, k) => {
-        const id = (n + k) % 12
-        return { id, name: `Live ${n + k}`, team: 'red', salary: n }
-      })
-      n += 10
-      inner.push({ v: 1, update })
+      const due = performance.now() - started
+      while (n < due) {
+        const update = Array.from({ length: 10 }, (_, k) => {
+          const id = (n + k) % 12
+          return { id, name: `Live ${n + k}`, team: 'red', salary: n }
+        })
+        n += 10
+        inner.push({ v: 1, update })
+      }
     }, 10)
     await new Promise(resolve => setTimeout(resolve, 2000))
     clearInterval(timer)
