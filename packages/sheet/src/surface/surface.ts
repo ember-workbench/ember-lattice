@@ -206,6 +206,9 @@ export class SheetSurface {
   get sheetId(): string {
     return this.sheet?.id ?? ''
   }
+  set sheetId(id: string) {
+    this.selected = id
+  }
 
   select(sheetId: string): void {
     if (sheetId === this.sheetId) return
