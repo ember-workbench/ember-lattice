@@ -38,7 +38,7 @@ const UNIX_EPOCH_SERIAL = 25_569
 
 function input(value: CellValue): { text: string; format?: string } {
   if (value === null) return { text: '' }
-  if (is.date(value)) {
+  if (is.validDate(value)) {
     const ms = value.getTime()
     return {
       text: String(ms / DAY_MS + UNIX_EPOCH_SERIAL),

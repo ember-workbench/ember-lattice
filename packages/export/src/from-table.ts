@@ -64,7 +64,7 @@ export function fromTable(table: ExportTable, options: FromTableOptions = {}): E
     const format = formatted ? column.columnDef.meta?.lattice?.format : undefined
     if (value === null) return { value, text: '' }
     if (format) return { value, text: format(raw) }
-    return { value, text: is.date(value) ? value.toISOString() : String(value) }
+    return { value, text: is.validDate(value) ? value.toISOString() : String(value) }
   }
 
   // shortcut: header groups only for the visible columns; the hidden columns have no header in
