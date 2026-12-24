@@ -367,7 +367,7 @@ export const aggregationFn_last = /* @__PURE__ */ constructAggregationFn<
     const row = context.rows[context.rows.length - 1]
     return row ? context.getValue(row) : undefined
   },
-  merge: ({ subRowResults }) => subRowResults[subRowResults.length - 1],
+  // Lattice: no `merge`. The last group does not always contain the last row.
 })
 
 /**
