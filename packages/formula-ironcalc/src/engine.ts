@@ -360,17 +360,21 @@ export class IronCalcEngine implements FormulaEngine {
    */
   #shrink(deletion: Deletion) {
     const out: { sheet: string; row: string; col: string; formula: string }[] = []
-    const gone = new Set([...(deletion.rows ?? []), ...(deletion.cols ?? [])])
+    // Two sets: a row and a column can have the same ID.
+    const goneRows = new Set(deletion.rows)
+    const goneCols = new Set(deletion.cols)
     for (const [sheet, rows] of this.#ranges) {
       for (const [row, cols] of rows) {
-        if (sheet === deletion.sheet && deletion.rows && gone.has(row)) continue
+        if (sheet === deletion.sheet && goneRows.has(row)) continue
         for (const [col, formula] of cols) {
-          if (sheet === deletion.sheet && gone.has(col)) continue
+          if (sheet === deletion.sheet && goneCols.has(col)) continue
           const next = shrinkDeleted(formula, sheet, this.#refs(), deletion)
           const lost = storedRefs(next).some(
             ref =>
               (ref.sheet ?? sheet) === deletion.sheet &&
-              [ref.start, ref.end].some(p => gone.has(p?.row ?? '') || gone.has(p?.col ?? '')),
+              [ref.start, ref.end].some(
+                p => goneRows.has(p?.row ?? '') || goneCols.has(p?.col ?? ''),
+              ),
           )
           if (next !== formula || lost) out.push({ sheet, row, col, formula: next })
         }

@@ -175,6 +175,30 @@ describe('IronCalcEngine', () => {
     expect(await engine.evaluate('s1', '={{c1,r3}}')).toBe(3)
   })
 
+  it('moves the end of a range when a row and a column have the same ID', async () => {
+    const engine = await newEngine()
+    await engine.load({
+      sheets: [
+        {
+          id: 's1',
+          name: 'Sheet1',
+          rows: ['1', '2', '3', '4'],
+          cols: ['1', '2', '3'],
+          cells: [
+            { row: '1', col: '1', value: 1 },
+            { row: '2', col: '1', value: 2 },
+            { row: '3', col: '1', value: 4 },
+            { row: '4', col: '3', formula: '=SUM({{1,1:1,3}})' },
+          ],
+        },
+      ],
+    })
+    // Row 3 is the end of the range, and the formula is in column 3.
+    expect(await engine.apply([{ type: 'deleteRows', sheet: 's1', ids: ['3'] }])).toEqual([
+      { sheet: 's1', row: '4', col: '3', value: 3 },
+    ])
+  })
+
   it('gives #NUM! for a number that a cell cannot hold', async () => {
     const engine = await newEngine()
     await engine.load(doc())
