@@ -176,4 +176,42 @@ module('Grid | column resize', function (hooks) {
     assert.dom('.lt-resize-handle').doesNotExist()
     await a11yAuditChecked()
   })
+
+  test('a resize stays in @minSize and @maxSize, and the app gets the size that shows', async function (assert) {
+    const data = demoRows(3)
+    const calls: string[] = []
+    const onResize = (columnId: string, size: number, phase: string) =>
+      calls.push(`${columnId} ${size} ${phase}`)
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{data}}
+          @getRowId={{demoRowId}}
+          @label="Orders"
+          @rowHeight={{32}}
+          @onColumnResize={{onResize}}
+          as |g|
+        >
+          <g.Column
+            @id="c1"
+            @label="Column 1"
+            @field="index"
+            @size={{100}}
+            @minSize={{95}}
+            @maxSize={{105}}
+            @resizable={{true}}
+          />
+        </LatticeGrid>
+      </template>,
+    )
+    assert.dom(HANDLE).hasAria('valuemin', '95').hasAria('valuemax', '105')
+    await focus(HANDLE)
+    await triggerKeyEvent(HANDLE, 'keydown', 'ArrowRight')
+    assert.dom(HANDLE).hasAria('valuenow', '105')
+    await triggerKeyEvent(HANDLE, 'keydown', 'ArrowLeft')
+    await triggerKeyEvent(HANDLE, 'keydown', 'ArrowLeft')
+    assert.dom(HANDLE).hasAria('valuenow', '95')
+    assert.deepEqual(calls, ['c1 105 end', 'c1 95 end', 'c1 95 end'])
+    await a11yAuditChecked()
+  })
 })

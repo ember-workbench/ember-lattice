@@ -359,6 +359,10 @@ const isOpen = (expanded: string | undefined) => expanded === 'true'
 const px = (n: number) => `${n}px`
 const sizeOf = (column: GridColumn) => column.getSize?.() ?? DEFAULT_COLUMN_SIZE
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+/** The limits of a user resize: `minSize` and `maxSize` of the column, in the limits of the grid. */
+const minSizeOf = (column: GridColumn) => column.columnDef.minSize ?? MIN_COLUMN_SIZE
+const maxSizeOf = (column: GridColumn) =>
+  Math.min(column.columnDef.maxSize ?? MAX_COLUMN_SIZE, MAX_COLUMN_SIZE)
 const textOf = (value: unknown) => (is.string(value) ? value : null)
 
 /** The header text: the string `header` of the column def, or its result, or the column ID. */
@@ -3235,7 +3239,7 @@ export default class LatticeGrid<T = unknown>
   private resize(column: GridColumn, size: number, phase: 'move' | 'end') {
     // A resize takes a flex column out of flex, so the next flex pass keeps its size.
     this.flexState().fixed.add(column.id)
-    const next = Math.round(clamp(size, MIN_COLUMN_SIZE, MAX_COLUMN_SIZE))
+    const next = Math.round(clamp(size, minSizeOf(column), maxSizeOf(column)))
     this.table.setColumnSizing?.(old => ({ ...old, [column.id]: next }))
     this.args.onColumnResize?.(column.id, next, phase)
   }
@@ -3873,8 +3877,8 @@ export default class LatticeGrid<T = unknown>
                           role='separator'
                           aria-orientation='vertical'
                           aria-valuenow={{slot.size}}
-                          aria-valuemin={{MIN_COLUMN_SIZE}}
-                          aria-valuemax={{MAX_COLUMN_SIZE}}
+                          aria-valuemin={{minSizeOf slot.column}}
+                          aria-valuemax={{maxSizeOf slot.column}}
                           aria-label={{this.l.t
                             'grid.resizeColumn'
                             column=(this.headerLabelFor slot.column)
