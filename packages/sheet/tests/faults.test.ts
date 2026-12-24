@@ -31,3 +31,24 @@ describe('Workbook: the text of the editor', () => {
     },
   )
 })
+
+describe('Workbook: list validation', () => {
+  it('takes an option that reads as a boolean or a number', async () => {
+    const { book } = await setup()
+    await book.apply([
+      {
+        type: 'addValidation',
+        sheet: 's1',
+        validation: {
+          id: 'l',
+          range: area('r1', 'c1'),
+          rule: { kind: 'list', values: ['TRUE', 'FALSE', '1.0'] },
+        },
+      },
+    ])
+    for (const option of ['TRUE', 'FALSE', '1.0']) {
+      expect(await book.setInput('s1', 'r1', 'c1', option)).toEqual({ ok: true })
+    }
+    expect(await book.setInput('s1', 'r1', 'c1', '2')).toMatchObject({ ok: false })
+  })
+})

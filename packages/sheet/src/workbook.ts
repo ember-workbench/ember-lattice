@@ -504,7 +504,10 @@ export class Workbook {
 
   async #valid(sheet: Sheet, v: Validation, value: CellValue, row: string, col: string) {
     const rule = v.rule
-    if (rule.kind === 'list') return rule.values.includes(String(value))
+    if (rule.kind === 'list') {
+      // The typed option `TRUE` is the value `true`, and `1.0` is 1.
+      return rule.values.some(v => v === String(value) || parseInput(v).value === value)
+    }
     if (rule.kind === 'range') {
       return (
         isNumber(value) &&
