@@ -197,6 +197,20 @@ export function toA1(stored: string, sheetId: string, ctx: RefContext): string {
     .join('')
 }
 
+/** The first ID that stays, from `from` to `to`. A range can go from the bottom to the top. */
+function nearest(axis: Axis, from: string, to: string, gone: ReadonlySet<string>) {
+  if (!gone.has(from)) return from
+  const last = axis.index(to)
+  if (last < 0) return undefined
+  let i = axis.index(from)
+  const step = i <= last ? 1 : -1
+  for (; step > 0 ? i <= last : i >= last; i += step) {
+    const id = axis.id(i)
+    if (id !== undefined && !gone.has(id)) return id
+  }
+  return undefined
+}
+
 export interface Deletion {
   sheet: string
   rows?: readonly string[]
@@ -230,23 +244,10 @@ export function shrinkDeleted(
         const a = out.start[key]
         const b = out.end![key]
         if (!axis || a === undefined || b === undefined) continue
-        const from = axis.index(a)
-        const to = axis.index(b)
-        const pick = (i: number, step: number) => {
-          for (; step > 0 ? i <= to : i >= from; i += step) {
-            const id = axis.id(i)
-            if (id !== undefined && !gone.has(id)) return id
-          }
-          return undefined
-        }
-        if (gone.has(a)) {
-          const id = pick(from, 1)
-          if (id !== undefined) out.start[key] = id
-        }
-        if (gone.has(b)) {
-          const id = pick(to, -1)
-          if (id !== undefined) out.end![key] = id
-        }
+        const start = nearest(axis, a, b, gone)
+        const end = nearest(axis, b, a, gone)
+        if (start !== undefined) out.start[key] = start
+        if (end !== undefined) out.end![key] = end
       }
       return printStored(out)
     })
