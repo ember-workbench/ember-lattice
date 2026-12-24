@@ -12,13 +12,12 @@ const itemId = (item: Item) => item.id
 
 /** The registry component of `LatticeList`: a virtual listbox of the items of the spec. */
 export default class LatticeList extends Component<Signature> {
-  /** The selection when the spec does not bind `selection`. */
-  @tracked private local: ReadonlySet<string> = new Set(this.args.props.selection ?? [])
+  /** The selection of the user when the spec does not bind `selection`. */
+  @tracked private local: ReadonlySet<string> | null = null
 
   get selection(): ReadonlySet<string> {
-    return Object.hasOwn(this.args.bindings, 'selection')
-      ? new Set(this.args.props.selection ?? [])
-      : this.local
+    const local = Object.hasOwn(this.args.bindings, 'selection') ? null : this.local
+    return local ?? new Set(this.args.props.selection ?? [])
   }
 
   onSelectionChange = (selection: Set<string>) => {

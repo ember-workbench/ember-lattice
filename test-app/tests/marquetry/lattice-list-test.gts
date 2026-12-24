@@ -1,7 +1,8 @@
 // The `LatticeList` catalog entry: a listbox of items from the spec, with a bound selection.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { ListHarness } from '@ember-lattice/test-support'
 import { Render } from '@ember-marquetry/ember'
@@ -67,6 +68,35 @@ module('Marquetry | LatticeList', function (hooks) {
     await list.item('m1').click()
     await list.selectedIds().should.eql(['m1'])
     assert.deepEqual(states.at(-1), { selected: ['m1'] })
+    await a11yAuditChecked()
+  })
+
+  test('a selection that is not bound follows the spec until the user selects', async function (assert) {
+    const unbound = (selection: string[]): Spec => {
+      const doc = spec()
+      const list = doc.elements['list']!
+      doc.elements['list'] = { ...list, props: { ...list.props, selection } }
+      return doc
+    }
+    class View {
+      @tracked doc = unbound(['m0'])
+    }
+    const view = new View()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeCatalog}} @registry={{latticeRegistry}} />
+      </template>,
+    )
+    const list = ListHarness.named(ember(), 'Messages', 'listbox')
+    assert.deepEqual(await list.selectedIds(), ['m0'])
+    view.doc = unbound(['m2'])
+    await settled()
+    assert.deepEqual(await list.selectedIds(), ['m2'])
+    await list.item('m1').click()
+    assert.deepEqual(await list.selectedIds(), ['m1'])
+    view.doc = unbound(['m3'])
+    await settled()
+    assert.deepEqual(await list.selectedIds(), ['m1'], 'the selection of the user stays')
     await a11yAuditChecked()
   })
 })
