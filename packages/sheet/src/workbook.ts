@@ -351,6 +351,8 @@ export class Workbook {
   formulaText(sheet: string, row: string, col: string): string {
     const cell = this.sheet(sheet).cell(row, col)
     if (cell?.formula) return toA1(cell.formula, sheet, this.refs())
+    // All the digits, with a point: an edit with no change must give the same number.
+    if (isNumber(cell?.value)) return String(cell.value)
     return formatValue(cell?.value, 'General', this.locale).text
   }
 
