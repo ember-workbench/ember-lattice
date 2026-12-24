@@ -218,7 +218,8 @@ export function table_getCellSpanIndex<TFeatures extends TableFeatures, TData ex
         : spanColumns
       if (!(requested > 1)) continue
 
-      const span = Math.min(requested, regionEnd - c)
+      // Lattice: a whole number, so that the span covers no more columns than it has.
+      const span = Math.floor(Math.min(requested, regionEnd - c))
       if (span < 2) continue
 
       const target = existing ?? (colSpans[r] = new Int32Array(columnCount).fill(1))
