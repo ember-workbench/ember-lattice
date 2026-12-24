@@ -11,12 +11,13 @@ import { cached } from '@glimmer/tracking'
 import { assert } from '@ember/debug'
 import { getOwner } from '@ember/owner'
 import { guidFor } from '@ember/object/internals'
-import { htmlSafe } from '@ember/template'
 import is from '@sindresorhus/is'
 import { latticeLocale } from '@ember-lattice/core'
 import type { LatticeLocaleTextOverride } from '@ember-lattice/core'
 import { ChartContainer } from '@ember-joinery/chart'
 import type { ChartConfig } from '@ember-joinery/chart'
+import { DataTable } from './data-table.gts'
+import type { DataTableRow } from './data-table.gts'
 import { DeclareMode, chartRegistry } from './declarations.gts'
 import type { ChartDeclarations, DeclaredPart } from './declarations.gts'
 
@@ -88,14 +89,8 @@ const CATEGORY = '__lattice_category'
 /** An id that can be a part of a CSS variable: `--color-<id>`. */
 const CSS_NAME = /^[\w\u0080-\uffff-]+$/
 
-/** The data table is for screen readers only: it is not visible. */
-const HIDDEN = htmlSafe(
-  'position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap',
-)
-
 export default class LatticeChart extends Component<LatticeChartSignature> {
   CATEGORY = CATEGORY
-  HIDDEN = HIDDEN
   captionId = `${guidFor(this)}-caption`
 
   /** The template form: the declarations of the block. */
@@ -208,7 +203,7 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
   }
 
   /** The rows of the data table: the category, then a text for each series. */
-  get tableRows(): { category: string; values: string[] }[] {
+  get tableRows(): DataTableRow[] {
     const number = new Intl.NumberFormat(this.l.locale)
     return this.data.map(datum => ({
       category: String(datum[CATEGORY]),
@@ -318,27 +313,13 @@ export default class LatticeChart extends Component<LatticeChartSignature> {
           </chart.LineChart>
         {{/if}}
       </ChartContainer>
-      <table class='lt-chart-data' style={{this.HIDDEN}}>
-        <caption>{{@label}}</caption>
-        <thead>
-          <tr>
-            <th scope='col'>{{this.categoryName}}</th>
-            {{#each this.seriesNames as |name|}}
-              <th scope='col'>{{name}}</th>
-            {{/each}}
-          </tr>
-        </thead>
-        <tbody>
-          {{#each this.tableRows as |row|}}
-            <tr>
-              <th scope='row'>{{row.category}}</th>
-              {{#each row.values as |value|}}
-                <td>{{value}}</td>
-              {{/each}}
-            </tr>
-          {{/each}}
-        </tbody>
-      </table>
+      <DataTable
+        @label={{@label}}
+        @category={{this.categoryName}}
+        @series={{this.seriesNames}}
+        @rows={{this.tableRows}}
+      />
+      {{~! The table ends with its own line break. ~}}
     </figure>
   </template>
 }
