@@ -79,3 +79,19 @@ describe('Workbook: replace', () => {
     expect(engine.applied.length).toBe(before)
   })
 })
+
+describe('Workbook: styles and names', () => {
+  it('gives a new style an ID that the doc does not use', async () => {
+    const { book } = await setup({ styles: { st2: { italic: true } } })
+    const id = book.styleId({ bold: true })
+    expect(book.styles.get('st2')).toEqual({ italic: true })
+    expect(book.styles.get(id)).toEqual({ bold: true })
+  })
+
+  it('reads and writes a name such as constructor or __proto__', async () => {
+    const { book } = await setup()
+    expect(book.nameText('constructor')).toBeUndefined()
+    await book.defineName('__proto__', 'Main!$A$1')
+    expect(book.nameText('__proto__')).toBe('Main!$A$1')
+  })
+})

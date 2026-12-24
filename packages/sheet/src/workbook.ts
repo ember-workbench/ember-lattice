@@ -234,10 +234,11 @@ export class Workbook {
         return
       }
       case 'setName': {
-        const names = { ...this.names }
-        if (op.ref === null) delete names[op.name]
-        else names[op.name] = op.ref
-        this.names = names
+        // A map, so a name such as `__proto__` is a plain key.
+        const names = new Map(Object.entries(this.names))
+        if (op.ref === null) names.delete(op.name)
+        else names.set(op.name, op.ref)
+        this.names = Object.fromEntries(names)
         return
       }
       case 'addSheet':
@@ -340,7 +341,10 @@ export class Workbook {
     const key = JSON.stringify(style)
     let id = this.#styleIds.get(key)
     if (!id) {
-      id = `st${this.styles.size + 1}`
+      let n = this.styles.size + 1
+      // The IDs of a doc can have a gap.
+      while (this.styles.has(`st${n}`)) n++
+      id = `st${n}`
       this.#styleIds.set(key, id)
       this.styles.set(id, style)
     }
@@ -395,7 +399,7 @@ export class Workbook {
   }
 
   nameText(name: string): string | undefined {
-    const ref = this.names[name]
+    const ref = Object.hasOwn(this.names, name) ? this.names[name] : undefined
     return ref === undefined ? undefined : toA1(ref, this.sheets[0]?.id ?? '', this.refs())
   }
 
