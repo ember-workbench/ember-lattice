@@ -369,8 +369,9 @@ export class EditController {
     } catch (error) {
       this.lastError = messageOf(error)
       // A batch value stays staged, so the user can try again. Else the value rolls back.
-      if (this.batch) this.mark([entry], true)
-      else this.drop([entry])
+      // A newer value for the same cell stays.
+      if (!this.batch) this.drop([entry])
+      else if (this.pendingValue(cell.row.id, cell.column.id) === entry) this.mark([entry], true)
       return false
     }
   }
