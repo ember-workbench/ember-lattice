@@ -256,22 +256,39 @@ function toTime(value: DateLike): number {
   return Date.parse(/T[^Z+-]*$/.test(value) ? `${value}Z` : value)
 }
 
+const ISO_DATE = /^\s*(\d{4}|[-+]\d{6})(-\d{2}(-\d{2})?)?(T.*)?\s*$/
+const ZONE = /(Z|GMT|UTC|\d:\d{2}(:\d{2})?\s*[-+]\d{2}:?\d{2})\s*$/i
+
+/**
+ * The time of a calendar date. `Date.parse` reads text such as `Mar 1, 2024` in the runtime time
+ * zone, so its local day becomes the UTC day. ISO text and text with a zone stay as they are.
+ */
+function toDayTime(value: DateLike): number {
+  const time = toTime(value)
+  if (!isString(value) || Number.isNaN(time) || ISO_DATE.test(value) || ZONE.test(value)) {
+    return time
+  }
+  const local = new Date(time)
+  return Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())
+}
+
 function dateType_(name: 'date' | 'datetime', options: Intl.DateTimeFormatOptions) {
+  const timeOf = name === 'date' ? toDayTime : toTime
   const type: ColumnType<DateLike> = {
     name,
     isValue: (v): v is DateLike =>
-      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(toTime(v)),
-    compare: (a, b) => toTime(a) - toTime(b),
+      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(timeOf(v)),
+    compare: (a, b) => timeOf(a) - timeOf(b),
     // ISO text: the date part for a date, the full UTC time for a date-time.
     plain: v => {
-      const iso = new Date(toTime(v)).toISOString()
+      const iso = new Date(timeOf(v)).toISOString()
       return name === 'date' ? iso.slice(0, 10) : iso
     },
     format: plusFormat((v, locale) =>
-      new Intl.DateTimeFormat(locale, options).format(new Date(toTime(v))),
+      new Intl.DateTimeFormat(locale, options).format(new Date(timeOf(v))),
     ),
     parse: text => {
-      const time = toTime(text.trim())
+      const time = timeOf(text.trim())
       return Number.isNaN(time) ? undefined : new Date(time)
     },
     filterOps: RANGE_OPS,
