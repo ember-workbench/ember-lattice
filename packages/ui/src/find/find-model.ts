@@ -51,19 +51,24 @@ export class FindModel {
 
   /** The 1-based number of the current match, or 0. */
   get position() {
-    return this.count ? this._index + 1 : 0
+    return this.count ? this.index + 1 : 0
+  }
+
+  /** The index of the current match. New rows can have fewer matches than before. */
+  private get index() {
+    return Math.max(0, Math.min(this._index, this.count - 1))
   }
 
   get current(): FindMatch | undefined {
-    return this.matches[this._index]
+    return this.matches[this.index]
   }
 
   next() {
-    if (this.count) this._index = (this._index + 1) % this.count
+    if (this.count) this._index = (this.index + 1) % this.count
   }
 
   previous() {
-    if (this.count) this._index = (this._index - 1 + this.count) % this.count
+    if (this.count) this._index = (this.index - 1 + this.count) % this.count
   }
 
   /** The value of `data-find-match` for a cell: `current`, `match`, or none. */
