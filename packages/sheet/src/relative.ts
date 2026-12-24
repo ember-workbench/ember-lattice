@@ -3,17 +3,20 @@ import type { RefContext } from '@ember-lattice/formula'
 import type { Sheet } from './sheet.ts'
 import type { Area } from './types.ts'
 
-/** A stored formula for the top-left cell of `area`, moved to the cell at `row`, `col`. */
+type Place = Area['start']
+
+/** A stored formula for the top-left cell of `rule.range`, moved to the cell `to`. */
 export function formulaAt(
   sheet: Sheet,
-  area: Area,
-  formula: string,
-  row: string,
-  col: string,
+  rule: { range: Area; formula: string },
+  to: Place,
   ctx: RefContext,
 ): string {
-  const at = (r: string, c: string) => ({ row: sheet.rows.indexOf(r), col: sheet.cols.indexOf(c) })
-  const from = at(area.start.row, area.start.col)
-  const moved = fromR1C1(toR1C1(toA1(formula, sheet.id, ctx), from), at(row, col))
+  const at = ({ row, col }: Place) => ({
+    row: sheet.rows.indexOf(row),
+    col: sheet.cols.indexOf(col),
+  })
+  const from = toR1C1(toA1(rule.formula, sheet.id, ctx), at(rule.range.start))
+  const moved = fromR1C1(from, at(to))
   return toStored(moved, sheet.id, ctx)
 }

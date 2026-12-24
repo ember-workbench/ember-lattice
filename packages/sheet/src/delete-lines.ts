@@ -63,7 +63,7 @@ function shrinkFormulas(book: Workbook, op: DeleteOp, shrink: Shrink) {
     mapRuleFormulas(s, (range, formula) => {
       // The formula of a rule is for the top-left cell of its range, so it moves with that cell.
       const start = s.id === op.sheet ? shrink(range)?.start : undefined
-      const moved = start ? formulaAt(s, range, formula, start.row, start.col, ctx) : formula
+      const moved = start ? formulaAt(s, { range, formula }, start, ctx) : formula
       return shrinkDeleted(moved, s.id, ctx, deletion)
     })
   }

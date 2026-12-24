@@ -6,7 +6,7 @@ import type { LatticeLocale } from '@ember-lattice/core'
 import { parseInput } from './input.ts'
 import { formulaAt } from './relative.ts'
 import type { Sheet } from './sheet.ts'
-import type { InputResult, Validation } from './types.ts'
+import type { Area, InputResult, Validation } from './types.ts'
 import type { Workbook } from './workbook.ts'
 
 interface CellAt {
@@ -30,12 +30,11 @@ const isRefTo = ({ sheet, row, col }: CellAt, ref: IdRef) =>
 async function formulaAccepts(
   book: Workbook,
   at: CellAt,
-  validation: Validation,
-  formula: string,
+  rule: { range: Area; formula: string },
   value: CellValue,
 ): Promise<boolean> {
-  const { sheet, row, col } = at
-  const text = scanStored(formulaAt(sheet, validation.range, formula, row, col, book.refs()))
+  const { sheet } = at
+  const text = scanStored(formulaAt(sheet, rule, at, book.refs()))
     .map(t => {
       if (t.kind === 'text') return t.text
       return isRefTo(at, t.ref) ? literal(value) : printStored(t.ref)
@@ -58,7 +57,7 @@ async function accepts(book: Workbook, at: CellAt, v: Validation, value: CellVal
     case 'range':
       return isNumber(value) && inRange(value, rule)
     default:
-      return formulaAccepts(book, at, v, rule.formula, value)
+      return formulaAccepts(book, at, { range: v.range, formula: rule.formula }, value)
   }
 }
 

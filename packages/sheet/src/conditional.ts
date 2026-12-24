@@ -108,7 +108,7 @@ export async function conditionalFormat(
   // All the tracked reads are before the first `await`: a read after it does not count.
   const checks = rules.map(rule => {
     if (rule.kind !== 'formula') return { rule }
-    const formula = formulaAt(sheet, rule.range, rule.formula, row, col, book.refs())
+    const formula = formulaAt(sheet, rule, { row, col }, book.refs())
     readRefs(book, sheet, formula)
     return { rule, formula }
   })
