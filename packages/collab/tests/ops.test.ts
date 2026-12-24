@@ -207,7 +207,14 @@ describe('messages of the server', () => {
     const { a } = await setup()
     const errors: string[] = []
     a.session.onError = error => errors.push(String(error))
-    const ops = { v: 1, type: 'ops', clientId: 'b', opId: 'b.1', ops: [], changes: [] } as const
+    const ops = {
+      v: 1 as const,
+      type: 'ops' as const,
+      clientId: 'b',
+      opId: 'b.1',
+      ops: [],
+      changes: [],
+    }
     a.session.receive({ ...ops, docId: 'other', seq: 9 })
     a.session.receive({ ...ops, docId: 'd1', seq: 0 })
     expect(errors).toEqual([])
