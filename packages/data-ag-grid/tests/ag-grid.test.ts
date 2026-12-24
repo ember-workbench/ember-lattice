@@ -119,6 +119,129 @@ describe('toAgGridRequest', () => {
     })
   })
 
+  it('takes the filter type of a range from its values when there is no allow-list', () => {
+    const filter: FilterNode = { column: 'salary', op: 'between', value: [80, 90] }
+    expect(toAgGridRequest(req({ filter })).filterModel).toEqual({
+      salary: {
+        filterType: 'number',
+        operator: 'AND',
+        conditions: [
+          { filterType: 'number', type: 'greaterThanOrEqual', filter: 80 },
+          { filterType: 'number', type: 'lessThanOrEqual', filter: 90 },
+        ],
+      },
+    })
+  })
+
+  it('takes the filter type of a column from the first condition that has a value', () => {
+    const filter: FilterNode = {
+      op: 'or',
+      nodes: [
+        { column: 'salary', op: 'blank' },
+        { column: 'salary', op: 'gt', value: 110 },
+      ],
+    }
+    expect(toAgGridRequest(req({ filter })).filterModel).toEqual({
+      salary: {
+        filterType: 'number',
+        operator: 'OR',
+        conditions: [
+          { filterType: 'number', type: 'blank' },
+          { filterType: 'number', type: 'greaterThan', filter: 110 },
+        ],
+      },
+    })
+  })
+
+  it('gives an advanced model for what a column model cannot hold', () => {
+    const model = (filter: FilterNode) => toAgGridRequest(req({ filter }), { columns }).filterModel
+    const lt: FilterNode = { column: 'salary', op: 'lt', value: 90 }
+    const gt: FilterNode = { column: 'salary', op: 'gt', value: 110 }
+    const number = { filterType: 'number', colId: 'salary' }
+    // A range in an OR: an AND in an OR.
+    expect(
+      model({ op: 'or', nodes: [{ column: 'salary', op: 'inRange', value: [1, 2] }, gt] }),
+    ).toEqual({
+      filterType: 'join',
+      type: 'OR',
+      conditions: [
+        {
+          filterType: 'join',
+          type: 'AND',
+          conditions: [
+            { ...number, type: 'greaterThanOrEqual', filter: 1 },
+            { ...number, type: 'lessThan', filter: 2 },
+          ],
+        },
+        { ...number, type: 'greaterThan', filter: 110 },
+      ],
+    })
+    // The same column two times at the top level.
+    expect(model({ op: 'and', nodes: [lt, gt] })).toEqual({
+      filterType: 'join',
+      type: 'AND',
+      conditions: [
+        { ...number, type: 'lessThan', filter: 90 },
+        { ...number, type: 'greaterThan', filter: 110 },
+      ],
+    })
+    // A set filter in a join of one column, and a notIn.
+    expect(
+      model({
+        op: 'or',
+        nodes: [
+          { column: 'dept', op: 'in', value: ['eng'] },
+          { column: 'dept', op: 'notIn', value: ['ops'] },
+        ],
+      }),
+    ).toEqual({
+      filterType: 'join',
+      type: 'OR',
+      conditions: [
+        { filterType: 'set', colId: 'dept', type: 'isAnyOf', values: ['eng'] },
+        { filterType: 'set', colId: 'dept', type: 'isNoneOf', values: ['ops'] },
+      ],
+    })
+    // A date keeps its value under `filter` in the advanced model.
+    expect(
+      model({
+        op: 'or',
+        nodes: [
+          { column: 'hired', op: 'gt', value: '2020-01-01' },
+          { op: 'not', node: { column: 'name', op: 'contains', value: 'o' } },
+        ],
+      }),
+    ).toEqual({
+      filterType: 'join',
+      type: 'OR',
+      conditions: [
+        { filterType: 'date', colId: 'hired', type: 'greaterThan', filter: '2020-01-01' },
+        { filterType: 'text', colId: 'name', type: 'notContains', filter: 'o' },
+      ],
+    })
+  })
+
+  it('gives a boolean filter its value as the type, and rejects its other operators', () => {
+    const model = (filter: FilterNode) => toAgGridRequest(req({ filter }), { columns }).filterModel
+    expect(model({ column: 'active', op: 'eq', value: true })).toEqual({
+      filterType: 'boolean',
+      colId: 'active',
+      type: 'true',
+    })
+    expect(() => model({ column: 'active', op: 'ne', value: true })).toThrow(/boolean filter/)
+  })
+
+  it('checks the range, the search and the values in that order', () => {
+    const twice = [
+      { column: 'salary', fn: 'sum', as: 'salary' },
+      { column: 'salary', fn: 'avg', as: 'salary' },
+    ] as RowsRequest['aggregate']
+    const run = (r: Partial<RowsRequest>) => () => toAgGridRequest(req(r))
+    expect(run({ aggregate: twice })).toThrow(/one aggregate/)
+    expect(run({ aggregate: twice, search: 'x' })).toThrow(/quick search/)
+    expect(run({ range: { limit: 1 }, search: 'x' })).toThrow(/cursor ranges/)
+  })
+
   it('rejects what AG Grid cannot express, with a clear error', () => {
     const bad = (r: Partial<RowsRequest>) => () => toAgGridRequest(req(r))
     expect(bad({ range: { after: 'c', limit: 10 } })).toThrow(/cursor/)
@@ -272,6 +395,42 @@ describe('round trip with fromAgGrid and toAgGrid', () => {
     expect(out.pivotColumns).toEqual([
       { field: 'west_eng_x_base_salary', keys: ['west', 'eng_x'], value: 'base_salary' },
     ])
+  })
+})
+
+describe('pivot fields of value columns that end the same way', () => {
+  const pivotColumns = (by: string[], field: string) => {
+    const agReq = toAgGridRequest(
+      req({
+        pivot: {
+          by,
+          values: [
+            { column: 'salary', fn: 'sum', as: 'salary' },
+            { column: 'base_salary', fn: 'sum', as: 'base_salary' },
+          ],
+        },
+      }),
+    )
+    return fromLoadSuccess({ rowData: [], pivotResultFields: [field] }, agReq).pivotColumns
+  }
+
+  it('takes the longest value column', () => {
+    expect(pivotColumns(['region'], 'west_base_salary')).toEqual([
+      { field: 'west_base_salary', keys: ['west'], value: 'base_salary' },
+    ])
+    expect(pivotColumns(['region'], 'west_salary')).toEqual([
+      { field: 'west_salary', keys: ['west'], value: 'salary' },
+    ])
+  })
+
+  it('takes the value column that leaves a key for each pivot column', () => {
+    expect(pivotColumns(['region', 'dept'], 'west_base_salary')).toEqual([
+      { field: 'west_base_salary', keys: ['west', 'base'], value: 'salary' },
+    ])
+  })
+
+  it('rejects a field that ends with no value column', () => {
+    expect(() => pivotColumns(['region'], 'west_bonus')).toThrow(/no value column/)
   })
 })
 

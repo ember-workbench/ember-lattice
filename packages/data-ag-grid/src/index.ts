@@ -257,10 +257,17 @@ export function fromLoadSuccess<Row>(
 }
 
 function pivotColumn(field: string, request: IServerSideGetRowsRequest): PivotColumn {
-  const value = request.valueCols.map(v => v.id).find(id => field.endsWith(`_${id}`))
-  if (value === undefined) return fail(`pivot field "${field}" ends with no value column`)
-  const parts = field.slice(0, -value.length - 1).split('_')
   const n = Math.max(request.pivotCols.length, 1)
+  const partsOf = (id: string) => field.slice(0, -id.length - 1).split('_')
+  // `salary` and `base_salary` both end `west_base_salary`: take the longest column that leaves a
+  // key for each pivot column.
+  const matches = request.valueCols
+    .map(v => v.id)
+    .filter(id => field.endsWith(`_${id}`))
+    .sort((a, b) => b.length - a.length)
+  const value = matches.find(id => partsOf(id).length >= n) ?? matches[0]
+  if (value === undefined) return fail(`pivot field "${field}" ends with no value column`)
+  const parts = partsOf(value)
   // shortcut: a key with `_` is only safe in the last pivot column; AG Grid's separator is ambiguous.
   const keys = [...parts.slice(0, n - 1), parts.slice(n - 1).join('_')]
   return { field, keys, value }
