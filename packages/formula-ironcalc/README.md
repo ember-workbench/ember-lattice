@@ -2,7 +2,7 @@
 
 A Lattice `FormulaEngine` on IronCalc 0.9.1 (WASM), for a browser worker and for Node.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

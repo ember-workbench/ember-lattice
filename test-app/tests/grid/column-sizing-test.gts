@@ -1,7 +1,8 @@
 // LatticeGrid: flex widths, auto-size and auto-generated columns (contract section 11, ADR 0019).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { doubleClick, find, render, triggerEvent, waitUntil } from '@ember/test-helpers'
+import { doubleClick, find, render, settled, triggerEvent, waitUntil } from '@ember/test-helpers'
+import { tracked } from '@glimmer/tracking'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid, autoColumns } from '@ember-lattice/ember'
 import {
@@ -40,9 +41,15 @@ function flexTable() {
   })
 }
 
+/** The `@table` of a grid: an app that makes a new table when its data changes. */
+class Source {
+  @tracked table = flexTable()
+}
+
 const header = (id: string) => `.lt-header-cell[data-column-id="${id}"]`
 const width = (id: string) => (find(header(id)) as HTMLElement).offsetWidth
 const free = () => find('.lt-scroller')!.clientWidth - 100
+const fills = () => Math.abs(width('one') + width('two') - free()) <= 1
 
 module('Grid | column sizing', function (hooks) {
   setupRenderingTest(hooks)
@@ -88,6 +95,69 @@ module('Grid | column sizing', function (hooks) {
     await waitUntil(() => Math.abs(width('one') + width('two') - free()) <= 1)
     assert.strictEqual(width('one'), start + 40, 'the resized column keeps its size')
     assert.strictEqual(width('two'), free() - start - 40, 'the other flex column takes the rest')
+    await a11yAuditChecked()
+  })
+
+  test('a new table at the same width gets a flex pass', async function (assert) {
+    // An app makes a new table when its data changes. The grid width stays the same, so only the
+    // new table can start the flex pass.
+    const source = new Source()
+    await render(
+      <template>
+        <div style="inline-size: 600px; block-size: 200px">
+          <LatticeGrid @table={{source.table}} @label="Flex" @rowHeight={{32}} />
+        </div>
+      </template>,
+    )
+    await waitUntil(fills)
+    const before = free()
+    source.table = flexTable()
+    await settled()
+    // The wait gives the grid time; the assert names the widths.
+    await waitUntil(fills, { timeout: 2000 }).catch(() => undefined)
+    assert.strictEqual(free(), before, 'the grid width stays the same')
+    assert.true(
+      fills(),
+      `the flex columns of the new table fill the free width (${width('one')} + ${width('two')} for ${free()})`,
+    )
+    assert.true(Math.abs(width('two') - 3 * width('one')) <= 3, 'one to three')
+    await a11yAuditChecked()
+  })
+
+  test('a resize of a flex column does not take the column of a new table out of flex', async function (assert) {
+    // The resized size is in the sizes of the old table. The new table has its own sizes, so all
+    // its flex columns share the free width. The old table keeps its resized column.
+    const source = new Source()
+    const first = source.table
+    await render(
+      <template>
+        <div style="inline-size: 600px; block-size: 200px">
+          <LatticeGrid @table={{source.table}} @label="Flex" @rowHeight={{32}} />
+        </div>
+      </template>,
+    )
+    await waitUntil(fills)
+    const handle = `${header('one')} .lt-resize-handle`
+    const ratio = find(header('one'))!.getBoundingClientRect().width / width('one')
+    const start = width('one')
+    const x = find(handle)!.getBoundingClientRect().left
+    await triggerEvent(handle, 'pointerdown', { pointerId: 1, button: 0, clientX: x })
+    await triggerEvent(document, 'pointermove', { pointerId: 1, clientX: x + 40 * ratio })
+    await triggerEvent(document, 'pointerup', { pointerId: 1, clientX: x + 40 * ratio })
+    await waitUntil(() => fills() && width('one') === start + 40)
+    source.table = flexTable()
+    await settled()
+    const shared = () => fills() && Math.abs(width('two') - 3 * width('one')) <= 3
+    await waitUntil(shared, { timeout: 2000 }).catch(() => undefined)
+    assert.true(fills(), `the flex columns fill the free width (${width('one')} + ${width('two')})`)
+    assert.true(
+      Math.abs(width('two') - 3 * width('one')) <= 3,
+      `one to three again (${width('one')} and ${width('two')})`,
+    )
+    source.table = first
+    await settled()
+    assert.strictEqual(width('one'), start + 40, 'the first table keeps the resized size')
+    assert.true(fills(), 'the other flex column of the first table takes the rest')
     await a11yAuditChecked()
   })
 

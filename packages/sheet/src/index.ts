@@ -1,5 +1,6 @@
 export { Workbook } from './workbook.ts'
 export { Sheet } from './sheet.ts'
+export { applySizes, fitSize, SIZE_LIMITS } from './sizes.ts'
 export { formatValue, parseFormat } from './format/index.ts'
 export type { Formatted } from './format/index.ts'
 export type * from './types.ts'

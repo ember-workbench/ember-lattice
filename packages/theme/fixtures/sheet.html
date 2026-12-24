@@ -156,6 +156,7 @@
       if (new URLSearchParams(location.search).has('dark')) {
         document.documentElement.classList.add('dark')
       }
+      // The Sheet has cell ranges, so each body cell has aria-selected.
       // Three rows. A1:B2 is a merge (real spans, contract section 10) with its anchor in the
       // pinned column A. C1 has a note,
       // C2 is not valid, and the peer Ann has her cursor on C2 and a selection on C2:C3.
@@ -183,14 +184,14 @@
         body.insertAdjacentHTML(
           'beforeend',
           `<div class="lt-row" role="row" aria-rowindex="${i + 2}" data-row-id="${row}" style="transform: translateY(${i * 32}px); inline-size: 348px${i === 0 ? '; z-index: 1' : ''}">` +
-            `<div class="lt-cell" role="gridcell" aria-colindex="1" data-column-id=":row" tabindex="-1" ${pinned(':row', 0)}>${i + 1}</div>` +
+            `<div class="lt-cell" role="gridcell" aria-colindex="1" data-column-id=":row" aria-selected="false" tabindex="-1" ${pinned(':row', 0)}>${i + 1}</div>` +
             (i === 0
-              ? `<div class="lt-cell" role="gridcell" aria-colindex="2" aria-rowspan="2" aria-colspan="2" data-column-id="c1" tabindex="-1" data-pinned="start" style="inset-inline-start: 48px; inline-size: 200px; block-size: 64px; align-self: flex-start">${cols.c1}</div>`
+              ? `<div class="lt-cell" role="gridcell" aria-colindex="2" aria-rowspan="2" aria-colspan="2" aria-selected="false" data-column-id="c1" tabindex="-1" data-pinned="start" style="inset-inline-start: 48px; inline-size: 200px; block-size: 64px; align-self: flex-start">${cols.c1}</div>`
               : i === 1
                 ? `<div class="lt-spacer" aria-hidden="true" style="inline-size: 200px"></div>`
-                : `<div class="lt-cell" role="gridcell" aria-colindex="2" data-column-id="c1" tabindex="-1" ${pinned('c1', 48)}>${cols.c1}</div>` +
-                  `<div class="lt-cell" role="gridcell" aria-colindex="3" data-column-id="c2" tabindex="-1" style="inline-size: 100px">${cols.c2}</div>`) +
-            `<div class="lt-cell" role="gridcell" aria-colindex="4" data-column-id="c3" tabindex="${i === 0 ? 0 : -1}"${i === 0 ? ' data-note' : ''} style="inline-size: 100px">${cols.c3}</div>` +
+                : `<div class="lt-cell" role="gridcell" aria-colindex="2" aria-selected="false" data-column-id="c1" tabindex="-1" ${pinned('c1', 48)}>${cols.c1}</div>` +
+                  `<div class="lt-cell" role="gridcell" aria-colindex="3" aria-selected="false" data-column-id="c2" tabindex="-1" style="inline-size: 100px">${cols.c2}</div>`) +
+            `<div class="lt-cell" role="gridcell" aria-colindex="4" aria-selected="false" data-column-id="c3" tabindex="${i === 0 ? 0 : -1}"${i === 0 ? ' data-note' : ''} style="inline-size: 100px">${cols.c3}</div>` +
             `</div>`,
         )
       })

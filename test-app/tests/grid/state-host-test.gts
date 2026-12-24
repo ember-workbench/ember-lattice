@@ -2,7 +2,10 @@
 // cell save with the table state, and a new grid restores them.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { persistGridState } from '@ember-lattice/state'
@@ -17,7 +20,7 @@ function memoryStore(): StateStore & { saved: Map<string, GridState> } {
   return { saved, load: key => saved.get(key), save: (key, state) => void saved.set(key, state) }
 }
 
-const scroller = () => find('.lt-scroller') as HTMLElement
+const orders = () => GridHarness.named(ember(), 'Orders')
 
 module('Grid | state host', function (hooks) {
   setupRenderingTest(hooks)
@@ -34,8 +37,9 @@ module('Grid | state host', function (hooks) {
         </div>
       </template>,
     )
-    await scrollTo(scroller(), 600, 3200)
-    await click('.lt-body .lt-row[aria-rowindex="105"] [data-column-id="c7"]')
+    await orders().scrollInline(600)
+    await orders().scrollBlock(3200)
+    await orders().cell(103, 'c7').click()
     await first.flush()
     first.stop()
     const saved = store.saved.get(KEY)
@@ -53,12 +57,12 @@ module('Grid | state host', function (hooks) {
         </div>
       </template>,
     )
-    await waitUntil(() => scroller().scrollTop === 3200)
+    await until(async () => (await orders().scrollTop()) === 3200)
     await settled()
-    assert.strictEqual(scroller().scrollLeft, 600, 'the horizontal offset is back')
-    assert
-      .dom('.lt-body .lt-row[aria-rowindex="105"] [data-column-id="c7"]')
-      .hasAttribute('tabindex', '0', 'the active cell is back')
+    // The horizontal offset is back.
+    await orders().scrollLeft().should.equal(600)
+    // The active cell is back.
+    await orders().cell(103, 'c7').isActive().should.be.true()
     second.stop()
     await a11yAuditChecked()
   })
@@ -75,7 +79,7 @@ module('Grid | state host', function (hooks) {
     assert.deepEqual(host.read(), before, 'no change is seen before the user acts')
     let calls = 0
     const stop = host.subscribe(() => calls++)
-    await click('.lt-body .lt-row[aria-rowindex="3"] [data-column-id="c1"]')
+    await orders().cell(1, 'c1').click()
     stop()
     assert.true(calls > 0, 'a new active cell tells the subscribers')
     assert.deepEqual(host.read().activeCell, { rowId: 'r1', columnId: 'c1' })

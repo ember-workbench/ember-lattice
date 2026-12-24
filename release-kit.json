@@ -1,5 +1,5 @@
 {
-  "repo": "joegaudet/ember-lattice",
+  "repo": "ember-workbench/ember-lattice",
   "node": "24.11.1",
   "npm": {
     "packages": "packages/*",

@@ -29,11 +29,14 @@ export const COLLAB_LIMITS = {
 /**
  * An op on the wire: a `SheetOp` (the engine ops), or a model op that the engine does not see.
  * `freeze` keeps the counts of frozen rows and columns; 0 and 0 removes the panes.
+ * `resizeCols` and `resizeRows` set sizes in px by ID; null goes back to the default size.
  */
 export type CollabOp =
   | SheetOp
   | { type: 'setNote'; sheet: string; row: string; col: string; note: string | null }
   | { type: 'freeze'; sheet: string; rows: number; cols: number }
+  | { type: 'resizeCols'; sheet: string; sizes: Record<string, number | null> }
+  | { type: 'resizeRows'; sheet: string; sizes: Record<string, number | null> }
 
 /** A cell, a selection or a cell in edit mode, as presence. */
 export interface Presence {
@@ -91,6 +94,10 @@ export interface CollabDoc {
     merges?: CollabArea[]
     /** Not there when no row and no column is frozen. */
     frozen?: { rows: number; cols: number }
+    /** The column widths that are not the default. Not there when there is none. */
+    colSizes?: Record<string, number>
+    /** The row heights that are not the default. Not there when there is none. */
+    rowSizes?: Record<string, number>
   }[]
   names?: { name: string; ref: string }[]
   styles?: Record<string, CellStyle>
@@ -253,6 +260,24 @@ function count(input: unknown, path: string): number {
   return input
 }
 
+/** ID to a size in px, or null. The model clamps and rounds the size. */
+function sizes(input: unknown, path: string): Record<string, number | null> {
+  if (!is.plainObject(input)) fail(`${path} must be an object`)
+  const entries = Object.entries(input)
+  if (entries.length === 0 || entries.length > COLLAB_LIMITS.maxIds) {
+    fail(`${path} must have 1 to ${COLLAB_LIMITS.maxIds} sizes`)
+  }
+  return Object.fromEntries(
+    entries.map(([key, size]) => {
+      id(key, `${path} key`)
+      if (size !== null && (!is.number(size) || !Number.isFinite(size))) {
+        fail(`${path}.${key} must be a finite number or null`)
+      }
+      return [key, size]
+    }),
+  )
+}
+
 function op(input: unknown, path: string): CollabOp {
   if (!is.plainObject(input)) fail(`${path} must be an object`)
   const p = (key: string) => `${path}.${key}`
@@ -350,6 +375,15 @@ function op(input: unknown, path: string): CollabOp {
         sheet: id(o['sheet'], p('sheet')),
         rows: count(o['rows'], p('rows')),
         cols: count(o['cols'], p('cols')),
+      }
+    }
+    case 'resizeCols':
+    case 'resizeRows': {
+      const o = obj(input, path, ['type', 'sheet', 'sizes'])
+      return {
+        type: input['type'],
+        sheet: id(o['sheet'], p('sheet')),
+        sizes: sizes(o['sizes'], p('sizes')),
       }
     }
     default:

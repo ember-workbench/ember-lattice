@@ -16,15 +16,15 @@ import { makeOrders } from 'docs-app/examples/data/orders'
 module('Example | ui-filters', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the floating filter takes an op prefix, and the status bar counts', async function (assert) {
+  test('the floating filter takes an op prefix, and the status bar counts', async function () {
     await render(<template><UiFilters /></template>)
     const grid = GridHarness.named(ember(), 'Orders')
     const statusBar = new StatusBarHarness(ember())
-    assert.strictEqual(await statusBar.total(), 'Total: 48')
+    await statusBar.total().should.equal('Total: 48')
 
     await FloatingFilterHarness.named(ember(), 'Total', grid).enter('>= 400')
     const expected = makeOrders().filter(order => order.total >= 400).length
-    assert.strictEqual(await statusBar.filtered(), `Filtered: ${expected}`)
+    await statusBar.filtered().should.equal(`Filtered: ${expected}`)
     await a11yAuditChecked()
   })
 
@@ -35,13 +35,13 @@ module('Example | ui-filters', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('the column menu opens from the header slot', async function (assert) {
+  test('the column menu opens from the header slot', async function () {
     await render(<template><UiFilters /></template>)
     const grid = GridHarness.named(ember(), 'Orders')
     const columnMenu = ColumnMenuHarness.named(ember(), 'Region', grid)
-    assert.false(await columnMenu.isTabStop())
+    await columnMenu.isTabStop().should.be.false()
     const menu = await columnMenu.open()
-    assert.true(await menu.isOpen())
+    await menu.isOpen().should.be.true()
     await a11yAuditChecked()
   })
 })

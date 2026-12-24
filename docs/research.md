@@ -1,6 +1,6 @@
 # Lattice: research
 
-Date: 2026-12-01. This file holds the findings for [`prd/2026-12-01-lattice-plan/index.html`](https://joegaudet.com/ember-lattice/docs/prd/2026-12-01-lattice-plan/index.html).
+Date: 2026-12-01. This file holds the findings for [`prd/2026-12-01-lattice-plan/index.html`](https://ember-workbench.dev/lattice/docs/prd/2026-12-01-lattice-plan/index.html).
 
 Labels: **[C]** means confirmed in a primary source (the URL or path is given). **[U]** means
 not confirmed. "Inference" means a conclusion, not a fact from a source.

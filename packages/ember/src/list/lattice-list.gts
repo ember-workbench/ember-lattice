@@ -1,6 +1,7 @@
 // LatticeList: the List surface (docs/prd/2026-12-01-m3-list-board-contract/index.html, section 1). Items are measured
 // after render. Each item is keyed by its ID, so it keeps its element while it is in range, and
-// the active item stays rendered (held) when it leaves the range (ADR 0002, amendment 1).
+// the active item stays rendered (held) when it leaves the range (ADR 0002, amendment 1). An item
+// that keeps its place keeps its view object, and a handle scrolls to an item (ADR 0030).
 import Component from '@glimmer/component'
 import { cached, tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
@@ -10,6 +11,7 @@ import { getOwner } from '@ember/owner'
 import { guidFor } from '@ember/object/internals'
 import { htmlSafe } from '@ember/template'
 import type { SafeString } from '@ember/template'
+import { buildWaiter, waitForPromise } from '@ember/test-waiters'
 import { modifier } from 'ember-modifier'
 import is from '@sindresorhus/is'
 import { latticeLocale } from '@ember-lattice/core'
@@ -17,6 +19,8 @@ import type { LatticeLocale, LatticeLocaleTextOverride } from '@ember-lattice/co
 import { VirtualScroll, VirtualizerState, defaultRangeExtractor } from '@ember-lattice/virtual'
 import type { Range, VirtualizerStateOptions } from '@ember-lattice/virtual'
 import { Typeahead, getNextMatch, isTypeaheadKey } from '@ember-joinery/primitives/typeahead'
+import { ListHandle } from './list-handle.ts'
+import type { ListScrollOptions, ListUserScroll } from './list-handle.ts'
 
 export type ListRole = 'list' | 'feed' | 'listbox'
 
@@ -38,8 +42,11 @@ export interface LatticeListSignature<T> {
     role?: ListRole
     /** The ID of an item. Required with `@items`. Default for table rows: `row.id`. */
     getItemId?: (item: T) => string
-    /** The estimated item height in px, before the item is measured. Default: 48. */
-    estimateSize?: number
+    /**
+     * The estimated item height in px, before the item is measured. A function gives the estimate
+     * of each item: `(item, index) => px`. Default: 48.
+     */
+    estimateSize?: number | ((item: T, index: number) => number)
     /** The number of items outside the view on each side. Default: 4. */
     overscan?: number
     /** Listbox only: the IDs of the selected items. */
@@ -62,6 +69,13 @@ export interface LatticeListSignature<T> {
     onLoadPrevious?: () => unknown
     /** Locale text that replaces the owner text and the English defaults for this list (ADR 0024). */
     localeText?: LatticeLocaleTextOverride
+    /** A handle from `LatticeList.handle()`. A program scrolls to an item with it (ADR 0030). */
+    handle?: ListHandle
+    /**
+     * Called when a scroll of the user starts and when it ends, with the first item in the view.
+     * A scroll of `@handle`, a key of the list and a correction of the list do not call it.
+     */
+    onUserScroll?: (scroll: ListUserScroll) => void
   }
   Blocks: { default: [item: T, index: number] }
 }
@@ -73,7 +87,35 @@ interface ItemView<T> {
   held: boolean
   lane: number | undefined
   style: SafeString
+  /** The start in px and the number of lanes of the style. */
+  start: number
+  lanes: number
 }
+
+/**
+ * The views of the last render of a list, by item ID (ADR 0030). It is a memo, not tracked
+ * state: the `views` getter reads it and replaces it, and no render reads it.
+ */
+class ViewMemo<V> {
+  #views = new Map<string, V>()
+
+  get(id: string): V | undefined {
+    return this.#views.get(id)
+  }
+
+  replace(views: Map<string, V>): void {
+    this.#views = views
+  }
+}
+
+/**
+ * With `@onUserScroll`, `settled()` waits while the user scrolls the list, until the list has
+ * called it at the end of the scroll. A list with no `@onUserScroll` does not make it wait.
+ */
+const userScrollWaiter = buildWaiter('@ember-lattice/ember:list-user-scroll')
+/** The most frames that `settled()` waits for a scroll of the handle to land. */
+const MAX_LANDING_FRAMES = 600
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 
 const DEFAULT_ESTIMATE = 48
 const DEFAULT_OVERSCAN = 4
@@ -84,10 +126,15 @@ const px = (n: number) => `${n}px`
 const inc = (n: number) => n + 1
 
 export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
+  /** A new handle for `@handle`: a program scrolls to an item with it (ADR 0030). */
+  static handle = () => new ListHandle()
+
   /** The ID of the item with the focus, or the listbox tab stop. It stays rendered. */
   @tracked private _activeId: string | null = null
 
-  state = new VirtualizerState<HTMLElement>(this.options(this.ids, this.estimate, -1, this.lanes))
+  state = new VirtualizerState<HTMLElement>(
+    this.options(this.items, this.ids, this.estimate, -1, this.lanes),
+  )
 
   /** The width of the scroller, for the `cards` layout. */
   @tracked private _width = 0
@@ -104,9 +151,15 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   /** An item to focus when its element renders. */
   private _focusId: string | null = null
 
+  /** The waiter token while the user scrolls, so that `settled()` waits for the end. */
+  private _userScrollToken: unknown = null
+
   constructor(owner: Owner, args: LatticeListSignature<T>['Args']) {
     super(owner, args)
-    registerDestructor(this, () => this.typeahead.dispose())
+    registerDestructor(this, () => {
+      this.typeahead.dispose()
+      this.endUserScrollWait()
+    })
   }
 
   /** The locale text of this component (ADR 0024): `@localeText`, then the owner text. */
@@ -122,7 +175,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
     return ITEM_ROLE[this.role]
   }
 
-  get estimate() {
+  get estimate(): number | ((item: T, index: number) => number) {
     return this.args.estimateSize ?? DEFAULT_ESTIMATE
   }
 
@@ -195,14 +248,20 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   }
 
   private options(
+    items: ReadonlyArray<T>,
     ids: ReadonlyArray<string>,
-    estimate: number,
+    estimate: number | ((item: T, index: number) => number),
     held: number,
     lanes: number,
   ): VirtualizerStateOptions<HTMLElement> {
     return {
       count: ids.length,
-      estimateSize: () => estimate,
+      estimateSize: is.function(estimate)
+        ? index => {
+            const item = items[index]
+            return item === undefined ? DEFAULT_ESTIMATE : estimate(item, index)
+          }
+        : () => estimate,
       // A new function on each change: the virtualizer finds the keys of a prepend with it.
       getItemKey: index => ids[index] ?? index,
       overscan: this.overscan,
@@ -216,6 +275,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
       scrollEndThreshold: 2,
       // Not during render: the check runs in a microtask, and a load call writes tracked state.
       onChange: () => this.queueEdgeCheck(),
+      onUserScrollChange: (_instance, scrolling) => this.userScrollChanged(scrolling),
       rangeExtractor: (range: Range) => {
         const indexes = defaultRangeExtractor(range)
         if (held < 0 || held >= range.count || indexes.includes(held)) return indexes
@@ -224,12 +284,20 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
     }
   }
 
+  /**
+   * The views of the last render, by item ID. An item with the same item, index, place and lane
+   * keeps its view object, so Glimmer does not render its block again on a scroll (ADR 0030).
+   */
+  private viewMemo = new ViewMemo<ItemView<T>>()
+
   @cached get views(): Array<ItemView<T>> {
     const virtualizer = this.state.virtualizer
     const items = this.state.virtualItems
     const range = virtualizer.range
     const active = this.role === 'listbox' ? this.tabStopId : this._activeId
     const lanes = this.lanes
+    const last = this.viewMemo
+    const next = new Map<string, ItemView<T>>()
     const views: Array<ItemView<T>> = []
     for (const virtual of items) {
       // The key, not the index: the first render after a change to the items still has the
@@ -241,21 +309,104 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
       const outside =
         range !== null &&
         (virtual.index < range.startIndex - reach || virtual.index > range.endIndex + reach)
-      views.push({
-        id,
-        item: this.items[index] as T,
-        index,
-        held: id === active && outside,
-        lane: lanes > 1 ? virtual.lane : undefined,
-        style: htmlSafe(
-          `transform: translateY(${px(virtual.start)})` +
-            (lanes > 1
-              ? `; inline-size: calc(100% / ${lanes}); inset-inline-start: calc(100% * ${virtual.lane} / ${lanes})`
-              : ''),
-        ),
-      })
+      const item = this.items[index] as T
+      const held = id === active && outside
+      const lane = lanes > 1 ? virtual.lane : undefined
+      const old = last.get(id)
+      const view =
+        old?.item === item &&
+        old.index === index &&
+        old.held === held &&
+        old.lane === lane &&
+        old.start === virtual.start &&
+        old.lanes === lanes
+          ? old
+          : {
+              id,
+              item,
+              index,
+              held,
+              lane,
+              start: virtual.start,
+              lanes,
+              style: htmlSafe(
+                `transform: translateY(${px(virtual.start)})` +
+                  (lanes > 1
+                    ? `; inline-size: calc(100% / ${lanes}); inset-inline-start: calc(100% * ${virtual.lane} / ${lanes})`
+                    : ''),
+              ),
+            }
+      next.set(id, view)
+      views.push(view)
     }
+    last.replace(next)
     return views
+  }
+
+  // The handle and the scroll of the user (ADR 0030) ------------------------------------------
+
+  /** True while the user scrolls the list (`ListHandle.isUserScrolling`). */
+  get isUserScrolling(): boolean {
+    return this.state.virtualizer.isUserScrolling
+  }
+
+  /**
+   * Scrolls an item into the view (`ListHandle.scrollToItem`). The core corrects the target in
+   * the next frames, while it measures the items, and a scroll of the user stops it. `settled()`
+   * waits until the scroll lands.
+   */
+  scrollToItem(id: string, { align = 'start', behavior = 'auto' }: ListScrollOptions): boolean {
+    const index = this.indexById.get(id)
+    if (index === undefined) return false
+    const virtualizer = this.state.virtualizer
+    // A call right after a change of the items comes before the `sync` modifier: give the
+    // virtualizer the current items first, so that the index points to the item.
+    if (
+      virtualizer.options.count !== this.ids.length ||
+      virtualizer.options.getItemKey(index) !== id
+    ) {
+      this.state.setOptions(
+        this.options(this.items, this.ids, this.estimate, this.heldIndex, this.lanes),
+      )
+    }
+    virtualizer.scrollToIndex(index, { align, behavior })
+    void waitForPromise(this.landing())
+    return true
+  }
+
+  /** Waits while the scroll command runs: until it lands, the user takes over, or 5 s pass. */
+  private async landing(): Promise<void> {
+    const virtualizer = this.state.virtualizer
+    for (let frame = 0; frame < MAX_LANDING_FRAMES; frame++) {
+      if (!virtualizer.hasScrollCommand || this.isDestroying) return
+      await nextFrame()
+    }
+  }
+
+  /** The core says that the user starts or ends a scroll. It can come in a render. */
+  private userScrollChanged(scrolling: boolean) {
+    // No listener: no call, and no wait in `settled()` (a harness scroll stays fast).
+    if (!this.args.onUserScroll && this._userScrollToken === null) return
+    if (scrolling) this._userScrollToken ??= userScrollWaiter.beginAsync()
+    queueMicrotask(() => {
+      if (!this.isDestroying) this.args.onUserScroll?.({ scrolling, ...this.firstInView() })
+      if (!scrolling) this.endUserScrollWait()
+    })
+  }
+
+  private endUserScrollWait() {
+    if (this._userScrollToken === null) return
+    userScrollWaiter.endAsync(this._userScrollToken)
+    this._userScrollToken = null
+  }
+
+  /** The first item, in index order, whose box ends below the top of the view. */
+  private firstInView(): { firstId: string | undefined; firstIndex: number } {
+    const virtualizer = this.state.virtualizer
+    const top = virtualizer.scrollOffset ?? 0
+    const first = virtualizer.getVirtualItems().find(item => item.end > top + 1)
+    const id = first === undefined ? undefined : String(first.key)
+    return { firstId: id, firstIndex: id === undefined ? -1 : (this.indexById.get(id) ?? -1) }
   }
 
   get busy() {
@@ -314,11 +465,36 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   sync = modifier(
     (
       _el: HTMLElement,
-      [ids, estimate, held, lanes]: [ReadonlyArray<string>, number, number, number],
+      [items, ids, estimate, held, lanes]: [
+        ReadonlyArray<T>,
+        ReadonlyArray<string>,
+        number | ((item: T, index: number) => number),
+        number,
+        number,
+      ],
     ) => {
-      this.state.setOptions(this.options(ids, estimate, held, lanes))
+      this.state.setOptions(this.options(items, ids, estimate, held, lanes))
     },
   )
+
+  /**
+   * Attach `@handle`. The modifier installs in the render transaction: the handle attaches after
+   * it, so that a call that waits for the list can write tracked state.
+   */
+  attachHandle = modifier((_el: HTMLElement, [handle]: [ListHandle | undefined]) => {
+    if (!handle) return
+    let detach: (() => void) | undefined
+    let gone = false
+    void waitForPromise(
+      Promise.resolve().then(() => {
+        if (!gone && !this.isDestroying) detach = handle.attach(this)
+      }),
+    )
+    return () => {
+      gone = true
+      detach?.()
+    }
+  })
 
   /** The `cards` layout: read the width of the scroller when it changes. */
   observeWidth = modifier((scroller: HTMLElement, [cards]: [boolean]) => {
@@ -560,8 +736,9 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
           class='lt-list-scroller'
           {{VirtualScroll this.state}}
           {{this.startAtEnd}}
-          {{this.sync this.ids this.estimate this.heldIndex this.lanes}}
+          {{this.sync this.items this.ids this.estimate this.heldIndex this.lanes}}
           {{this.observeWidth this.isCards}}
+          {{this.attachHandle @handle}}
         >
           <div class='lt-list-sizer' style={{this.sizerStyle}}>
             {{#each this.views key='id' as |view|}}

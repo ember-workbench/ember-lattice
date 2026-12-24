@@ -9,6 +9,7 @@ import { LatticeGrid } from '@ember-lattice/ember'
 import { EditController } from '@ember-lattice/editing'
 import ItemColumns from 'test-app/editing/item-columns'
 import { EditableItems, itemId, keepRanges, rangeFeatures } from 'test-app/editing/fixtures'
+import { until } from 'test-app/tests/helpers/until'
 
 module('Editing | editor and scroll', function (hooks) {
   setupRenderingTest(hooks)
@@ -47,7 +48,7 @@ module('Editing | editor and scroll', function (hooks) {
     assert.true(await grid.isEditorFocused('name'), 'the control keeps the focus')
     assert.true(await grid.isRowHeld(3), 'the row is held')
     await grid.scrollToRow(0)
-    await waitUntil(async () => !(await grid.isEditorOffscreen()), { timeout: 1000 })
+    await until(async () => !(await grid.isEditorOffscreen()), { timeout: 1000 })
     assert.true(await onCell(), 'back on the cell')
     await a11yAuditChecked()
   })

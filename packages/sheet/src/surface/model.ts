@@ -11,6 +11,8 @@ export type SheetModel = Pick<
   | 'rows'
   | 'cols'
   | 'frozen'
+  | 'colSizes'
+  | 'rowSizes'
   | 'merges'
   | 'rules'
   | 'validations'

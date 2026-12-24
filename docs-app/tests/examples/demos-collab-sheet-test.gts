@@ -33,6 +33,13 @@ async function twoUsers(assert: Assert, link: 'shared' | 'broadcast') {
   })
   assert.strictEqual(await grace.text('C2'), '5')
 
+  // Ada drags the edge of column B. Grace sees the new width while the drag goes on and after.
+  await ada.resizeColumn('B', 180, 5)
+  await until(async () => (await grace.columnWidth('B')) === 180, {
+    timeout: 10000,
+    message: 'the new width of column B in the other window',
+  })
+
   // Ada's cursor shows in Grace's sheet, with her name.
   await ada.select('B3')
   await until(async () => (await grace.peerAt('B3')).cursor === 'Ada', {

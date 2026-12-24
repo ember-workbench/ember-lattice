@@ -1,5 +1,31 @@
 # @ember-lattice/column-types
 
+## 1.6.0
+
+No changes in this release.
+
+## 1.5.0
+
+No changes in this release.
+
+## 1.4.1
+
+No changes in this release.
+
+## 1.4.0
+
+No changes in this release.
+
+## 1.3.0
+
+No changes in this release.
+
+## 1.2.0
+
+### Patch Changes
+
+- 5794e50: The homepage and the docs links are now on https://ember-workbench.dev/.
+
 ## 1.1.1
 
 ### Patch Changes

@@ -1,7 +1,9 @@
 // @ember-lattice/state with a real table, the real URL and localStorage, and the Grid.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, render, settled } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import {
@@ -191,9 +193,9 @@ module('State | persist with the Grid', function (hooks) {
       await render(
         <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{32}} /></template>,
       )
-      assert.dom('.lt-header-cell[data-column-id="c0"]').hasAria('sort', 'ascending')
+      await GridHarness.named(ember(), 'Orders').header('c0').sort().should.equal('ascending')
 
-      await click('.lt-header-cell[data-column-id="c1"]')
+      await GridHarness.named(ember(), 'Orders').header('c1').toggleSort()
       await persist.flush()
       assert.deepEqual(decodeState(param()!)?.sorting, gridState(table).sorting)
       assert.strictEqual(gridState(table).sorting?.[0]?.id, 'c1', 'the URL follows the click')
@@ -208,7 +210,7 @@ module('State | persist with the Grid', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('an async view applies after the first render, with no backtracking error', async function (assert) {
+  test('an async view applies after the first render, with no backtracking error', async function () {
     const rows = demoRows(20)
     const host = LatticeGrid.stateHost()
     const server: StateStore = {
@@ -232,7 +234,7 @@ module('State | persist with the Grid', function (hooks) {
     )
     await persist.ready
     await settled()
-    assert.dom('.lt-header-cell[data-column-id="c2"]').hasAria('sort', 'descending')
+    await GridHarness.named(ember(), 'Orders').header('c2').sort().should.equal('descending')
     persist.stop()
     await a11yAuditChecked()
   })
@@ -269,10 +271,10 @@ module('State | persist with a template-form grid', function (hooks) {
         </template>,
       )
       assert.notStrictEqual(host.table, null, 'the handle has the table of the grid')
-      assert.dom('.lt-header-cell[data-column-id="total"]').hasAria('sort', 'descending')
+      await GridHarness.named(ember(), 'Orders').header('total').sort().should.equal('descending')
       await persist.ready
 
-      await click('.lt-header-cell[data-column-id="customer"]')
+      await GridHarness.named(ember(), 'Orders').header('customer').toggleSort()
       await persist.flush()
       assert.strictEqual(decodeState(param()!)?.sorting?.[0]?.id, 'customer', 'the URL follows')
     } finally {

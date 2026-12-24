@@ -12,7 +12,7 @@
 +
 +| Package                                                                                               | Components                                                   | What it gives                                                                                         |
 +| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-+| [`@ember-lattice/marquetry`](https://github.com/joegaudet/ember-lattice/tree/main/packages/marquetry) | `LatticeGrid`, `LatticeList`, `LatticeBoard`, `LatticeSheet` | A virtual data grid, list, board and spreadsheet from [Lattice](https://joegaudet.com/ember-lattice/) |
++| [`@ember-lattice/marquetry`](https://github.com/ember-workbench/ember-lattice/tree/main/packages/marquetry) | `LatticeGrid`, `LatticeList`, `LatticeBoard`, `LatticeSheet` | A virtual data grid, list, board and spreadsheet from [Lattice](https://ember-workbench.dev/lattice/) |
 +
 +```ts
 +import { mergeCatalogs } from '@ember-marquetry/core'

@@ -2,7 +2,7 @@
 
 Sparklines and integrated charts for Lattice, through the Joinery chart add-on.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Sparklines
 

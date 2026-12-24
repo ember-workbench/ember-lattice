@@ -4,6 +4,8 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
+import { createQuery, role } from '@harnessed-ts/core'
+import type { Selector } from '@harnessed-ts/core'
 import { LatticeGrid } from '@ember-lattice/ember'
 import {
   AdvancedFilterBuilder,
@@ -16,6 +18,7 @@ import {
 import {
   AdvancedFilterHarness,
   ColumnsPanelHarness,
+  EditableHeaderHarness,
   MultiFilterHarness,
   SideBarHarness,
   StatusBarHarness,
@@ -26,10 +29,9 @@ import { orderTable, uiColumn } from 'test-app/grid/table-of'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { inDarkTheme, setupPageSurface } from './page-surface.ts'
 
-const named = (role: string, name: string) =>
-  [...document.querySelectorAll(`#ember-testing [role="${role}"]`)].filter(
-    el => el.getAttribute('aria-label') === name,
-  )
+/** The number of elements with this role and accessible name, in a scope. */
+const named = (kind: string, name: string, scope: Selector[] = []) =>
+  createQuery(ember(), scope, role(kind, { name })).count()
 
 module('UI | roles and names', function (hooks) {
   setupRenderingTest(hooks)
@@ -54,8 +56,8 @@ module('UI | roles and names', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.strictEqual(named('status', 'Grid status').length, 1)
-    assert.strictEqual(await new StatusBarHarness(ember()).total(), 'Total: 20')
+    assert.strictEqual(await named('status', 'Grid status'), 1)
+    await new StatusBarHarness(ember()).total().should.equal('Total: 20')
     await a11yAuditChecked()
     await inDarkTheme(() => a11yAuditChecked())
   })
@@ -79,11 +81,19 @@ module('UI | roles and names', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    const [region] = named('region', 'Tool panels')
-    assert.ok(region, 'a region')
-    assert.ok(region?.querySelector('[role="tablist"]'), 'with the tab list')
-    assert.ok(region?.querySelector('[role="tabpanel"]'), 'and the panel')
-    assert.strictEqual(await new SideBarHarness(ember()).openPanel(), 'Columns')
+    const region = [role('region', { name: 'Tool panels' })]
+    assert.strictEqual(await createQuery(ember(), [], region[0]!).count(), 1, 'a region')
+    assert.strictEqual(
+      await createQuery(ember(), region, role('tablist')).count(),
+      1,
+      'with the tab list',
+    )
+    assert.strictEqual(
+      await createQuery(ember(), region, role('tabpanel')).count(),
+      1,
+      'and the panel',
+    )
+    await new SideBarHarness(ember()).openPanel().should.equal('Columns')
     await a11yAuditChecked()
     await inDarkTheme(() => a11yAuditChecked())
   })
@@ -92,15 +102,17 @@ module('UI | roles and names', function (hooks) {
     // The engine form: the zones of the columns panel need the client pivot of the engine.
     const table = makePivotOrders(4)
     await render(<template><ColumnsPanel @table={{table}} /></template>)
-    const [panel] = named('group', 'Column tools')
-    assert.ok(panel, 'a group')
-    assert.ok(panel?.querySelector('[role="tree"]'), 'with the tree')
-    assert.ok(panel?.querySelector('[role="checkbox"][aria-label="Pivot mode"]'), 'Pivot mode')
-    assert.strictEqual(panel?.querySelectorAll('[role="group"][data-zone]').length, 3, 'the zones')
+    const panel = [role('group', { name: 'Column tools' })]
+    assert.strictEqual(await named('group', 'Column tools'), 1, 'a group')
+    assert.strictEqual(await createQuery(ember(), panel, role('tree')).count(), 1, 'with the tree')
+    assert.strictEqual(await named('checkbox', 'Pivot mode', panel), 1, 'Pivot mode')
     const harness = new ColumnsPanelHarness(ember())
-    assert.strictEqual(await harness.label(), 'Columns')
-    assert.true(await harness.hasZone('Values'))
-    assert.false(await harness.pivotMode())
+    // The three zones.
+    await harness.hasZone('Row groups').should.be.true()
+    await harness.hasZone('Column labels').should.be.true()
+    await harness.label().should.equal('Columns')
+    await harness.hasZone('Values').should.be.true()
+    await harness.pivotMode().should.be.false()
     await a11yAuditChecked()
     await inDarkTheme(() => a11yAuditChecked())
   })
@@ -128,9 +140,9 @@ module('UI | roles and names', function (hooks) {
     )
     const table = orderTable(host)
     const city = table.getColumn('city')!
-    assert.strictEqual(named('group', 'Filter City').length, 1, 'one outer group')
-    assert.strictEqual(named('group', 'Filter City by condition').length, 1)
-    assert.strictEqual(named('group', 'Filter City by values').length, 1)
+    assert.strictEqual(await named('group', 'Filter City'), 1, 'one outer group')
+    assert.strictEqual(await named('group', 'Filter City by condition'), 1)
+    assert.strictEqual(await named('group', 'Filter City by values'), 1)
     const multi = MultiFilterHarness.named(ember(), 'City')
     await multi.condition().chooseOp('eq')
     await multi.condition().enter('Lima')
@@ -164,16 +176,16 @@ module('UI | roles and names', function (hooks) {
     await root.addGroup()
     const nested = await builder.group('1')
     await nested.addCondition()
-    assert.strictEqual(named('group', 'Group 1').length, 1)
-    assert.strictEqual(named('group', 'Condition 1.1').length, 1)
-    assert.strictEqual(named('group', 'Group 1.2').length, 1)
-    assert.strictEqual(named('group', 'Condition 1.2.1').length, 1)
+    assert.strictEqual(await named('group', 'Group 1'), 1)
+    assert.strictEqual(await named('group', 'Condition 1.1'), 1)
+    assert.strictEqual(await named('group', 'Group 1.2'), 1)
+    assert.strictEqual(await named('group', 'Condition 1.2.1'), 1)
     await (await builder.condition('1.0')).enter('Ada')
     await a11yAuditChecked()
     await inDarkTheme(() => a11yAuditChecked())
   })
 
-  test('the rename button names the label that shows', async function (assert) {
+  test('the rename button names the label that shows', async function () {
     const rows = orderRows(3)
     await render(
       <template>
@@ -189,9 +201,8 @@ module('UI | roles and names', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    const button = document.querySelector('#ember-testing .lt-header-edit-button')
-    const text = document.querySelector('#ember-testing .lt-header-edit-text')?.textContent?.trim()
-    assert.strictEqual(button?.getAttribute('aria-label'), `Rename ${text}`)
+    // The button "Rename Customer" is in the header that shows the label "Customer".
+    await EditableHeaderHarness.named(ember(), 'Customer').label().should.equal('Customer')
     await a11yAuditChecked()
     await inDarkTheme(() => a11yAuditChecked())
   })

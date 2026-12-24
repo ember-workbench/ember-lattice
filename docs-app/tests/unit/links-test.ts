@@ -1,13 +1,13 @@
 import { module, test } from 'qunit'
 import { routablePath } from 'docs-app/links'
 
-const ROOT = '/ember-lattice/guide/'
-const HERE = 'https://joegaudet.com/ember-lattice/guide/getting-started/introduction.md'
+const ROOT = '/lattice/guide/'
+const HERE = 'https://ember-workbench.dev/lattice/guide/getting-started/introduction.md'
 
 module('Unit | routablePath', function () {
   test('a link inside the guide becomes an app-relative path', function (assert) {
     assert.strictEqual(
-      routablePath('/ember-lattice/guide/components/index.md', HERE, ROOT),
+      routablePath('/lattice/guide/components/index.md', HERE, ROOT),
       '/components/index.md',
     )
     assert.strictEqual(
@@ -15,15 +15,15 @@ module('Unit | routablePath', function () {
       '/getting-started/installation.md',
     )
     assert.strictEqual(
-      routablePath('/ember-lattice/guide/getting-started/installation.md#vite-apps', HERE, ROOT),
+      routablePath('/lattice/guide/getting-started/installation.md#vite-apps', HERE, ROOT),
       '/getting-started/installation.md#vite-apps',
     )
-    assert.strictEqual(routablePath('/ember-lattice/guide', HERE, ROOT), '/')
+    assert.strictEqual(routablePath('/lattice/guide', HERE, ROOT), '/')
   })
 
   test('the browser follows links out of the guide', function (assert) {
-    assert.strictEqual(routablePath('/ember-lattice/', HERE, ROOT), undefined, 'the project site')
-    assert.strictEqual(routablePath('/ember-lattice/demo/', HERE, ROOT), undefined, 'the demo')
+    assert.strictEqual(routablePath('/lattice/', HERE, ROOT), undefined, 'the project site')
+    assert.strictEqual(routablePath('/lattice/demo/', HERE, ROOT), undefined, 'the demo')
     assert.strictEqual(routablePath('/real-enums/', HERE, ROOT), undefined)
     assert.strictEqual(routablePath('https://ui.shadcn.com/', HERE, ROOT), undefined)
   })

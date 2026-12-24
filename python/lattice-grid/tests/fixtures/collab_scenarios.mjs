@@ -32,6 +32,8 @@ const set = (row, col, value, sheet = 's1') => ({ type: 'setCell', sheet, row, c
 const formula = (row, col, f, sheet = 's1') => ({ type: 'setCell', sheet, row, col, formula: f })
 const note = (row, col, text, sheet = 's1') => ({ type: 'setNote', sheet, row, col, note: text })
 const freeze = (rows, cols, sheet = 's1') => ({ type: 'freeze', sheet, rows, cols })
+const cols = (sizes, sheet = 's1') => ({ type: 'resizeCols', sheet, sizes })
+const rows = (sizes, sheet = 's1') => ({ type: 'resizeRows', sheet, sizes })
 const area = (r0, c0, r1, c1, sheet = 's1') => ({
   sheet,
   start: { row: r0, col: c0 },
@@ -219,6 +221,30 @@ export const scenarios = [
     ],
   },
   {
+    name: 'column and row sizes',
+    doc: {
+      sheets: [
+        { ...doc().sheets[0], colSizes: { c1: 150, c2: 5.5, gone: 80 }, rowSizes: { r2: 999 } },
+      ],
+    },
+    snapshotEvery: 2,
+    steps: [
+      join('a'),
+      join('b', null),
+      submit('a', 'a1', [cols({ c1: 120.5, c2: null, zz: 5 }), rows({ r1: 20.5, r2: -3.5, r3: 1e308 })]),
+      submit('a', 'a2', [cols({ zz: 1 }), rows({ r1: 30 }, 's9')], 1),
+      submit('b', 'b1', [cols({ c3: 2000.5, c2: 19.5 }), rows({ r1: 399.5, r4: 33 })], 1),
+      submit('a', 'a3', [{ type: 'deleteCols', sheet: 's1', ids: ['c1'] }, rows({ r1: null })], 2),
+      submit('a', 'a4', [{ type: 'deleteRows', sheet: 's1', ids: ['r4'] }, cols({ c2: null, c3: null })], 3),
+      { snapshot: true },
+      { restart: true },
+      join('c', null),
+      { docAt: 1 },
+      { docAt: 3 },
+      { history: true },
+    ],
+  },
+  {
     name: 'notes and frozen panes',
     doc: {
       sheets: [
@@ -335,5 +361,16 @@ export const parseInputs = [
   ['a bool freeze', sub([freeze(true, 0)])],
   ['a string freeze', sub([freeze('1', 0)])],
   ['a freeze without cols', sub([{ type: 'freeze', sheet: 's1', rows: 1 }])],
+  ['sizes', sub([cols({ c1: 150.5, c2: null }), rows({ r1: 40, ['__proto__']: 30 })])],
+  ['no sizes', sub([cols({})])],
+  ['sizes that are a list', sub([cols([100])])],
+  ['sizes that are null', sub([rows(null)])],
+  ['a size on a bad ID', sub([rows({ 'r 1': 40 })])],
+  ['a string size', sub([cols({ c1: '100' })])],
+  ['a bool size', sub([cols({ c1: true })])],
+  ['a list size', sub([cols({ c1: [1] })])],
+  ['a resize without sizes', sub([{ type: 'resizeCols', sheet: 's1' }])],
+  ['a resize with an extra key', sub([{ ...cols({ c1: 1 }), extra: 1 }])],
+  ['a resize on a bad sheet ID', sub([cols({ c1: 1 }, 's 1')])],
   ['a long user name', { v: 1, type: 'join', docId: 'd', clientId: 'a', sinceSeq: 0, name: 'n'.repeat(257) }],
 ]

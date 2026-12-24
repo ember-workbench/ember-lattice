@@ -14,8 +14,8 @@ import { apiDocs } from './api-docs.mjs'
 const API_PACKAGES = JSON.parse(readFileSync(new URL('./app/api-packages.json', import.meta.url)))
 
 export default defineConfig({
-  // The guide is served from joegaudet.com/ember-lattice/guide/.
-  base: process.env.LATTICE_GUIDE ? '/ember-lattice/guide/' : '/',
+  // The guide is served from ember-workbench.dev/lattice/guide/.
+  base: process.env.LATTICE_GUIDE ? '/lattice/guide/' : '/',
   plugins: [
     classicEmberSupport(),
     ember(),

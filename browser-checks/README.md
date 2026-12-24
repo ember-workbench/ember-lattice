@@ -1,7 +1,8 @@
 # Browser checks
 
-These checks open the theme fixture (`packages/theme/fixtures/grid.html`) in Chromium, Firefox
-and WebKit. They record the layout facts that ADR 0003 and ADR 0004 need from real browsers:
+These checks open the theme fixtures (`packages/theme/fixtures/grid.html` and `editing.html`) in
+Chromium, Firefox and WebKit. They record the layout facts that ADR 0003 and ADR 0004 need from
+real browsers, and the text selection of a range drag:
 
 - Pinned cells stay at the inline-start and inline-end edges after a horizontal scroll, in LTR
   and in RTL.
@@ -10,6 +11,9 @@ and WebKit. They record the layout facts that ADR 0003 and ADR 0004 need from re
 - The largest element height that the browser keeps (the height cap). A sizer of `SAFE_MAX`
   (10M px) must keep its height, and a `scrollTop` write near 10M px must read back within
   1 px.
+- A mouse drag across the cells and the headers of a grid with cell ranges selects no page text.
+  A mouse drag in the open editor selects its text. The fixture is
+  `packages/theme/fixtures/editing.html`.
 
 The script is `scripts/browser-checks.mjs`, because the lint config covers `scripts/`. It builds
 nothing. It serves the repository root over HTTP. Build the theme first.

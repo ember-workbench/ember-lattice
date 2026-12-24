@@ -58,6 +58,10 @@ export type WorkbookOp =
   | SheetOp
   | { type: 'setNote'; sheet: string; row: string; col: string; note: string | null }
   | { type: 'freeze'; sheet: string; rows: number; cols: number }
+  /** Column widths in px by column ID. Null goes back to the default width. */
+  | { type: 'resizeCols'; sheet: string; sizes: Record<string, number | null> }
+  /** Row heights in px by row ID. Null goes back to the default height. */
+  | { type: 'resizeRows'; sheet: string; sizes: Record<string, number | null> }
   | { type: 'addRule'; sheet: string; rule: ConditionalRule }
   | { type: 'removeRule'; sheet: string; id: string }
   | { type: 'addValidation'; sheet: string; validation: Validation }
@@ -72,6 +76,10 @@ export interface WorkbookCellData extends CellData {
 export interface WorkbookSheetData extends Omit<SheetData, 'cells'> {
   cells: WorkbookCellData[]
   frozen?: { rows: number; cols: number }
+  /** The column widths that are not the default, by column ID. */
+  colSizes?: Record<string, number>
+  /** The row heights that are not the default, by row ID. */
+  rowSizes?: Record<string, number>
   merges?: Area[]
   rules?: ConditionalRule[]
   validations?: Validation[]

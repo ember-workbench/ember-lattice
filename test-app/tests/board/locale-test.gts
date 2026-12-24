@@ -2,7 +2,9 @@
 // the announcements of a keyboard move. Each message is one whole sentence with its params.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, focus, render, triggerKeyEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { BoardHarness } from '@ember-lattice/test-support'
 import { setLatticeLocale } from '@ember-lattice/core'
 import { LatticeBoard } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
@@ -18,14 +20,13 @@ import {
 } from 'test-app/board/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 
-const card = (id: string) => `.lt-list-item[data-item-id="${id}"]`
-const live = () => find('.lt-board-live')!.textContent!.trim()
-const press = (key: string) => triggerKeyEvent(document.activeElement!, 'keydown', key)
+const board = () => BoardHarness.named(ember(), 'Issues')
+const press = (key: string) => board().keyboardMove('todo-0', [key])
 
 module('Board | locale', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the owner text replaces the announcements, with numbers in the locale', async function (assert) {
+  test('the owner text replaces the announcements, with numbers in the locale', async function () {
     setLatticeLocale(this.owner, {
       locale: 'ar-EG',
       text: {
@@ -53,16 +54,16 @@ module('Board | locale', function (hooks) {
         </LatticeBoard>
       </template>,
     )
-    await focus(card('todo-0'))
     await press(' ')
-    assert.strictEqual(live(), 'Aufgenommen: To do 0.')
+    await board().announcement.should.equal('Aufgenommen: To do 0.')
     await press('ArrowDown')
-    assert.strictEqual(live(), 'To do 0: To do, Platz ٢ von ٣.', 'the numbers are in the locale')
+    // The numbers are in the locale.
+    await board().announcement.should.equal('To do 0: To do, Platz ٢ von ٣.')
     await press('Escape')
     await a11yAuditChecked()
   })
 
-  test('the @localeText arg replaces the owner text', async function (assert) {
+  test('the @localeText arg replaces the owner text', async function () {
     setLatticeLocale(this.owner, { text: { 'board.pickedUp': 'Owner: {card}.' } })
     const data = new IssueBoard(makeIssues(2))
     const text = { 'board.pickedUp': 'Local: {card}.', 'board.moveCanceled': 'Back: {card}.' }
@@ -86,11 +87,10 @@ module('Board | locale', function (hooks) {
         </LatticeBoard>
       </template>,
     )
-    await focus(card('todo-0'))
     await press(' ')
-    assert.strictEqual(live(), 'Local: To do 0.')
+    await board().announcement.should.equal('Local: To do 0.')
     await press('Escape')
-    assert.strictEqual(live(), 'Back: To do 0.')
+    await board().announcement.should.equal('Back: To do 0.')
     await a11yAuditChecked()
   })
 })

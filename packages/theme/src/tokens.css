@@ -10,7 +10,8 @@
     .lt-grid,
     .lt-list-root:not(.lt-board .lt-list-root),
     .lt-board,
-    .lt-chart
+    .lt-chart,
+    .lt-timeline-root
   ) {
     --lt-row-height: 32px;
     --lt-header-height: var(--lt-row-height);

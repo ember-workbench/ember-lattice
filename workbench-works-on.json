@@ -1,0 +1,116 @@
+{
+  "tool": "ember-lattice",
+  "name": "Lattice",
+  "repo": "https://github.com/ember-workbench/ember-lattice",
+  "branch": "main",
+  "accent": [
+    "#a21caf",
+    "#f0abfc"
+  ],
+  "shelves": [
+    {
+      "label": "Servers",
+      "entries": [
+        {
+          "host": "node",
+          "package": "@ember-lattice/server",
+          "registry": "npm",
+          "version": "1.4.1",
+          "path": "packages/server",
+          "install": "pnpm add @ember-lattice/server @ember-lattice/protocol kysely",
+          "note": "Answers the row requests from a Node server, and serves live collaboration over a WebSocket.",
+          "guide": "guide/data/servers.md#node"
+        },
+        {
+          "host": "rails",
+          "package": "lattice-grid",
+          "registry": "rubygems",
+          "version": "0.2.0",
+          "path": "ruby/lattice-grid",
+          "install": "bundle add lattice-grid",
+          "note": "Answers the row requests in a Rails controller, and serves live collaboration over an Action Cable channel.",
+          "guide": "guide/data/servers.md#rails"
+        }
+      ]
+    },
+    {
+      "label": "Query layers",
+      "entries": [
+        {
+          "host": "kysely",
+          "package": "@ember-lattice/server",
+          "registry": "npm",
+          "version": "1.4.1",
+          "path": "packages/server",
+          "install": "pnpm add @ember-lattice/server @ember-lattice/protocol kysely",
+          "note": "Changes each row request into SQL with Kysely, and binds each value as a parameter.",
+          "guide": "guide/data/servers.md#node"
+        },
+        {
+          "host": "activerecord",
+          "package": "lattice-grid",
+          "registry": "rubygems",
+          "version": "0.2.0",
+          "path": "ruby/lattice-grid",
+          "install": "bundle add lattice-grid",
+          "note": "Answers each row request from an ActiveRecord relation with Arel, and keeps the tenant conditions of the relation.",
+          "guide": "guide/data/servers.md#rails"
+        },
+        {
+          "host": "sqlalchemy",
+          "package": "lattice-grid",
+          "registry": "pypi",
+          "version": "0.2.0",
+          "path": "python/lattice-grid",
+          "install": "pip install \"lattice-grid[sqlalchemy]\"",
+          "note": "Answers each row request from a SQLAlchemy 2 Core Table or Select, with no web framework.",
+          "guide": "guide/data/servers.md#python"
+        }
+      ]
+    },
+    {
+      "label": "Databases",
+      "entries": [
+        {
+          "host": "postgres",
+          "package": "@ember-lattice/server",
+          "registry": "npm",
+          "version": "1.4.1",
+          "path": "packages/server",
+          "install": "pnpm add @ember-lattice/server @ember-lattice/protocol kysely pg",
+          "note": "All three servers pass the conformance suite on Postgres; set the session time zone of the pg pool to UTC.",
+          "guide": "guide/data/servers.md#node"
+        },
+        {
+          "host": "mysql",
+          "package": "@ember-lattice/server",
+          "registry": "npm",
+          "version": "1.4.1",
+          "path": "packages/server",
+          "install": "pnpm add @ember-lattice/server @ember-lattice/protocol kysely",
+          "note": "The three servers write MySQL 8 SQL, but no test runs it against a MySQL server yet.",
+          "guide": "guide/data/servers.md#node"
+        },
+        {
+          "host": "sqlite",
+          "package": "@ember-lattice/server",
+          "registry": "npm",
+          "version": "1.4.1",
+          "path": "packages/server",
+          "install": "pnpm add @ember-lattice/server @ember-lattice/protocol kysely better-sqlite3",
+          "note": "All three servers pass the conformance suite on SQLite.",
+          "guide": "guide/data/servers.md#node"
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "type": "html",
+      "root": "docs/site",
+      "pages": [
+        "index.html"
+      ]
+    }
+  ]
+}

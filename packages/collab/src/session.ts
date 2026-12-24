@@ -1,5 +1,5 @@
 import is from '@sindresorhus/is'
-import { Workbook } from '@ember-lattice/sheet'
+import { fitSize, Workbook } from '@ember-lattice/sheet'
 import type { WorkbookDoc } from '@ember-lattice/sheet'
 import type { CellChange, CellRef, FormulaEngine, RangeRef, SheetOp } from '@ember-lattice/formula'
 import type { ClientMessage, CollabDoc, CollabOp, Presence, ServerMessage } from './wire.ts'
@@ -89,6 +89,15 @@ const STRUCTURAL = new Set([
   'renameSheet',
 ])
 
+type ResizeOp = Extract<CollabOp, { type: 'resizeCols' | 'resizeRows' }>
+
+const isResize = (op: CollabOp): op is ResizeOp =>
+  op.type === 'resizeCols' || op.type === 'resizeRows'
+
+/** The sizes that a resize op sets, as keys, or nothing for another op. */
+const sizeKeys = (op: CollabOp): string[] =>
+  isResize(op) ? Object.keys(op.sizes).map(id => `${op.type} ${op.sheet} ${id}`) : []
+
 /** The cell that a `setCell` op writes, as a key, or nothing for another op. */
 const cellKey = (op: CollabOp): string[] =>
   op.type === 'setCell' ? [`${op.sheet} ${op.row} ${op.col}`] : []
@@ -104,6 +113,8 @@ export function toDoc(book: Workbook): CollabDoc {
       cells: [...s.entries()].map(([row, col, c]) => ({ row, col, ...c })),
       merges: s.merges.map(m => structuredClone(m)),
       frozen: { ...s.frozen },
+      colSizes: { ...s.colSizes },
+      rowSizes: { ...s.rowSizes },
     })),
     names: Object.entries(book.names).map(([name, ref]) => ({ name, ref })),
     styles: Object.fromEntries(book.styles),
@@ -143,6 +154,16 @@ function fits(book: Workbook, op: CollabOp): CollabOp | null {
     }
     case 'freeze':
       return sheet(op.sheet) ? op : null
+    case 'resizeCols':
+    case 'resizeRows': {
+      // Only live IDs, clamped and rounded, as the server applies it: the echo is then equal.
+      const cols = op.type === 'resizeCols'
+      const ids = cols ? sheet(op.sheet)?.cols : sheet(op.sheet)?.rows
+      const sizes = Object.entries(op.sizes)
+        .filter(([id]) => ids?.includes(id))
+        .map(([id, size]) => [id, size === null ? null : fitSize(cols ? 'col' : 'row', size)])
+      return sizes.length ? { ...op, sizes: Object.fromEntries(sizes) } : null
+    }
     case 'insertRows':
     case 'insertCols': {
       const ids = op.type === 'insertRows' ? sheet(op.sheet)?.rows : sheet(op.sheet)?.cols
@@ -187,6 +208,13 @@ function inverseOf(book: Workbook, op: CollabOp): CollabOp[] {
     }
     case 'freeze':
       return [{ type: 'freeze', sheet: op.sheet, ...book.sheet(op.sheet).frozen }]
+    case 'resizeCols':
+    case 'resizeRows': {
+      const sheet = book.sheet(op.sheet)
+      const old = op.type === 'resizeCols' ? sheet.colSizes : sheet.rowSizes
+      const sizes = Object.keys(op.sizes).map(id => [id, Object.hasOwn(old, id) ? old[id]! : null])
+      return [{ ...op, sizes: Object.fromEntries(sizes) }]
+    }
     case 'setCell': {
       const c = book.sheet(op.sheet).cell(op.row, op.col)
       const back: SheetOp = { type: 'setCell', sheet: op.sheet, row: op.row, col: op.col }
@@ -255,6 +283,8 @@ export class CollabSession {
   #pending: Pending[] = []
   #undo: CollabOp[][] = []
   #redo: CollabOp[][] = []
+  /** The group of the last undo step, while the next apply can add to it. */
+  #group: string | undefined
   /** The view can have computed values that differ from the shadow. */
   #dirty = false
   #online = false
@@ -381,9 +411,13 @@ export class CollabSession {
     this.#setPeers(new Map())
   }
 
-  /** Applies local ops at once and sends them. Ops that do not fit the view now are skipped. */
-  async apply(ops: CollabOp[]): Promise<void> {
-    const { work, applied } = this.#local(ops, this.#undo)
+  /**
+   * Applies local ops at once and sends them. Ops that do not fit the view now are skipped.
+   * Each apply is one undo step. Applies in a row with the same `group` (for example each op
+   * of one resize drag) are one undo step: the undo goes back to the state before the first.
+   */
+  async apply(ops: CollabOp[], options: { group?: string } = {}): Promise<void> {
+    const { work, applied } = this.#local(ops, this.#undo, options.group)
     if (applied.length) this.#redo = []
     await work
   }
@@ -402,6 +436,7 @@ export class CollabSession {
   }
 
   async #step(from: CollabOp[][], to: CollabOp[][]): Promise<CollabOp[]> {
+    this.#group = undefined
     while (from.length) {
       const ops = from.pop()!
       if (ops.length === 0) continue
@@ -412,8 +447,11 @@ export class CollabSession {
     return []
   }
 
-  /** Applies and sends local ops, and pushes their inverse on `history`. */
-  #local(ops: CollabOp[], history: CollabOp[][]) {
+  /**
+   * Applies and sends local ops, and pushes their inverse on `history`. With the `group` of the
+   * last step, the inverse goes into that step, before its ops: the old inverse runs last.
+   */
+  #local(ops: CollabOp[], history: CollabOp[][], group?: string) {
     if (this.#seq === null)
       throw new Error('Lattice: wait for `session.ready` before you apply ops')
     const applied: CollabOp[] = []
@@ -429,7 +467,13 @@ export class CollabSession {
       applied.push(fit)
     }
     if (applied.length === 0) return { work: Promise.resolve(), applied }
-    history.push(inverse)
+    const last = history.at(-1)
+    if (group !== undefined && group === this.#group && last) {
+      // shortcut: a drag of N ops keeps N inverse ops in its step. Merge the resize inverses
+      // into one op when long drags make the undo submit large (COLLAB_LIMITS.maxOps).
+      last.unshift(...inverse)
+    } else history.push(inverse)
+    this.#group = history === this.#undo ? group : undefined
     const p = { opId: `${this.#clientId}.${this.#opPrefix}.${++this.#opCount}`, ops: applied }
     this.#pending.push(p)
     this.#submit(p)
@@ -456,6 +500,7 @@ export class CollabSession {
     if (m.docId !== this.#docId && m.docId !== '') return
     switch (m.type) {
       case 'snapshot':
+        if (this.#seq !== null && m.seq < this.#seq) return
         this.#track(load(this.#shadow, m.doc))
         this.#seq = m.seq
         this.#rebuild()
@@ -480,6 +525,8 @@ export class CollabSession {
         return
       }
       case 'presence': {
+        // A replay after a reconnect can give the session its own message, with no clientId.
+        if (!m.clientId || m.clientId === this.#clientId) return
         const { v: _v, type: _t, docId: _d, ...peer } = m
         const peers = new Map(this.#peerMap)
         peers.set(m.clientId, { ...peer, color: colorOf(m.clientId), seen: this.#now() })
@@ -521,18 +568,34 @@ export class CollabSession {
       this.#track(this.doc.apply(m.ops))
       this.#settle(m.changes)
     } else if (this.#commutes(m.ops)) {
-      this.#track(this.doc.apply(m.ops))
+      this.#track(this.doc.apply(this.#underPending(m.ops)))
       this.#dirty = true
     } else this.#rebuild()
     this.onRemote?.(m.ops)
   }
 
-  /** True when the server ops touch nothing that the pending ops touch. */
+  /**
+   * True when the server ops touch nothing that the pending ops touch. A resize commutes: a
+   * pending resize of the same size comes after it on the server, so `#underPending` keeps it.
+   */
   #commutes(ops: CollabOp[]): boolean {
     const pending = this.#pending.flatMap(p => p.ops)
     if (pending.some(op => STRUCTURAL.has(op.type))) return false
     const mine = new Set(pending.flatMap(cellKey))
-    return ops.every(op => op.type === 'setCell' && !mine.has(cellKey(op)[0]!))
+    return ops.every(op => isResize(op) || (op.type === 'setCell' && !mine.has(cellKey(op)[0]!)))
+  }
+
+  /** The server ops without the sizes that a pending op sets again: the server applies that op later. */
+  #underPending(ops: CollabOp[]): CollabOp[] {
+    const mine = new Set(this.#pending.flatMap(p => p.ops.flatMap(sizeKeys)))
+    if (mine.size === 0) return ops
+    return ops.flatMap((op): CollabOp[] => {
+      if (!isResize(op)) return [op]
+      const sizes = Object.entries(op.sizes).filter(
+        ([id]) => !mine.has(`${op.type} ${op.sheet} ${id}`),
+      )
+      return sizes.length ? [{ ...op, sizes: Object.fromEntries(sizes) }] : []
+    })
   }
 
   /** The view now has no pending op: it must show the server values. */

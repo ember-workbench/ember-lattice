@@ -4,7 +4,7 @@ The Lattice spreadsheet model: sparse cells, references by ID, formats, merges, 
 formats, data validation, notes and named ranges. The `Sheet` surface is in
 `@ember-lattice/sheet/surface`.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

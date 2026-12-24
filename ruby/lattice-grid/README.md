@@ -2,9 +2,9 @@
 
 The Lattice grid wire protocol, version 1, for Rails and ActiveRecord. The gem answers the
 row requests of a Lattice grid from an ActiveRecord relation. The protocol is in
-[ADR 0005](https://joegaudet.com/ember-lattice/docs/adr/0005-wire-protocol/index.html).
+[ADR 0005](https://ember-workbench.dev/lattice/docs/adr/0005-wire-protocol/index.html).
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Install
 
@@ -112,7 +112,7 @@ The gem follows the reference evaluator in `packages/protocol/src/evaluate.ts`:
 ## Collaboration (the op log server)
 
 `Lattice::Grid::Collab` is a port of the Node collab server in `packages/server/src/collab`
-([ADR 0016](https://joegaudet.com/ember-lattice/docs/adr/0016-collaboration/index.html)). It has the same wire format, limits,
+([ADR 0016](https://ember-workbench.dev/lattice/docs/adr/0016-collaboration/index.html)). It has the same wire format, limits,
 conflict rules, tombstones, snapshots, history and presence. Load it on its own:
 
 ```ruby
@@ -131,8 +131,8 @@ For Action Cable, `require "lattice/grid/collab/channel"` and set
 `collab_server`. Authenticate the connection before it subscribes: the server trusts the client
 ID of the join.
 
-The formula engine is the IronCalc WASI module of [ADR 0007](https://joegaudet.com/ember-lattice/docs/adr/0007-server-formula-runtime/index.html)
-and [ADR 0020](https://joegaudet.com/ember-lattice/docs/adr/0020-ironcalc-wasi-module/index.html). It needs the `wasmtime` gem (add
+The formula engine is the IronCalc WASI module of [ADR 0007](https://ember-workbench.dev/lattice/docs/adr/0007-server-formula-runtime/index.html)
+and [ADR 0020](https://ember-workbench.dev/lattice/docs/adr/0020-ironcalc-wasi-module/index.html). It needs the `wasmtime` gem (add
 `gem "wasmtime"` to your Gemfile). The gem ships the module in `wasm/ironcalc_wasi.wasm`. Set
 `LATTICE_IRONCALC_WASM` or `Lattice::Grid::Collab::WasmBook.path` to use another file. The engine
 keeps the workbook between submits and applies each submit with one `ic_apply_batch` call: about

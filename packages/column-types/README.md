@@ -4,7 +4,7 @@ Built-in column types for Lattice: text, number, money, decimal, percent, date, 
 boolean, enum, url, email and json. Money, decimal, percent, boolean, url and email use Millwork
 codecs. Enum uses a real-enums class.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

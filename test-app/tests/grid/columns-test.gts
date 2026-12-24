@@ -1,15 +1,9 @@
 // LatticeGrid: column virtualization, pinned columns and RTL (ADR 0004).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import {
-  find,
-  findAll,
-  focus,
-  render,
-  scrollTo,
-  settled,
-  triggerKeyEvent,
-} from '@ember/test-helpers'
+import { find, findAll, focus, render, scrollTo, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import DemoColumns from 'test-app/grid/demo-columns'
@@ -19,8 +13,7 @@ const SCROLLER = '.lt-scroller'
 const rectOf = (el: Element) => el.getBoundingClientRect()
 const near = (assert: Assert, actual: number, expected: number, message: string) =>
   assert.true(Math.abs(actual - expected) < 1, `${message} (${actual} vs ${expected})`)
-const colIndexes = (row: Element) =>
-  [...row.querySelectorAll('[aria-colindex]')].map(c => Number(c.getAttribute('aria-colindex')))
+const orders = () => GridHarness.named(ember(), 'Orders')
 
 module('Grid | columns', function (hooks) {
   setupRenderingTest(hooks)
@@ -40,18 +33,20 @@ module('Grid | columns', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAria('colcount', '50')
-    const row = find('.lt-body .lt-row[aria-rowindex="3"]')!
-    const before = colIndexes(row)
+    const grid = orders()
+    await grid.columnCount().should.equal(50)
+    const before = await grid.renderedColumnIndexes(1)
     assert.true(before.length < 12, `a range of columns is rendered (${before.join(', ')})`)
     assert.strictEqual(before[0], 1)
-    assert.dom(row).hasStyle({ width: '5000px' }, 'the row is as wide as all columns')
+    assert
+      .dom('.lt-body .lt-row[aria-rowindex="3"]')
+      .hasStyle({ width: '5000px' }, 'the row is as wide as all columns')
 
-    await scrollTo(SCROLLER, 2000, 0)
-    const after = colIndexes(find('.lt-body .lt-row[aria-rowindex="3"]')!)
+    await grid.scrollInline(2000)
+    const after = await grid.renderedColumnIndexes(1)
     assert.true(after.includes(21) && !after.includes(5), `the range moved (${after.join(', ')})`)
-    const header = find('.lt-header-row')!
-    assert.true(colIndexes(header).includes(21), 'the header row has the same range')
+    // The header row has the same range.
+    await grid.renderedColumnIndexes().should.include(21)
     const spacers = findAll('.lt-body .lt-row[aria-rowindex="3"] > .lt-spacer')
     assert.true(spacers.length >= 1, 'a spacer stands for the columns that are not rendered')
     assert.dom(spacers[0]).hasAria('hidden', 'true')
@@ -76,10 +71,12 @@ module('Grid | columns', function (hooks) {
     const cell = find('.lt-row[aria-rowindex="3"] > [aria-colindex="2"]')!
     await focus(cell)
     await scrollTo(SCROLLER, 3000, 5000 * 32)
-    assert.strictEqual(findAll('[tabindex="0"]').length, 1, 'one tab stop')
+    const grid = orders()
+    // One tab stop.
+    await grid.tabStopCount().should.equal(1)
     assert.strictEqual(document.activeElement, cell, 'the active cell keeps DOM focus')
-    await triggerKeyEvent(cell, 'keydown', 'ArrowRight')
-    assert.dom(document.activeElement).hasAria('colindex', '3')
+    await grid.pressFocused('ArrowRight')
+    await grid.focusedCell().should.eql({ rowIndex: 1, column: 'c2' })
     await a11yAuditChecked()
   })
 
@@ -105,7 +102,7 @@ module('Grid | columns', function (hooks) {
     let blurs = 0
     cell.addEventListener('focusout', () => blurs++)
     await scrollTo(SCROLLER, 350, 0)
-    const now = colIndexes(find('.lt-body .lt-row[aria-rowindex="3"]')!)
+    const now = await orders().renderedColumnIndexes(1)
     assert.true(!now.includes(1) && !now.includes(2), `the range moved (${now.join(', ')})`)
     assert.strictEqual(blurs, 0, 'the cell did not lose the focus')
     assert.strictEqual(document.activeElement, cell, 'the cell keeps DOM focus')
@@ -136,11 +133,12 @@ module('Grid | columns', function (hooks) {
     await settled()
     await new Promise(resolve => setTimeout(resolve, 0))
     assert.notStrictEqual(document.activeElement, cell, 'the focus stays out')
-    assert.dom(cell).hasAttribute('tabindex', '0', 'the cell is still the tab stop')
+    // The cell is still the tab stop.
+    await orders().cell(1, 'c1').isActive().should.be.true()
     await a11yAuditChecked()
   })
 
-  test('ArrowRight to a column outside the range scrolls it into view', async function (assert) {
+  test('ArrowRight to a column outside the range scrolls it into view', async function () {
     const data = demoRows(10)
     await render(
       <template>
@@ -155,10 +153,12 @@ module('Grid | columns', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await focus('.lt-row[aria-rowindex="2"] > [aria-colindex="1"]')
-    await triggerKeyEvent(document.activeElement!, 'keydown', 'End')
-    assert.dom(document.activeElement).hasAria('colindex', '50')
-    assert.true(find(SCROLLER)!.scrollLeft > 4000, 'the grid scrolled to the last column')
+    const grid = orders()
+    await grid.cell(0, 'c0').focus()
+    await grid.pressFocused('End')
+    await grid.focusedCell().should.eql({ rowIndex: 0, column: 'c49' })
+    // The grid scrolled to the last column.
+    await grid.scrollLeft().should.be.above(4000)
     await a11yAuditChecked()
   })
 
@@ -183,12 +183,11 @@ module('Grid | columns', function (hooks) {
           </LatticeGrid>
         </template>,
       )
-      assert.dom('.lt-header-cell[data-column-id="c0"]').hasAttribute('data-pinned', 'start')
-      assert.dom('.lt-header-cell[data-column-id="c42"]').hasAttribute('data-pinned', 'end')
-      assert
-        .dom('.lt-row[aria-rowindex="3"] [data-column-id="c1"]')
-        .hasAttribute('data-pinned', 'start')
-        .hasAria('colindex', '2')
+      const grid = orders()
+      await grid.header('c0').isPinned().should.equal('start')
+      await grid.header('c42').isPinned().should.equal('end')
+      await grid.cell(1, 'c1').isPinned().should.equal('start')
+      await grid.renderedColumnIndexes(1).should.include(2)
       await scrollTo(SCROLLER, sign * 1500, 0)
       const scroller = find(SCROLLER) as HTMLElement
       const box = rectOf(scroller)
@@ -214,7 +213,7 @@ module('Grid | columns', function (hooks) {
           near(assert, last.left, box.left + bar, 'the end-pinned column is at the inline-end edge')
         }
       }
-      const middle = colIndexes(find('.lt-row[aria-rowindex="5"]')!)
+      const middle = await grid.renderedColumnIndexes(3)
       assert.false(middle.includes(3), 'the first middle column left the range')
       assert.true(middle.includes(18), `the range follows the scroll (${middle.join(', ')})`)
       await a11yAuditChecked()

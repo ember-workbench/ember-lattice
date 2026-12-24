@@ -2,7 +2,10 @@
 // section 1.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, focus, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { find, render, settled, waitUntil } from '@ember/test-helpers'
+import { createQuery, role } from '@harnessed-ts/core'
+import { ember } from '@harnessed-ts/ember'
+import { ListHarness } from '@ember-lattice/test-support'
 import { tracked } from '@glimmer/tracking'
 import { htmlSafe } from '@ember/template'
 import { LatticeList } from '@ember-lattice/ember'
@@ -11,6 +14,7 @@ import { MessageCard, heightAt, makeMessages, messageId } from 'test-app/list/fi
 import type { Message } from 'test-app/list/fixtures'
 import { makeTable } from 'test-app/grid/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from 'test-app/tests/helpers/until'
 
 const translateY = (el: Element) =>
   Number(/translateY\(([-\d.]+)px\)/.exec(el.getAttribute('style') ?? '')?.[1] ?? NaN)
@@ -45,26 +49,28 @@ module('List | render', function (hooks) {
       </template>,
     )
 
-    assert
-      .dom('.lt-list')
-      .hasAttribute('role', 'list')
-      .hasAria('label', 'Messages')
-      .hasAttribute('data-lt-layout', 'rows')
-      .doesNotHaveAria('busy')
-    assert.dom('.lt-list > .lt-list-scroller').doesNotHaveAttribute('tabindex')
+    // A list with the name of @label, in the rows layout, and not busy.
+    const list = ListHarness.named(ember(), 'Messages')
+    await list.should.not.be.absent()
+    assert.strictEqual(
+      await createQuery(ember(), [], role('list')).attribute('data-lt-layout'),
+      'rows',
+    )
+    await list.isBusy.should.be.false()
+    // The scroller is not a tab stop, and no item is: a plain list has no tab stops.
+    await list.tabStops.should.eql([])
+    // shortcut: the sizer has no role, so this structure check reads the DOM.
     assert.dom('.lt-list-scroller > .lt-list-sizer').exists()
 
-    const rendered = findAll('.lt-list-item')
+    const rendered = await list.renderedItemIds()
     assert.true(rendered.length > 3 && rendered.length < 50, `${rendered.length} items render`)
-    const first = find('.lt-list-item[data-item-id="m0"]')!
-    assert
-      .dom(first)
-      .hasAttribute('role', 'listitem')
-      .hasAria('posinset', '1')
-      .hasAria('setsize', '50')
-      .doesNotHaveAria('selected')
-      .doesNotHaveAttribute('tabindex')
-    assert.dom('.lt-list-item[data-item-id="m2"]').hasAria('posinset', '3')
+    // Each item is a listitem with its place in the set, and no selection.
+    const first = list.item('m0')
+    assert.strictEqual(await first.attribute('aria-posinset'), '1')
+    assert.strictEqual(await first.attribute('aria-setsize'), '50')
+    assert.strictEqual(await first.attribute('aria-selected'), null)
+    await list.itemCount.should.equal(50)
+    assert.strictEqual(await list.item('m2').attribute('aria-posinset'), '3')
     await a11yAuditChecked()
   })
 
@@ -103,7 +109,7 @@ module('List | render', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('lists the rows of a Lattice table with @table', async function (assert) {
+  test('lists the rows of a Lattice table with @table', async function () {
     // The engine form: this test pins the @table arg of LatticeList, which takes an engine table.
     const table = makeTable({ rowCount: 30, colCount: 2 })
     await render(
@@ -117,8 +123,10 @@ module('List | render', function (hooks) {
         </LatticeList>
       </template>,
     )
-    assert.dom('.lt-list-item[data-item-id="r0"]').hasText('Row r0 at 0')
-    assert.dom('.lt-list-item[data-item-id="r1"]').hasAria('setsize', '30').hasText('Row r1 at 1')
+    const list = ListHarness.named(ember(), 'Rows')
+    await list.item('r0').should.readAs(/^Row\s+r0\s+at\s+0$/)
+    await list.item('r1').should.readAs(/^Row\s+r1\s+at\s+1$/)
+    await list.itemCount.should.equal(30)
     await a11yAuditChecked()
   })
 
@@ -138,17 +146,19 @@ module('List | render', function (hooks) {
         </LatticeList>
       </template>,
     )
+    const list = ListHarness.named(ember(), 'Messages')
+    // shortcut: a harness reads ARIA and text, not element identity, so this check reads the DOM.
     const before = find('.lt-list-item[data-item-id="m5"]')
-    await scrollTo('.lt-list-scroller', 0, 120)
+    await list.scrollTo(120)
 
     assert.strictEqual(find('.lt-list-item[data-item-id="m5"]'), before, 'the same element')
-    await scrollTo('.lt-list-scroller', 0, 6000)
-    await waitUntil(() => find('.lt-list-item[data-item-id="m5"]') === null)
-    assert.dom('.lt-list-item[data-item-id="m5"]').doesNotExist('it goes when out of range')
+    await list.scrollTo(6000)
+    // It goes when out of range.
+    await list.item('m5').should.be.absent()
     await a11yAuditChecked()
   })
 
-  test('an item with the focus is held; it is released when the focus leaves', async function (assert) {
+  test('an item with the focus is held; it is released when the focus leaves', async function () {
     const items = makeMessages(200)
     await render(
       <template>
@@ -165,12 +175,16 @@ module('List | render', function (hooks) {
         <button type="button" id="outside">Outside</button>
       </template>,
     )
-    await focus('.lt-list-item[data-item-id="m1"] button')
-    await scrollTo('.lt-list-scroller', 0, 6000)
-    assert.dom('.lt-list-item[data-item-id="m1"]').hasAttribute('data-held', '')
-    assert.dom('.lt-list-item[data-item-id="m1"] button').isFocused()
-    await focus('#outside')
-    assert.dom('.lt-list-item[data-item-id="m1"]').doesNotExist('released')
+    const list = ListHarness.named(ember(), 'Messages')
+    await createQuery(ember(), [role('list', { name: 'Messages' })], role('button'))
+      .nth(1)
+      .focus()
+    await list.scrollTo(6000)
+    await list.heldItemIds.should.eql(['m1'])
+    await list.focusedItemId.should.equal('m1')
+    await createQuery(ember(), [], role('button', { name: 'Outside' })).focus()
+    // Released.
+    await list.item('m1').should.be.absent()
     await a11yAuditChecked()
   })
 
@@ -190,13 +204,15 @@ module('List | render', function (hooks) {
         </LatticeList>
       </template>,
     )
-    await scrollTo('.lt-list-scroller', 0, 6000)
-    const id = findAll('.lt-list-item').at(-1)?.getAttribute('data-item-id') ?? ''
-    const button = find(`.lt-list-item[data-item-id="${id}"] button`) as HTMLElement
-    await focus(button)
-    await scrollTo('.lt-list-scroller', 0, 0)
-    assert.dom(`.lt-list-item[data-item-id="${id}"]`).hasAttribute('data-held', '')
-    assert.dom(button).isFocused('the same button has the focus')
+    const list = ListHarness.named(ember(), 'Messages')
+    await list.scrollTo(6000)
+    const id = (await list.renderedItemIds()).at(-1) ?? ''
+    // shortcut: the check of the same button needs the element, so it reads the DOM.
+    const button = find(`[data-item-id="${id}"] button`) as HTMLElement
+    button.focus()
+    await list.scrollTo(0)
+    await list.heldItemIds.should.eql([id])
+    assert.strictEqual(document.activeElement, button, 'the same button has the focus')
     await a11yAuditChecked()
   })
 
@@ -222,15 +238,16 @@ module('List | render', function (hooks) {
       )
       model.items = [...model.items, ...makeMessages(5, 50)]
       await settled()
-      assert.dom('.lt-list-item').exists()
-      assert.dom('.lt-list-item[data-item-id="m0"]').hasAria('setsize', '55')
+      const list = ListHarness.named(ember(), 'Messages')
+      await list.itemCount.should.equal(55)
       model.items = [...makeMessages(5, -5), ...model.items]
       await settled()
       model.items = model.items.slice(10)
       await settled()
       model.items = []
       await settled()
-      assert.dom('.lt-list-item').doesNotExist('an empty list renders no items')
+      // An empty list renders no items.
+      await list.renderedItemIds.should.eql([])
       model.items = makeMessages(3)
       await settled()
     } finally {
@@ -272,7 +289,8 @@ module('List | render', function (hooks) {
         await settled()
         for (let f = 0; f < 4; f++) await nextFrame()
       }
-      await waitUntil(() => findAll('.lt-list-item').length > 4)
+      const list = ListHarness.named(ember(), 'Messages')
+      await until(async () => (await list.renderedItemIds()).length > 4)
     } finally {
       window.removeEventListener('error', onError)
     }

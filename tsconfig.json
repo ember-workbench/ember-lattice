@@ -27,6 +27,9 @@
     },
     {
       "path": "./packages/column-types"
+    },
+    {
+      "path": "./packages/skills"
     }
   ]
 }

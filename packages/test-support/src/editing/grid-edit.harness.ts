@@ -121,6 +121,41 @@ export class GridEditHarness extends GridHarness {
     await this.self.waitFor('visible')
   }
 
+  /**
+   * A mouse drag over the cells: a press on the first cell, a move over the last cell and a
+   * release. A script event does not move the page selection, so the drag sets it as a real
+   * mouse drag does. A press on a cell with `user-select: none` starts no page selection. A press
+   * on another cell selects the page text from the first cell to the last cell. Then
+   * `pageSelectionText` gives the page text that the drag selects. In-page only.
+   */
+  async dragRange(
+    fromRow: number,
+    fromColumn: string,
+    toRow: number,
+    toColumn: string,
+  ): Promise<void> {
+    const start = this.#cellElement(fromRow, fromColumn)
+    const end = this.#cellElement(toRow, toColumn)
+    const init = { bubbles: true, cancelable: true, button: 0 }
+    start.dispatchEvent(new MouseEvent('mousedown', init))
+    end.dispatchEvent(new MouseEvent('mouseover', init))
+    const selection = pageDocument().getSelection()
+    if (getComputedStyle(start).userSelect === 'none') selection?.removeAllRanges()
+    else selection?.setBaseAndExtent(start, 0, end, end.childNodes.length)
+    end.dispatchEvent(new MouseEvent('mouseup', init))
+    await this.self.waitFor('visible')
+  }
+
+  /** The text of the page selection (`getSelection().toString()`). In-page only. */
+  async pageSelectionText(): Promise<string> {
+    return pageDocument().getSelection()?.toString() ?? ''
+  }
+
+  /** The computed style of the control in the open editor that has the focus. */
+  async editorControlStyle(): Promise<CSSStyleDeclaration> {
+    return getComputedStyle(this.#focusInEditor())
+  }
+
   /** True when the grid holds the row while it is out of the view: its editor is open (`data-held`). */
   async isRowHeld(rowIndex: number): Promise<boolean> {
     const row = this.#grid().querySelector(
@@ -138,6 +173,41 @@ export class GridEditHarness extends GridHarness {
     if (column !== undefined)
       return active?.getAttribute('aria-label') === this.#headerLabel(column)
     return this.#editorBox()?.contains(active) ?? false
+  }
+
+  /** The text of the open editor, with the spaces collapsed: for example the chips of a tag input. */
+  async editorText(): Promise<string> {
+    return (this.#openEditor().textContent ?? '').replace(/\s+/g, ' ').trim()
+  }
+
+  /**
+   * The control in the editor with the focus: its accessible name (`aria-label`, else its text)
+   * and its checked state (a radio or a checkbox). `null` when the focus is not in the editor.
+   */
+  async focusedEditorControl(): Promise<{ name: string; checked: boolean } | null> {
+    const active = pageDocument().activeElement
+    if (!(active instanceof HTMLElement) || !this.#editorBox()?.contains(active)) return null
+    return {
+      name: active.getAttribute('aria-label') ?? (active.textContent ?? '').trim(),
+      checked: active instanceof HTMLInputElement ? active.checked : false,
+    }
+  }
+
+  /** The text of each `option` in the open editor, trimmed: the choices of a select editor. */
+  async editorOptions(): Promise<string[]> {
+    return [...this.#openEditor().querySelectorAll('option')].map(
+      option => option.textContent?.trim() ?? '',
+    )
+  }
+
+  /** True when the open editor is inside a grid. The contract puts it beside the grid (section 8). */
+  async isEditorInGrid(): Promise<boolean> {
+    return this.#openEditor().closest('[role="grid"], [role="treegrid"]') !== null
+  }
+
+  /** True when the focused editor control shows its list (`aria-expanded=true`, a combobox). */
+  async isEditorListOpen(): Promise<boolean> {
+    return this.#focusInEditor().getAttribute('aria-expanded') === 'true'
   }
 
   /** Presses a key on the element in the editor that has the focus. */
@@ -165,14 +235,21 @@ export class GridEditHarness extends GridHarness {
 
   /**
    * Focuses and clicks the one button, option or input in the editor whose accessible name
-   * (`aria-label`, else its text) matches: for example a calendar day, a list item or a star.
+   * (`aria-label`, else the text of its `<label>`, else its text) matches: for example a
+   * calendar day, a list item or a star.
    */
   async clickInEditor(name: string | RegExp): Promise<void> {
     const controls = this.#editorBox()?.querySelectorAll<HTMLElement>(
       'button, input, [role="option"]',
     )
     const found = [...(controls ?? [])].filter(control => {
-      const text = control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
+      const text =
+        control.getAttribute('aria-label') ??
+        (control instanceof HTMLInputElement
+          ? control.labels?.[0]?.textContent?.trim()
+          : undefined) ??
+        control.textContent?.trim() ??
+        ''
       return name instanceof RegExp ? name.test(text) : text === name
     })
     if (found.length !== 1) {

@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/column-types",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Built-in Lattice column types: compare, format, parse and a default filter for text, number, money, decimal, percent, date, datetime, boolean, enum, url, email and json, on Millwork codecs and real-enums.",
   "keywords": [
     "data-grid",
@@ -11,11 +11,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/column-types"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {

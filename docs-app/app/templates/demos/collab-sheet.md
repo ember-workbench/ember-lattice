@@ -3,6 +3,7 @@
 A shared budget. Open this page in a second window of the same browser. Put the two windows
 side by side. Edit a cell in one window. The other window shows the new value, the
 formulas computed again, and your cursor with your name.
+Drag the edge of a column header: the other window shows the new width while you drag.
 
 The sheet loads IronCalc, about 2 MB of WebAssembly, the first time. The server runs in your
 browser: there is no hosted server (ADR 0025).

@@ -174,5 +174,59 @@ for (const name of names) {
       assert.ok(r.scrollTopError <= 1, `scrollTop error ${r.scrollTopError}`)
       await page.close()
     })
+
+    // A grid with cell ranges: a mouse drag selects cells, not page text. The editor text stays
+    // selectable. The fixture is packages/theme/fixtures/editing.html.
+    test('a range drag selects no page text; a drag in the editor selects its text', async () => {
+      const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+      await page.goto(`${origin}/packages/theme/fixtures/editing.html`)
+      await page.waitForFunction(() => window.fixtureReady)
+      const middle = async sel => {
+        const box = await page.locator(sel).boundingBox()
+        return [box.x + box.width / 2, box.y + box.height / 2]
+      }
+      const drag = async (from, to) => {
+        await page.mouse.move(...from)
+        await page.mouse.down()
+        await page.mouse.move(...to, { steps: 10 })
+        await page.mouse.up()
+      }
+      const cell = (row, col) => `[data-row-id="r${row}"] .lt-cell[aria-colindex="${col}"]`
+      const header = col => `.lt-header-cell[aria-colindex="${col}"]`
+      const pageText = () => page.evaluate(() => window.getSelection().toString())
+      // The editor drag. The facts tell why a drag selects no text: the element at the press
+      // point, the focus and the user-select of the input.
+      const input = await page.locator('.lt-editor input').boundingBox()
+      const y = input.y + input.height / 2
+      // The press is in the middle of the input. At 4 px from its edge, WebKit hits the editor box.
+      await drag([input.x + input.width / 2, y], [input.x + 2, y])
+      const editor = await page.evaluate(
+        ([x, y]) => {
+          const field = document.querySelector('.lt-editor input')
+          const style = window.getComputedStyle(field)
+          return {
+            text: field.value.slice(field.selectionStart, field.selectionEnd),
+            at: document.elementFromPoint(x, y)?.className ?? null,
+            focused: document.activeElement === field,
+            range: [field.selectionStart, field.selectionEnd],
+            height: field.getBoundingClientRect().height,
+            userSelect: style.userSelect || style.webkitUserSelect,
+          }
+        },
+        [input.x + input.width / 2, y],
+      )
+      // A new page for the range drags: the focused input keeps its selection in getSelection().
+      await page.goto(`${origin}/packages/theme/fixtures/editing.html?noeditor`)
+      await page.waitForFunction(() => window.fixtureReady)
+      await drag(await middle(cell(0, 2)), await middle(cell(3, 5)))
+      const cells = await pageText()
+      await drag(await middle(header(2)), await middle(header(5)))
+      const headers = await pageText()
+      Object.assign(results, { range_drag_text: cells, header_drag_text: headers, editor })
+      assert.equal(cells, '', 'a cell drag')
+      assert.equal(headers, '', 'a header drag')
+      assert.ok(editor.text.length > 3, `the editor drag: ${JSON.stringify(editor)}`)
+      await page.close()
+    })
   })
 }

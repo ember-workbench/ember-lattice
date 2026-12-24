@@ -1,6 +1,15 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      if (location.hostname === 'joegaudet.com')
+        location.replace(
+          'https://ember-workbench.dev/lattice' +
+            location.pathname.slice(14) +
+            location.search +
+            location.hash,
+        )
+    </script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lattice: one grid for every collection, for Ember</title>
@@ -8,7 +17,7 @@
       name="description"
       content="Lattice shows lists, feeds, tables, boards and spreadsheets in Ember from one engine. AG Grid features under MIT. One server protocol, with Node, Rails and Python servers. An IronCalc sheet with live collaboration."
     />
-    <link rel="canonical" href="https://joegaudet.com/ember-lattice/" />
+    <link rel="canonical" href="https://ember-workbench.dev/lattice/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Lattice" />
     <meta property="og:title" content="Lattice: one grid for every collection" />
@@ -16,8 +25,8 @@
       property="og:description"
       content="Lists, feeds, tables, boards and spreadsheets for Ember, from one engine, under MIT."
     />
-    <meta property="og:url" content="https://joegaudet.com/ember-lattice/" />
-    <meta property="og:image" content="https://joegaudet.com/ember-lattice/social-card.png" />
+    <meta property="og:url" content="https://ember-workbench.dev/lattice/" />
+    <meta property="og:image" content="https://ember-workbench.dev/lattice/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -57,6 +66,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
     <link rel="stylesheet" href="workbench-footer.css" />
+    <link rel="stylesheet" href="workbench-works-on.css" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -76,7 +86,7 @@
           <li class="wide-only"><a href="guide/demos/index.md">Demos</a></li>
           <li><a href="stories/">Stories</a></li>
           <li class="wide-only"><a href="guide/reference/index.md">API</a></li>
-          <li><a href="https://github.com/joegaudet/ember-lattice">GitHub</a></li>
+          <li><a href="https://github.com/ember-workbench/ember-lattice">GitHub</a></li>
           <li>
             <button
               type="button"
@@ -170,7 +180,7 @@
               >See the demos</a
             >
             <a
-              href="https://github.com/joegaudet/ember-lattice"
+              href="https://github.com/ember-workbench/ember-lattice"
               class="jn-button group/button jn-button-variant-ghost jn-button-size-lg"
               data-slot="button"
               data-variant="ghost"
@@ -189,6 +199,14 @@
             <span class="prompt" aria-hidden="true">$</span>
             <code>pnpm add @ember-lattice/core @ember-lattice/ember @ember-lattice/theme</code>
           </div>
+          <div class="install">
+            <span class="prompt" aria-hidden="true">$</span>
+            <code>npx ember-lattice add grid</code>
+          </div>
+          <p class="install-note">
+            Install the packages, or copy the source of a surface in and own it. The guide page
+            <a href="guide/start/copy.md">Copy the source</a> has the steps.
+          </p>
         </div>
 
         <!-- A static picture of the four surfaces, in Joinery tabs, tables and badges. The live
@@ -525,7 +543,7 @@
           Each view reads the same table<a
             class="section-link"
             href="#surfaces"
-            aria-label="Link to “Four surfaces, one table”"
+            aria-label="Link to “Each view reads the same table”"
             >#</a
           >
         </h2>
@@ -644,6 +662,48 @@
           <a href="guide/features/columns.md">columns</a> and
           <a href="guide/features/engine-api.md">the Engine API</a>.
         </p>
+        <p>
+          As with shadcn/ui, you can own the code. <code>npx ember-lattice add grid</code> copies
+          the source of the Grid into your app, so that you can change it. It also copies the files
+          that the Grid imports: the column declarations, the selection column, the keyboard model
+          and the types. The copy still uses the Lattice engine and the Lattice CSS, and
+          <code>GridHarness</code> still tests it.
+        </p>
+        <div class="pair">
+          <div>
+            <p class="label-above">Copy it in</p>
+            <pre
+              data-lang="console"
+            ><code><span class="line"><span style="color:#F0F3F6">$ npx ember-lattice add grid</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/lattice-grid.gts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/cell-state.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/clipboard.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/types.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/keyboard.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/state-host.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/alignment.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/auto-columns.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/columns/registry.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/columns/column-def.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/columns/owned-table.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/columns/memo.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/columns/declarations.gts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/selection.gts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/lattice/grid/row-number.ts</span></span></code></pre>
+          </div>
+          <div>
+            <p class="label-above">Your copy, tested by the same harness</p>
+            <pre
+              data-lang="typescript"
+            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> LatticeGrid </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> 'my-app/lattice/grid/lattice-grid.gts'</span></span>
+<span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { GridHarness } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@ember-lattice/test-support'</span></span>
+<span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { ember } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@harnessed-ts/ember'</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#FF9492">const</span><span style="color:#91CBFF"> grid</span><span style="color:#FF9492"> =</span><span style="color:#F0F3F6"> GridHarness.</span><span style="color:#DBB7FF">named</span><span style="color:#F0F3F6">(</span><span style="color:#DBB7FF">ember</span><span style="color:#F0F3F6">(), </span><span style="color:#ADDCFF">'Orders'</span><span style="color:#F0F3F6">)</span></span>
+<span class="line"><span style="color:#F0F3F6">assert.</span><span style="color:#DBB7FF">strictEqual</span><span style="color:#F0F3F6">(</span><span style="color:#FF9492">await</span><span style="color:#F0F3F6"> grid.</span><span style="color:#DBB7FF">rowCount</span><span style="color:#F0F3F6">(), </span><span style="color:#91CBFF">48</span><span style="color:#F0F3F6">)</span></span>
+<span class="line"><span style="color:#FF9492">await</span><span style="color:#F0F3F6"> assert.</span><span style="color:#DBB7FF">harness</span><span style="color:#F0F3F6">(grid.</span><span style="color:#DBB7FF">cell</span><span style="color:#F0F3F6">(</span><span style="color:#91CBFF">0</span><span style="color:#F0F3F6">, </span><span style="color:#ADDCFF">'customer'</span><span style="color:#F0F3F6">)).</span><span style="color:#DBB7FF">readsAs</span><span style="color:#F0F3F6">(</span><span style="color:#ADDCFF">'Ada Lovelace'</span><span style="color:#F0F3F6">)</span></span></code></pre>
+          </div>
+        </div>
       </section>
 
       <section id="parity">
@@ -822,26 +882,146 @@
         <p>
           Read the <a href="guide/migrate/parity-matrix.md">parity matrix</a>, or
           <a href="guide/migrate/ag-grid.md">migrate from AG Grid</a>. The AG Grid AI toolkit is not
-          in the matrix: <a href="https://joegaudet.com/ember-marquetry/">Marquetry</a> does that
-          work.
+          in the matrix: <a href="https://ember-workbench.dev/ember-marquetry/">Marquetry</a> does
+          that work.
         </p>
       </section>
 
       <section id="servers">
-        <p class="eyebrow">Data</p>
+        <p class="eyebrow">Works on</p>
         <h2>
           Server packages for Node, Rails and Python<a
             class="section-link"
             href="#servers"
-            aria-label="Link to “One protocol, three servers”"
+            aria-label="Link to “Server packages for Node, Rails and Python”"
             >#</a
           >
         </h2>
         <p>
           The Lattice protocol is one request for rows. The request has a range or a cursor, sorts,
           one filter tree, groups, aggregates and pivots. Three server packages answer it from SQL.
-          All three pass the same conformance suite.
+          All three pass the same conformance suite. Choose a server, a query layer or a database.
         </p>
+        <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
+        <!-- prettier-ignore -->
+        <div class="wo" data-works-on="ember-lattice" style="--wo-accent:light-dark(#a21caf,#f0abfc)">
+<nav class="wo-rack" aria-label="The hosts of Lattice">
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Servers</span><span>2</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-node" data-host="node" aria-current="true"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Node</span></a></li>
+<li><a class="wo-gem" href="#servers-rails" data-host="rails"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Rails</span></a></li>
+</ul>
+</div>
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Query layers</span><span>3</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-kysely" data-host="kysely"><img src="https://ember-workbench.dev/images/hosts/kysely.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Kysely</span></a></li>
+<li><a class="wo-gem" href="#servers-activerecord" data-host="activerecord"><img src="https://ember-workbench.dev/images/hosts/activerecord.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Active Record</span></a></li>
+<li><a class="wo-gem" href="#servers-sqlalchemy" data-host="sqlalchemy"><img src="https://ember-workbench.dev/images/hosts/sqlalchemy.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">SQLAlchemy</span></a></li>
+</ul>
+</div>
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Databases</span><span>3</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-postgres" data-host="postgres"><img src="https://ember-workbench.dev/images/hosts/postgres.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Postgres</span></a></li>
+<li><a class="wo-gem" href="#servers-mysql" data-host="mysql"><img src="https://ember-workbench.dev/images/hosts/mysql.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">MySQL</span></a></li>
+<li><a class="wo-gem" href="#servers-sqlite" data-host="sqlite"><img src="https://ember-workbench.dev/images/hosts/sqlite.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">SQLite</span></a></li>
+</ul>
+</div>
+</nav>
+<div class="wo-panels">
+<section class="wo-panel" id="servers-node" data-host="node" data-palette-section="Works on › Node" aria-labelledby="servers-node-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-node-title">Node</h3>
+<p>Answers the row requests from a Node server, and serves live collaboration over a WebSocket.</p></div>
+<span class="wo-status is-ok">On npm · 1.4.1</span></div>
+<div class="wo-install"><code>pnpm add @ember-lattice/server @ember-lattice/protocol kysely</code><button type="button" class="wo-copy" data-copy="pnpm add @ember-lattice/server @ember-lattice/protocol kysely" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@ember-lattice/server"><code>@ember-lattice/server</code> on npm</a></li>
+<li><a href="guide/data/servers.md#node">Guide: Node</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-rails" data-host="rails" data-palette-section="Works on › Rails" aria-labelledby="servers-rails-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-rails-title">Rails <span class="wo-lang">Ruby</span></h3>
+<p>Answers the row requests in a Rails controller, and serves live collaboration over an Action Cable channel.</p></div>
+<span class="wo-status is-ok">On RubyGems · 0.2.0</span></div>
+<div class="wo-install"><code>bundle add lattice-grid</code><button type="button" class="wo-copy" data-copy="bundle add lattice-grid" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://rubygems.org/gems/lattice-grid"><code>lattice-grid</code> on RubyGems</a></li>
+<li><a href="guide/data/servers.md#rails">Guide: Rails</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/ruby/lattice-grid">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-kysely" data-host="kysely" data-palette-section="Works on › Kysely" aria-labelledby="servers-kysely-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/kysely.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-kysely-title">Kysely <span class="wo-lang">Node</span></h3>
+<p>Changes each row request into SQL with Kysely, and binds each value as a parameter.</p></div>
+<span class="wo-status is-ok">On npm · 1.4.1</span></div>
+<div class="wo-install"><code>pnpm add @ember-lattice/server @ember-lattice/protocol kysely</code><button type="button" class="wo-copy" data-copy="pnpm add @ember-lattice/server @ember-lattice/protocol kysely" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@ember-lattice/server"><code>@ember-lattice/server</code> on npm</a></li>
+<li><a href="guide/data/servers.md#node">Guide: Kysely</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-activerecord" data-host="activerecord" data-palette-section="Works on › Active Record" aria-labelledby="servers-activerecord-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/activerecord.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-activerecord-title">Active Record <span class="wo-lang">Ruby</span></h3>
+<p>Answers each row request from an ActiveRecord relation with Arel, and keeps the tenant conditions of the relation.</p></div>
+<span class="wo-status is-ok">On RubyGems · 0.2.0</span></div>
+<div class="wo-install"><code>bundle add lattice-grid</code><button type="button" class="wo-copy" data-copy="bundle add lattice-grid" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://rubygems.org/gems/lattice-grid"><code>lattice-grid</code> on RubyGems</a></li>
+<li><a href="guide/data/servers.md#rails">Guide: Active Record</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/ruby/lattice-grid">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-sqlalchemy" data-host="sqlalchemy" data-palette-section="Works on › SQLAlchemy" aria-labelledby="servers-sqlalchemy-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/sqlalchemy.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-sqlalchemy-title">SQLAlchemy <span class="wo-lang">Python</span></h3>
+<p>Answers each row request from a SQLAlchemy 2 Core Table or Select, with no web framework.</p></div>
+<span class="wo-status is-ok">On PyPI · 0.2.0</span></div>
+<div class="wo-install"><code>pip install &quot;lattice-grid[sqlalchemy]&quot;</code><button type="button" class="wo-copy" data-copy="pip install &quot;lattice-grid[sqlalchemy]&quot;" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://pypi.org/project/lattice-grid/"><code>lattice-grid</code> on PyPI</a></li>
+<li><a href="guide/data/servers.md#python">Guide: SQLAlchemy</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/python/lattice-grid">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-postgres" data-host="postgres" data-palette-section="Works on › Postgres" aria-labelledby="servers-postgres-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/postgres.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-postgres-title">Postgres</h3>
+<p>All three servers pass the conformance suite on Postgres; set the session time zone of the pg pool to UTC.</p></div>
+<span class="wo-status is-ok">On npm · 1.4.1</span></div>
+<div class="wo-install"><code>pnpm add @ember-lattice/server @ember-lattice/protocol kysely pg</code><button type="button" class="wo-copy" data-copy="pnpm add @ember-lattice/server @ember-lattice/protocol kysely pg" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@ember-lattice/server"><code>@ember-lattice/server</code> on npm</a></li>
+<li><a href="guide/data/servers.md#node">Guide: Postgres</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-mysql" data-host="mysql" data-palette-section="Works on › MySQL" aria-labelledby="servers-mysql-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/mysql.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-mysql-title">MySQL</h3>
+<p>The three servers write MySQL 8 SQL, but no test runs it against a MySQL server yet.</p></div>
+<span class="wo-status is-ok">On npm · 1.4.1</span></div>
+<div class="wo-install"><code>pnpm add @ember-lattice/server @ember-lattice/protocol kysely</code><button type="button" class="wo-copy" data-copy="pnpm add @ember-lattice/server @ember-lattice/protocol kysely" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@ember-lattice/server"><code>@ember-lattice/server</code> on npm</a></li>
+<li><a href="guide/data/servers.md#node">Guide: MySQL</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-sqlite" data-host="sqlite" data-palette-section="Works on › SQLite" aria-labelledby="servers-sqlite-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/sqlite.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-sqlite-title">SQLite</h3>
+<p>All three servers pass the conformance suite on SQLite.</p></div>
+<span class="wo-status is-ok">On npm · 1.4.1</span></div>
+<div class="wo-install"><code>pnpm add @ember-lattice/server @ember-lattice/protocol kysely better-sqlite3</code><button type="button" class="wo-copy" data-copy="pnpm add @ember-lattice/server @ember-lattice/protocol kysely better-sqlite3" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@ember-lattice/server"><code>@ember-lattice/server</code> on npm</a></li>
+<li><a href="guide/data/servers.md#node">Guide: SQLite</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+</div>
+</div>
+        <!-- /workbench-works-on -->
         <div class="jn-table-container" data-slot="table-container">
           <table class="jn-table site-table" data-slot="table">
             <thead class="jn-table-header" data-slot="table-header">
@@ -965,8 +1145,9 @@
         </h2>
         <p>
           <code>@ember-lattice/theme</code> reads the
-          <a href="https://joegaudet.com/ember-joinery/">Joinery</a> tokens. Each Joinery theme,
-          style and the dark mode work with no more configuration. This page uses the same tokens.
+          <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> tokens. Each Joinery
+          theme, style and the dark mode work with no more configuration. This page uses the same
+          tokens.
         </p>
         <div class="pair">
           <div>
@@ -1036,7 +1217,7 @@
           WAI-ARIA patterns, with an axe audit in each test<a
             class="section-link"
             href="#accessibility"
-            aria-label="Link to “The APG patterns, and axe on every test”"
+            aria-label="Link to “WAI-ARIA patterns, with an axe audit in each test”"
             >#</a
           >
         </h2>
@@ -1070,7 +1251,7 @@
           Performance, with the machine for each number<a
             class="section-link"
             href="#performance"
-            aria-label="Link to “Measured, with the conditions”"
+            aria-label="Link to “Performance, with the machine for each number”"
             >#</a
           >
         </h2>
@@ -1097,7 +1278,7 @@
                 </td>
                 <td class="jn-table-cell" data-slot="table-cell">
                   The test browser (<a
-                    href="https://joegaudet.com/ember-lattice/docs/adr/0010-row-models/index.html"
+                    href="https://ember-workbench.dev/lattice/docs/adr/0010-row-models/index.html"
                     >ADR 0010</a
                   >)
                 </td>
@@ -1109,7 +1290,7 @@
                 <td class="jn-table-cell" data-slot="table-cell">Median 83 ms, 0 long tasks</td>
                 <td class="jn-table-cell" data-slot="table-cell">
                   IronCalc in a worker, production build, headless Chromium, Apple M4 (<a
-                    href="https://joegaudet.com/ember-lattice/docs/adr/0017-sheet-surface/index.html"
+                    href="https://ember-workbench.dev/lattice/docs/adr/0017-sheet-surface/index.html"
                     >ADR 0017</a
                   >)
                 </td>
@@ -1121,7 +1302,7 @@
                 </td>
                 <td class="jn-table-cell" data-slot="table-cell">
                   Headless Chrome, median of 5, four runs on a loaded machine (<a
-                    href="https://joegaudet.com/ember-lattice/docs/adr/0002-row-recycling/index.html"
+                    href="https://ember-workbench.dev/lattice/docs/adr/0002-row-recycling/index.html"
                     >ADR 0002</a
                   >)
                 </td>
@@ -1136,7 +1317,7 @@
                 <td class="jn-table-cell" data-slot="table-cell">
                   Apple M4, Node 24. One <code>@tracked</code> for each of 1,000,000 cells took 720
                   ms and 570 MB (<a
-                    href="https://joegaudet.com/ember-lattice/docs/adr/0001-reactivity-atoms/index.html"
+                    href="https://ember-workbench.dev/lattice/docs/adr/0001-reactivity-atoms/index.html"
                     >ADR 0001</a
                   >)
                 </td>
@@ -1196,6 +1377,34 @@
           <a href="guide/reference/index.md">API reference</a>, the
           <a href="guide/demos/index.md">demos</a> and the <a href="stories/">stories</a>.
         </p>
+        <h3>Or copy the source in</h3>
+        <p>
+          To change the markup or the behavior of a surface, copy its source into your app with the
+          <code>ember-lattice</code> CLI. The CLI is the <code>add</code> command of shadcn/ui for
+          Ember, with the same options. It copies the component and the files that it imports, and
+          it installs the npm packages that the copy imports, for example the engine. The copy keeps
+          the Lattice CSS and its harness. To update a copy, run <code>add</code> again. It shows
+          the changes, and it updates the copies that you did not change. It does not overwrite your
+          changes without a question.
+        </p>
+        <div class="pair">
+          <pre
+            data-lang="bash"
+          ><code><span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> ember-lattice</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> grid</span><span style="color:#BDC4CC">              # copy it in</span></span>
+<span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> ember-lattice</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> grid</span><span style="color:#91CBFF"> --diff</span><span style="color:#BDC4CC">       # later: the changes</span></span>
+<span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> ember-lattice</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> grid</span><span style="color:#91CBFF"> --overwrite</span><span style="color:#BDC4CC">  # use the new version</span></span></code></pre>
+          <pre
+            data-lang="jsonc"
+          ><code><span class="line"><span style="color:#BDC4CC">// lattice.json: the folder of the copies, and a hash of each file</span></span>
+<span class="line"><span style="color:#F0F3F6">{</span></span>
+<span class="line"><span style="color:#72F088">  "path"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"app/lattice"</span><span style="color:#F0F3F6">,</span></span>
+<span class="line"><span style="color:#72F088">  "files"</span><span style="color:#F0F3F6">: { </span><span style="color:#72F088">"grid/lattice-grid.gts"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"befba27f…"</span><span style="color:#F0F3F6"> }</span></span>
+<span class="line"><span style="color:#F0F3F6">}</span></span></code></pre>
+        </div>
+        <p>
+          The guide page <a href="guide/start/copy.md">Copy the source</a> has the components, the
+          options and the steps to update a copy.
+        </p>
       </section>
 
       <section id="siblings">
@@ -1204,20 +1413,20 @@
           Other Workbench tools it uses<a
             class="section-link"
             href="#siblings"
-            aria-label="Link to “Built on the bench”"
+            aria-label="Link to “Other Workbench tools it uses”"
             >#</a
           >
         </h2>
         <p>
           Lattice is one of the tools on the
-          <a href="https://joegaudet.com/ember-workbench/">Ember Workbench</a>. It uses most of the
-          other tools.
+          <a href="https://ember-workbench.dev/">Ember Workbench</a>. It uses most of the other
+          tools.
         </p>
         <div class="features three">
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/ember-joinery/">Joinery</a>
+                <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 The tokens, themes and primitives under each Lattice surface.
@@ -1227,7 +1436,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/ember-formwright/">Formwright</a>
+                <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 The cell editors, and the forms for row and popup edit.
@@ -1237,7 +1446,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/switchyard/">Switchyard</a>
+                <a href="https://ember-workbench.dev/switchyard/">Switchyard</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 The state machines for edit, load, drag and resize, and the announcer.
@@ -1247,7 +1456,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/millwork/">Millwork</a>
+                <a href="https://ember-workbench.dev/millwork/">Millwork</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 Column types from codecs: money, decimals, dates and more.
@@ -1257,7 +1466,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/real-enums/">real-enums</a>
+                <a href="https://ember-workbench.dev/real-enums/">real-enums</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 Enum columns, with their order, labels and set filter options.
@@ -1267,7 +1476,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/harnessed/">harnessed</a>
+                <a href="https://ember-workbench.dev/harnessed/">harnessed</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 The test harnesses of <code>@ember-lattice/test-support</code>.
@@ -1277,7 +1486,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/jig/">Jig</a>
+                <a href="https://ember-workbench.dev/jig/">Jig</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 The <a href="stories/">stories</a>: one for each surface.
@@ -1287,7 +1496,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/ember-marquetry/">Marquetry</a>
+                <a href="https://ember-workbench.dev/ember-marquetry/">Marquetry</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 A model streams a spec, and Marquetry renders it as a Lattice grid.
@@ -1297,7 +1506,7 @@
           <article class="jn-card group/card" data-slot="card" data-size="default">
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <a href="https://joegaudet.com/benchdog/">Benchdog</a>
+                <a href="https://ember-workbench.dev/benchdog/">Benchdog</a>
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 Feature flags for Ember and the server.
@@ -1313,37 +1522,57 @@
     <footer class="wb-footer">
 <div class="wb-inner">
 <div class="wb-row">
-<p class="wb-brand"><a class="wb-name" href="./"><img src="https://joegaudet.com/ember-workbench/images/logos/ember-lattice.svg" alt="" width="24" height="24">Lattice</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://joegaudet.com/ember-workbench/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
+<p class="wb-brand"><a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="24" height="24">Lattice</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
 <ul class="wb-links">
 <li><a href="guide/">Guide</a></li>
 <li><a href="stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/ember-lattice">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/ember-lattice">GitHub</a></li>
 <li><a href="https://www.npmjs.com/package/@ember-lattice/ember">npm</a></li>
 <li><a href="llms.txt">llms.txt</a></li>
 </ul>
 </div>
-<p class="wb-notice">Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href="https://github.com/joegaudet/ember-lattice/blob/main/NOTICE">NOTICE</a>.<br>Lattice uses the <a href="https://joegaudet.com/ember-joinery/">Joinery</a> tokens, and <a href="https://joegaudet.com/ember-formwright/">Formwright</a> controls for its editors.</p>
+<p class="wb-notice">Lattice ports code from TanStack Table and TanStack Virtual (both MIT). The full notices are in <a href="https://github.com/ember-workbench/ember-lattice/blob/main/NOTICE">NOTICE</a>.<br>Lattice uses the <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a> tokens, and <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> controls for its editors.</p>
 <div class="wb-family">
-<a href="https://joegaudet.com/ember-workbench/"><img src="https://joegaudet.com/ember-workbench/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
-<ul class="wb-tools">
-<li><a href="https://joegaudet.com/ember-joinery/"><img src="https://joegaudet.com/ember-workbench/images/logos/ember-joinery.svg" alt="" width="16" height="16">Joinery</a></li>
-<li><a href="https://joegaudet.com/ember-formwright/"><img src="https://joegaudet.com/ember-workbench/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
-<li><a href="https://joegaudet.com/ember-lattice/" aria-current="page"><img src="https://joegaudet.com/ember-workbench/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
-<li><a href="https://joegaudet.com/switchyard/"><img src="https://joegaudet.com/ember-workbench/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
-<li><a href="https://joegaudet.com/real-enums/"><img src="https://joegaudet.com/ember-workbench/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
-<li><a href="https://joegaudet.com/millwork/"><img src="https://joegaudet.com/ember-workbench/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
-<li><a href="https://joegaudet.com/ember-marquetry/"><img src="https://joegaudet.com/ember-workbench/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
-<li><a href="https://joegaudet.com/meridian/"><img src="https://joegaudet.com/ember-workbench/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
-<li><a href="https://joegaudet.com/harnessed/"><img src="https://joegaudet.com/ember-workbench/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
-<li><a href="https://joegaudet.com/jig/"><img src="https://joegaudet.com/ember-workbench/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
-<li><a href="https://joegaudet.com/benchdog/"><img src="https://joegaudet.com/ember-workbench/images/logos/benchdog.svg" alt="" width="16" height="16">Benchdog</a></li>
-<li><a href="https://joegaudet.com/skillsaw/"><img src="https://joegaudet.com/ember-workbench/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
+<a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
+<div class="wb-kinds">
+<div class="wb-kind"><span>Libraries</span>
+<ul class="wb-tools" data-kind="library">
+<li><a href="https://ember-workbench.dev/joinery/"><img src="https://ember-workbench.dev/images/logos/ember-joinery.svg" alt="" width="16" height="16">Joinery</a></li>
+<li><a href="https://ember-workbench.dev/formwright/"><img src="https://ember-workbench.dev/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
+<li><a href="https://ember-workbench.dev/lattice/" aria-current="page"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
+<li><a href="https://ember-workbench.dev/switchyard/"><img src="https://ember-workbench.dev/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
+<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
+<li><a href="https://ember-workbench.dev/dovetail/"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="16" height="16">Dovetail</a></li>
+<li><a href="https://ember-workbench.dev/real-enums/"><img src="https://ember-workbench.dev/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
+<li><a href="https://ember-workbench.dev/millwork/"><img src="https://ember-workbench.dev/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
+<li><a href="https://ember-workbench.dev/veneer/"><img src="https://ember-workbench.dev/images/logos/veneer.svg" alt="" width="16" height="16">Veneer</a></li>
+<li><a href="https://ember-workbench.dev/marquetry/"><img src="https://ember-workbench.dev/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
+<li><a href="https://ember-workbench.dev/meridian/"><img src="https://ember-workbench.dev/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
+<li><a href="https://ember-workbench.dev/spline/"><img src="https://ember-workbench.dev/images/logos/spline.svg" alt="" width="16" height="16">Spline</a></li>
+<li><a href="https://ember-workbench.dev/scribe/"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="16" height="16">Scribe</a></li>
+<li><a href="https://ember-workbench.dev/harnessed/"><img src="https://ember-workbench.dev/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
 </ul>
+</div>
+<div class="wb-kind"><span>Apps</span>
+<ul class="wb-tools" data-kind="app">
+<li><a href="https://ember-workbench.dev/benchdog/"><img src="https://ember-workbench.dev/images/logos/benchdog.svg" alt="" width="16" height="16">Benchdog</a></li>
+<li><a href="https://ember-workbench.dev/kiln/"><img src="https://ember-workbench.dev/images/logos/kiln.svg" alt="" width="16" height="16">Kiln</a></li>
+<li><a href="https://ember-workbench.dev/lumberyard/"><img src="https://ember-workbench.dev/images/logos/lumberyard.svg" alt="" width="16" height="16">Lumberyard</a></li>
+</ul>
+</div>
+<div class="wb-kind"><span>Tooling</span>
+<ul class="wb-tools" data-kind="tooling">
+<li><a href="https://ember-workbench.dev/jig/"><img src="https://ember-workbench.dev/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
+<li><a href="https://ember-workbench.dev/skillsaw/"><img src="https://ember-workbench.dev/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
+</ul>
+</div>
+</div>
 </div>
 </div>
 </footer>
     <!-- /workbench-footer -->
 
     <script src="site.js"></script>
+    <script src="workbench-works-on.js" defer></script>
   </body>
 </html>

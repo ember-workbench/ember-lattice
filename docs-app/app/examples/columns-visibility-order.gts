@@ -2,7 +2,7 @@ import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
-import { Button } from '@ember-joinery/ember'
+import { Button, Checkbox, Label } from '@ember-joinery/ember'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridState } from '@ember-lattice/ember'
 import { makeOrders, money } from './data/orders.ts'
@@ -39,9 +39,8 @@ export default class VisibilityOrder extends Component {
 
   isVisible = (id: string) => this.columnVisibility[id] !== false
 
-  toggle = (id: string, event: Event) => {
-    const visible = (event.target as HTMLInputElement).checked
-    this.columnVisibility = { ...this.columnVisibility, [id]: visible }
+  toggle = (id: string, checked: boolean | 'indeterminate') => {
+    this.columnVisibility = { ...this.columnVisibility, [id]: checked === true }
   }
 
   totalFirst = () => (this.columnOrder = ['total', ...IDS.filter(id => id !== 'total')])
@@ -52,15 +51,14 @@ export default class VisibilityOrder extends Component {
       <fieldset class='demo-controls'>
         <legend>Columns</legend>
         {{#each COLUMNS as |column|}}
-          <label>
-            <input
-              type='checkbox'
-              checked={{this.isVisible column.id}}
+          <Label>
+            <Checkbox
+              @checked={{this.isVisible column.id}}
+              @onCheckedChange={{fn this.toggle column.id}}
               data-column={{column.id}}
-              {{on 'change' (fn this.toggle column.id)}}
             />
             {{column.label}}
-          </label>
+          </Label>
         {{/each}}
       </fieldset>
       <div class='demo-controls'>

@@ -3,8 +3,8 @@
 module Lattice
   module Grid
     module Collab
-      # The rules of the model ops of the wire parser: notes and frozen panes. The engine does not
-      # get these ops.
+      # The rules of the model ops of the wire parser: notes, frozen panes and sizes. The engine
+      # does not get these ops.
       class Wire
         private
 
@@ -19,6 +19,27 @@ module Lattice
           { "type" => "freeze", "sheet" => id(o["sheet"], "#{path}.sheet"),
             "rows" => count(o["rows"], "#{path}.rows"), "cols" => count(o["cols"], "#{path}.cols") }
         end
+
+        def resize_op(input, path)
+          o = obj(input, path, %w[type sheet sizes])
+          { "type" => o["type"], "sheet" => id(o["sheet"], "#{path}.sheet"),
+            "sizes" => sizes(o["sizes"], "#{path}.sizes") }
+        end
+
+        # ID to a size in px, or nil. The model clamps and rounds the size.
+        def sizes(input, path)
+          fail!("#{path} must be an object") unless input.is_a?(Hash)
+          fail!("#{path} must have 1 to #{LIMITS[:maxIds]} sizes") unless input.size.between?(1, LIMITS[:maxIds])
+
+          input.each do |key, size|
+            id(key, "#{path} key")
+            fail!("#{path}.#{key} must be a finite number or null") unless size.nil? || finite_number?(size)
+          end
+          input.dup
+        end
+
+        # A huge Integer is Infinity in JS, so the check is on the Float.
+        def finite_number?(input) = input.is_a?(Integer) || input.is_a?(Float) ? input.to_f.finite? : false
 
         # An integer from 0 to maxIds. A whole Float is an integer, as in JSON.
         def count(input, path)

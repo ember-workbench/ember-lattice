@@ -3,7 +3,7 @@
 Cell editing for Lattice: Formwright controls as editors, batch edit, undo and redo, the
 clipboard and the fill handle. Range selection is in the Grid (`@ember-lattice/ember`).
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

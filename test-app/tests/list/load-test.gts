@@ -2,13 +2,16 @@
 // while a call is in progress.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { find, render, settled, waitUntil } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { ListHarness } from '@ember-lattice/test-support'
 import { tracked } from '@glimmer/tracking'
 import { LatticeList } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
 import { MessageCard, makeMessages, messageId } from 'test-app/list/fixtures'
 import type { Message } from 'test-app/list/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from 'test-app/tests/helpers/until'
 
 class Source {
   @tracked items: Message[]
@@ -75,26 +78,25 @@ module('List | load', function (hooks) {
         </LatticeList>
       </template>,
     )
+    const list = ListHarness.named(ember(), 'Messages')
     assert.strictEqual(source.calls, 0, 'no call at the start of the list')
-    assert.dom('.lt-list').doesNotHaveAria('busy')
+    await list.isBusy.should.be.false()
 
-    await scrollTo('.lt-list-scroller', 0, 100_000)
+    await list.scrollTo(100_000)
     await waitUntil(() => source.calls > 0)
-    await scrollTo('.lt-list-scroller', 0, 100_001)
+    await list.scrollTo(100_001)
 
     assert.strictEqual(source.calls, 1, 'one call at a time')
-    assert.dom('.lt-list').hasAria('busy', 'true')
-    assert
-      .dom('.lt-list-loading')
-      .hasAttribute('role', 'status')
-      .hasAttribute('data-edge', 'end')
-      .hasText('Loading…')
+    await list.isBusy.should.be.true()
+    // The loading row is a status at the end.
+    await list.loadingEdge.should.equal('end')
+    await list.loadingText.should.equal('Loading…')
     await a11yAuditChecked()
 
     await source.resolveAll()
-    assert.dom('.lt-list').doesNotHaveAria('busy')
-    assert.dom('.lt-list-loading').doesNotExist()
-    assert.dom('.lt-list-item[data-item-id="m0"]').doesNotExist()
+    await list.isBusy.should.be.false()
+    await list.loadingText.should.be.null()
+    await list.item('m0').should.be.absent()
     assert.strictEqual(source.items.length, 60)
     await a11yAuditChecked()
   })
@@ -122,7 +124,7 @@ module('List | load', function (hooks) {
     await new Promise(resolve => setTimeout(resolve, 50))
     await settled()
     assert.strictEqual(source.calls, 1, 'one call')
-    assert.dom('.lt-list').doesNotHaveAria('busy')
+    await ListHarness.named(ember(), 'Messages').isBusy.should.be.false()
     await a11yAuditChecked()
   })
 
@@ -144,9 +146,10 @@ module('List | load', function (hooks) {
       </template>,
     )
     await waitUntil(() => source.calls > 0)
+    const list = ListHarness.named(ember(), 'Messages')
     assert.strictEqual(source.calls, 1)
-    assert.dom('.lt-list').hasAria('busy', 'true')
-    assert.dom('.lt-list-loading').hasAttribute('data-edge', 'start')
+    await list.isBusy.should.be.true()
+    await list.loadingEdge.should.equal('start')
     await a11yAuditChecked()
 
     const scroller = find('.lt-list-scroller') as HTMLElement
@@ -156,12 +159,12 @@ module('List | load', function (hooks) {
     }
     const before = top()
     await source.resolveAll()
-    await waitUntil(() => find('.lt-list-item[data-item-id="m100"]') !== null)
+    await until(async () => !(await list.item('m100').isAbsent()))
     await new Promise(resolve => requestAnimationFrame(resolve))
     await settled()
     assert.strictEqual(source.items[0]?.id, 'm80')
     assert.true(Math.abs(top() - before) < 1, `m100 stays at ${before} px (now ${top()} px)`)
-    assert.dom('.lt-list-item[data-item-id="m100"]').hasAria('posinset', '21')
+    assert.strictEqual(await list.item('m100').attribute('aria-posinset'), '21')
     await a11yAuditChecked()
   })
 })

@@ -4,7 +4,9 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
-import { fillIn, find, focus, render, triggerKeyEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridEditHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridRow } from '@ember-lattice/ember'
@@ -16,9 +18,10 @@ interface Item {
   size: string
 }
 
-const cell = (row: number, column: string) =>
-  find(`.lt-body .lt-row[aria-rowindex="${row + 2}"] > [data-column-id="${column}"]`)!
-const key = (target: Element, k: string) => triggerKeyEvent(target, 'keydown', k)
+const itemsGrid = () => GridEditHarness.named(ember(), 'Items')
+/** The class names of the editor control of a column. */
+const classesOf = async (grid: GridEditHarness, column: string) =>
+  ((await grid.editor(column).attribute('class')) ?? '').split(/\s+/)
 
 class Items {
   @tracked rows: Item[] = [
@@ -56,16 +59,18 @@ module('Editing | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await focus(cell(0, 'size'))
-    await key(cell(0, 'size'), 'Enter')
-    assert.dom('.lt-overlay .lt-editor').doesNotExist('a column with no editor is not editable')
+    const grid = itemsGrid()
+    await grid.openEditor(0, 'size')
+    // A column with no editor is not editable.
+    await grid.isEditorOpen().should.be.false()
 
-    await focus(cell(0, 'name'))
-    await key(cell(0, 'name'), 'Enter')
-    assert.dom('.lt-overlay .lt-editor .fw-control').hasValue('Item 0')
-    await fillIn('.lt-overlay .lt-editor .fw-control', 'Renamed')
-    await key(find('.lt-overlay .lt-editor .fw-control')!, 'Enter')
-    assert.dom(cell(0, 'name')).hasText('Renamed', 'the new @data shows')
+    await grid.openEditor(0, 'name')
+    assert.true((await classesOf(grid, 'name')).includes('fw-control'), 'the Formwright control')
+    assert.strictEqual(await grid.editor('name').inputValue(), 'Item 0')
+    await grid.editor('name').fill('Renamed')
+    await grid.pressInEditor('Enter')
+    // The new @data shows.
+    await grid.cell(0, 'name').text().should.equal('Renamed')
     await a11yAuditChecked()
   })
 
@@ -96,18 +101,24 @@ module('Editing | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await focus(cell(1, 'size'))
-    await key(cell(1, 'size'), 'Enter')
-    assert.dom('.lt-overlay .lt-editor input.size-editor').hasValue('M').hasAria('label', 'Size')
-    assert.dom('.lt-overlay .lt-editor .fw-control').doesNotExist('the block replaces the editor')
-    await fillIn('.size-editor', 'XL')
-    await key(find('.size-editor')!, 'Enter')
-    assert.dom(cell(1, 'size')).hasText('XL')
+    const grid = itemsGrid()
+    await grid.openEditor(1, 'size')
+    // The editor named Size is the input of the block, not the Formwright control.
+    assert.deepEqual(
+      await classesOf(grid, 'size'),
+      ['size-editor'],
+      'the block replaces the editor',
+    )
+    assert.strictEqual(await grid.editor('size').inputValue(), 'M')
+    await grid.editor('size').fill('XL')
+    await grid.pressInEditor('Enter')
+    await grid.cell(1, 'size').text().should.equal('XL')
 
-    await focus(cell(0, 'name'))
-    await key(cell(0, 'name'), 'Enter')
-    assert.dom('.lt-overlay .lt-editor .fw-control').exists('other columns keep their editor')
-    assert.dom('.size-editor').doesNotExist()
+    await grid.openEditor(0, 'name')
+    // Other columns keep their editor.
+    assert.true((await classesOf(grid, 'name')).includes('fw-control'))
+    await grid.editorText().should.equal('')
+    assert.strictEqual(await grid.editor('size').count(), 0, 'the block editor is closed')
     await a11yAuditChecked()
   })
 })

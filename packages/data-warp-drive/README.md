@@ -3,7 +3,7 @@
 A Lattice `DataSource` over [WarpDrive](https://warp-drive.io) requests, with JSON:API links
 for paging. The records stay in the WarpDrive cache.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

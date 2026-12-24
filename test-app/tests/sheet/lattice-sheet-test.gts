@@ -460,6 +460,205 @@ module('Sheet | LatticeSheet', function (hooks) {
     collab.close()
   })
 
+  test('a column drag sends throttled resize ops and a final op, and one undo step goes back', async function (assert) {
+    const { engine, book, editing } = await setup()
+    const sent: { type?: string; ops?: { type: string; sheet?: string; sizes?: unknown }[] }[] = []
+    const collab = new CollabSession({
+      doc: book,
+      transport: { send: m => sent.push(m) },
+      docId: 'd1',
+      clientId: 'me',
+      seq: 0,
+    })
+    collab.open()
+    await render(
+      <template>
+        <div style="block-size: 400px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    await s.select('C3')
+    // Twelve pointer moves at once: the throttle sends the first, and the end sends the final size.
+    await s.resizeColumn('B', 160, 12)
+    await idle(engine)
+    const resizes = sent.flatMap(m => (m.type === 'submit' ? (m.ops ?? []) : []))
+    assert.true(
+      resizes.length >= 2 && resizes.length < 12,
+      `${resizes.length} ops, not one each move`,
+    )
+    assert.true(resizes.every(op => op.type === 'resizeCols'))
+    assert.deepEqual(resizes.at(-1), { type: 'resizeCols', sheet: 's1', sizes: { c2: 160 } })
+    assert.deepEqual(book.sheet('s1').colSizes, { c2: 160 })
+    assert.strictEqual(await s.columnWidth('B'), 160)
+    assert.strictEqual(await s.address(), 'C3', 'the drag keeps the active cell')
+    // The row number column has no separator: its ID is not a sheet column.
+    assert.false(await s.grid.header('Row').hasResizeHandle())
+
+    await s.cell('C3').focus()
+    await s.undo()
+    await idle(engine)
+    assert.deepEqual(book.sheet('s1').colSizes, {}, 'one undo step for the whole drag')
+    assert.strictEqual(await s.columnWidth('B'), 100)
+    assert.false(collab.canUndo)
+    await s.redo()
+    await idle(engine)
+    assert.strictEqual(await s.columnWidth('B'), 160)
+
+    // A key resize, a drag to the same width, and a click on the separator with no move.
+    sent.length = 0
+    await s.grid.header('B').resizeWithKey('ArrowRight')
+    await s.resizeColumn('B', 170)
+    await s.grid.header('C').resizeBy(0)
+    await idle(engine)
+    assert.deepEqual(
+      sent.flatMap(m => (m.type === 'submit' ? (m.ops ?? []) : [])),
+      [{ type: 'resizeCols', sheet: 's1', sizes: { c2: 170 } }],
+      'the key resize sends one op; a drag with no change and a click send nothing',
+    )
+    await a11yAuditChecked()
+    collab.close()
+  })
+
+  test('a remote resize shows at once and keeps the open editor; the doc sizes load', async function (assert) {
+    const engine = new MiniEngine()
+    const book = new Workbook(engine)
+    const data = doc()
+    data.sheets[0]!.colSizes = { c3: 150 }
+    await book.load(data)
+    await engine.idle()
+    const editing = new EditController({ onCellEdit: sheetCellEdit })
+    const collab = new CollabSession({
+      doc: book,
+      transport: { send: () => {} },
+      docId: 'd1',
+      clientId: 'me',
+      seq: 0,
+    })
+    collab.open()
+    await render(
+      <template>
+        <div style="block-size: 400px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    assert.strictEqual(await s.columnWidth('C'), 150, 'the width from the doc')
+    await s.openEditor('A3')
+    collab.receive({
+      v: 1,
+      type: 'ops',
+      docId: 'd1',
+      seq: 1,
+      clientId: 'ann',
+      opId: 'ann-1',
+      ops: [{ type: 'resizeCols', sheet: 's1', sizes: { c1: 180, c3: null } }],
+      changes: [],
+    })
+    await settled()
+    assert.strictEqual(await s.columnWidth('A'), 180)
+    assert.strictEqual(await s.columnWidth('C'), 100, 'null goes back to the default width')
+    assert.true(await s.isEditorOpen(), 'the table did not rebuild under the editor')
+    await s.cancelEditor()
+    await a11yAuditChecked()
+    collab.close()
+  })
+
+  test('a row drag sends throttled resizeRows ops, a remote row size shows, and one undo step goes back', async function (assert) {
+    const { engine, book, editing } = await setup()
+    const sent: { type?: string; ops?: { type: string; sheet?: string; sizes?: unknown }[] }[] = []
+    const collab = new CollabSession({
+      doc: book,
+      transport: { send: m => sent.push(m) },
+      docId: 'd1',
+      clientId: 'me',
+      seq: 0,
+    })
+    collab.open()
+    await render(
+      <template>
+        <div style="block-size: 400px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    await s.select('C3')
+    assert.strictEqual(await s.rowHeight(3), 28)
+    await s.resizeRow(3, 60, 12)
+    await idle(engine)
+    const ops = sent.flatMap(m => (m.type === 'submit' ? (m.ops ?? []) : []))
+    assert.true(ops.length >= 2 && ops.length < 12, `${ops.length} ops, not one each move`)
+    assert.deepEqual(ops.at(-1), { type: 'resizeRows', sheet: 's1', sizes: { r3: 60 } })
+    assert.deepEqual(book.sheet('s1').rowSizes, { r3: 60 })
+    assert.strictEqual(await s.rowHeight(3), 60)
+    assert.strictEqual(await s.address(), 'C3', 'the drag keeps the active cell')
+    // The merge E1:E2 is as high as its two rows.
+    collab.receive({
+      v: 1,
+      type: 'ops',
+      docId: 'd1',
+      seq: 1,
+      clientId: 'ann',
+      opId: 'ann-1',
+      ops: [{ type: 'resizeRows', sheet: 's1', sizes: { r1: 50 } }],
+      changes: [],
+    })
+    await settled()
+    assert.strictEqual(await s.rowHeight(1), 50, 'the row size of another user shows')
+    assert.strictEqual(await s.cellHeight('E1'), 50 + 28, 'a merge spans the row heights')
+
+    await s.cell('C3').focus()
+    await s.undo()
+    await idle(engine)
+    assert.deepEqual(book.sheet('s1').rowSizes, { r1: 50 }, 'one undo step for the whole drag')
+    assert.strictEqual(await s.rowHeight(3), 28)
+    await a11yAuditChecked()
+    collab.close()
+  })
+
+  test('a frozen row with a size stays under the header, and the doc row sizes load', async function (assert) {
+    const engine = new MiniEngine()
+    const book = new Workbook(engine)
+    const data = doc(200)
+    data.sheets[0]!.rowSizes = { r1: 40 }
+    data.sheets[0]!.frozen = { rows: 2, cols: 0 }
+    await book.load(data)
+    await engine.idle()
+    const editing = new EditController({ onCellEdit: sheetCellEdit })
+    await render(
+      <template>
+        <div style="block-size: 400px">
+          <LatticeSheet @workbook={{book}} @label="Budget" @editing={{editing}} />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    assert.strictEqual(await s.rowHeight(1), 40)
+    await s.scrollTo({ top: 2000 })
+    await idle(engine)
+    assert.deepEqual(await s.pinned('A2'), { row: 'top', column: null })
+    assert.strictEqual(await s.rowHeight(2), 28)
+    await a11yAuditChecked()
+  })
+
   test('a remote edit refreshes the open editor, or marks a conflict when the user typed', async function (assert) {
     const { engine, book, editing } = await setup()
     const collab = new CollabSession({

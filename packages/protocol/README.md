@@ -2,9 +2,9 @@
 
 The Lattice wire protocol, version 1. Plain TypeScript, no framework and no runtime
 dependencies, so servers and workers can share it. The design and every rule are in
-[ADR 0005](https://joegaudet.com/ember-lattice/docs/adr/0005-wire-protocol/index.html).
+[ADR 0005](https://ember-workbench.dev/lattice/docs/adr/0005-wire-protocol/index.html).
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Contents
 

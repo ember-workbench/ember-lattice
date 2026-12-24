@@ -31,8 +31,10 @@ module Lattice
         def sheet_out(sheet, styles)
           cells = sheet.cells.flat_map { |row, cols| cols.map { |col, cell| cell_out(row, col, cell, styles) } }
           { "id" => sheet.id, "name" => sheet.name, "rows" => sheet.rows.live.dup, "cols" => sheet.cols.live.dup,
-            "cells" => cells, "merges" => deep(sheet.merges) }.merge(panes(sheet))
+            "cells" => cells, "merges" => deep(sheet.merges) }.merge(extras(sheet))
         end
+
+        def extras(sheet) = panes(sheet).merge(sizes_out(sheet))
 
         # Only when set, so a doc without panes keeps the form of wire version 1.
         def panes(sheet) = sheet.frozen == NO_PANES ? {} : { "frozen" => sheet.frozen.dup }
@@ -57,6 +59,7 @@ module Lattice
           axis = key == "row" ? sheet.rows : sheet.cols
           sheet.merges = shrink_merges(sheet.merges, axis.live, key, gone)
           drop_cells(sheet, key, gone)
+          gone.each { |id| (key == "row" ? sheet.row_sizes : sheet.col_sizes).delete(id) }
           axis.remove(gone)
         end
 

@@ -1,7 +1,9 @@
 // The `LatticeList` catalog entry: a listbox of items from the spec, with a bound selection.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, render } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { ListHarness } from '@ember-lattice/test-support'
 import { Render } from '@ember-marquetry/ember'
 import type { Spec } from '@ember-marquetry/core'
 
@@ -56,12 +58,14 @@ module('Marquetry | LatticeList', function (hooks) {
         />
       </template>,
     )
-    assert.dom('[role="listbox"]').hasAria('label', 'Messages')
-    assert.dom('.lt-list-item[data-item-id="m0"]').hasText('Message 0 New')
-    assert.dom('.lt-list-item[data-item-id="m49"]').doesNotExist('the list is virtual')
+    const list = ListHarness.named(ember(), 'Messages', 'listbox')
+    await list.should.not.be.absent()
+    await list.item('m0').should.readAs(/^Message 0\s+New$/)
+    // The list is virtual.
+    await list.item('m49').should.be.absent()
 
-    await click('.lt-list-item[data-item-id="m1"]')
-    assert.dom('.lt-list-item[data-item-id="m1"]').hasAria('selected', 'true')
+    await list.item('m1').click()
+    await list.selectedIds().should.eql(['m1'])
     assert.deepEqual(states.at(-1), { selected: ['m1'] })
     await a11yAuditChecked()
   })

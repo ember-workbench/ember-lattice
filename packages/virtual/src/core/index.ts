@@ -384,6 +384,12 @@ export interface VirtualizerOptions<
   useCachedMeasurements?: boolean
   // Lattice (ADR 0003): the element works in real offsets, the virtualizer in virtual offsets.
   scrollScale?: ScaledScroll
+  // Lattice (ADR 0030): called when `isUserScrolling` changes. It does not call `onChange`, so
+  // the renders stay as upstream has them. It can come in a render: write no tracked state in it.
+  onUserScrollChange?: (
+    instance: Virtualizer<TScrollElement, TItemElement>,
+    isUserScrolling: boolean,
+  ) => void
 }
 
 type ScrollState = {
@@ -463,6 +469,10 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
+  // Lattice (ADR 0030): true from a scroll event of the user until the scroll ends. An external
+  // scroll event is the user (a wheel, a touch, a key, the scroll bar, a fling or a script), or a
+  // frame of our own smooth scroll. Our writes (a command, a size correction, a hold) read back.
+  isUserScrolling = false
   private scrollState: ScrollState | null = null
   measurementsCache: Array<VirtualItem> = []
   // Keys belong to the layout build, even when VirtualItems are read later.
@@ -795,6 +805,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
       getItemKey: defaultKeyExtractor,
       rangeExtractor: defaultRangeExtractor,
       onChange: () => {},
+      onUserScrollChange: () => {},
       measureElement,
       initialRect: { width: 0, height: 0 },
       scrollMargin: 0,
@@ -1043,6 +1054,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     // also runs when the scroll element changes or `enabled` goes false, where
     // the instance lives on.
     this.isScrolling = false
+    this._setUserScrolling(false)
     this.scrollDirection = null
     // The iOS gesture/deferral state is scoped to the current scroll
     // element: the touch listeners that maintain it were just removed, and
@@ -1135,6 +1147,18 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
 
           const kind = this._classifyScrollEvent(offset, isScrolling, elementMax)
           if (kind === 'spurious') return
+
+          // Lattice (ADR 0030): the scroll of the user. Read the phase before an external event
+          // retires the command below: a frame of our smooth scroll is not the user's.
+          if (!isScrolling) {
+            this._setUserScrolling(false)
+          } else if (
+            kind === 'external' &&
+            this.scrollState?.phase !== 'smooth' &&
+            this.scrollState?.phase !== 'smoothFinishing'
+          ) {
+            this._setUserScrolling(true)
+          }
 
           if (kind === 'readBack') {
             // Adopt the exact target over the browser's rounded value (see
@@ -1536,6 +1560,19 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
     this._scrollToOffset(target)
+  }
+
+  // Lattice (ADR 0030): set `isUserScrolling`, and tell the consumer when it changes.
+  private _setUserScrolling(value: boolean) {
+    if (this.isUserScrolling === value) return
+    this.isUserScrolling = value
+    this.options.onUserScrollChange(this, value)
+  }
+
+  // Lattice (ADR 0030): a scroll command runs. It ends at its target, at a scroll of the user,
+  // or after the safety valve of `reconcileScroll`.
+  get hasScrollCommand(): boolean {
+    return this.scrollState !== null
   }
 
   private rafId: number | null = null

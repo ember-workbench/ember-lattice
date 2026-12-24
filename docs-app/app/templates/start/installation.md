@@ -10,6 +10,13 @@ pnpm add @ember-lattice/core @ember-lattice/ember @ember-lattice/theme
 pnpm add @ember-joinery/ember
 ```
 
+Or copy the source of a surface into your app in place of `@ember-lattice/ember`, so that you
+can change it ([Copy the source](/start/copy.md)). The copy still uses the engine and the theme:
+
+```bash
+npx ember-lattice add grid
+```
+
 Add more packages when you need them:
 
 | Package                    | Use                                                                           |

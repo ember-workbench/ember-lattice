@@ -2,13 +2,17 @@
 // PageUp move between articles, and an article is labelled by its title.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, focus, render, triggerKeyEvent, waitUntil } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { createQuery, role } from '@harnessed-ts/core'
+import { ember } from '@harnessed-ts/ember'
+import { ListHarness } from '@ember-lattice/test-support'
 import { LatticeList } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
 import { MessageArticle, makeMessages, messageId } from 'test-app/list/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from 'test-app/tests/helpers/until'
 
-const article = (id: string) => `.lt-list-item[data-item-id="${id}"]`
+const feed = () => ListHarness.named(ember(), 'News', 'feed')
 
 module('List | feed', function (hooks) {
   setupRenderingTest(hooks)
@@ -30,21 +34,22 @@ module('List | feed', function (hooks) {
         </LatticeList>
       </template>,
     )
-    assert.dom('.lt-list').hasAttribute('role', 'feed')
-    const articles = findAll('.lt-list-item')
-    assert.true(
-      articles.every(
-        a => a.getAttribute('role') === 'article' && a.getAttribute('tabindex') === '0',
-      ),
-      'each article is a tab stop',
+    await feed().should.not.be.absent()
+    // Each article is a tab stop.
+    const ids = await feed().renderedItemIds()
+    await feed().tabStops.should.eql(ids)
+    // The title names the article (aria-labelledby).
+    const named = createQuery(
+      ember(),
+      [role('feed', { name: 'News' })],
+      role('article', { name: 'Message 2' }),
     )
-    const title = find(`${article('m2')} [data-lt-item-title]`)!
-    assert.true(title.id.length > 0, 'the title gets an id')
-    assert.dom(article('m2')).hasAria('labelledby', title.id).hasAria('posinset', '3')
+    assert.strictEqual(await named.attribute('data-item-id'), 'm2')
+    assert.strictEqual(await named.attribute('aria-posinset'), '3')
     await a11yAuditChecked()
   })
 
-  test('PageDown and PageUp move the focus between articles', async function (assert) {
+  test('PageDown and PageUp move the focus between articles', async function () {
     const items = makeMessages(100)
     await render(
       <template>
@@ -61,18 +66,19 @@ module('List | feed', function (hooks) {
         </LatticeList>
       </template>,
     )
-    await focus(article('m0'))
-    await triggerKeyEvent(article('m0'), 'keydown', 'PageDown')
-    assert.dom(article('m1')).isFocused()
-    await triggerKeyEvent(article('m1'), 'keydown', 'PageUp')
-    assert.dom(article('m0')).isFocused()
+    await feed().item('m0').focus()
+    await feed().press('m0', 'PageDown')
+    await feed().focusedItemId.should.equal('m1')
+    await feed().press('m1', 'PageUp')
+    await feed().focusedItemId.should.equal('m0')
     let id = 'm0'
     for (let i = 0; i < 30; i++) {
-      await triggerKeyEvent(article(id), 'keydown', 'PageDown')
+      await feed().press(id, 'PageDown')
       id = `m${i + 1}`
-      await waitUntil(() => document.activeElement === find(article(id)))
+      await until(async () => (await feed().focusedItemId()) === id)
     }
-    assert.dom(article('m30')).isFocused('PageDown reaches an article out of the first view')
+    // PageDown reaches an article out of the first view.
+    await feed().focusedItemId.should.equal('m30')
     await a11yAuditChecked()
   })
 })

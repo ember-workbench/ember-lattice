@@ -233,3 +233,12 @@ def test_a_huge_freeze_count_gives_the_node_message() -> None:
     result = parse_client_message({**message, "baseSeq": 0, "ops": [op]})
     assert not result.ok
     assert result.error == "ops[0].rows must be an integer from 0 to 10000"
+
+
+def test_a_huge_int_size_gives_the_node_message() -> None:
+    # JSON gives Python an unbounded int, where JavaScript reads Infinity.
+    op = {"type": "resizeCols", "sheet": "s1", "sizes": {"c1": 10**400}}
+    message = {"v": 1, "type": "submit", "docId": "d1", "clientId": "a", "opId": "a-1"}
+    result = parse_client_message({**message, "baseSeq": 0, "ops": [op]})
+    assert not result.ok
+    assert result.error == "ops[0].sizes.c1 must be a finite number or null"

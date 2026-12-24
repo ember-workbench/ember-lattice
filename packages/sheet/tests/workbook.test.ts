@@ -141,6 +141,45 @@ describe('Workbook: input, refs and structure', () => {
     expect(s1.merges).toEqual([])
   })
 
+  it('keeps column widths and row heights, clamped and rounded, and null goes back to the default', async () => {
+    const { book, engine, s1 } = await setup()
+    expect(s1.colSizes).toEqual({})
+    expect(s1.rowSizes).toEqual({})
+    await book.apply([
+      { type: 'resizeCols', sheet: 's1', sizes: { c1: 150.5, c2: 5, c3: 99_999 } },
+      { type: 'resizeRows', sheet: 's1', sizes: { r1: 40.4, r2: 1, r3: 9_999 } },
+    ])
+    expect(s1.colSizes).toEqual({ c1: 151, c2: 20, c3: 2000 })
+    expect(s1.rowSizes).toEqual({ r1: 40, r2: 16, r3: 400 })
+    await book.apply([{ type: 'resizeCols', sheet: 's1', sizes: { c2: null, c1: 120 } }])
+    expect(s1.colSizes).toEqual({ c1: 120, c3: 2000 })
+    // Sizes are model state only: the engine does not see them.
+    expect(engine.applied.flat().map(op => op.type)).not.toContain('resizeCols')
+  })
+
+  it('drops the size of a deleted row or column', async () => {
+    const { book, s1 } = await setup()
+    await book.apply([
+      { type: 'resizeCols', sheet: 's1', sizes: { c1: 150, c2: 60 } },
+      { type: 'resizeRows', sheet: 's1', sizes: { r1: 40 } },
+      { type: 'deleteCols', sheet: 's1', ids: ['c1'] },
+      { type: 'deleteRows', sheet: 's1', ids: ['r1'] },
+    ])
+    expect(s1.colSizes).toEqual({ c2: 60 })
+    expect(s1.rowSizes).toEqual({})
+  })
+
+  it('loads sizes from the doc, and a doc without sizes', async () => {
+    const book = new Workbook(new FakeEngine())
+    const data = doc()
+    data.sheets[0]!.colSizes = { c1: 150, c2: 1 }
+    data.sheets[0]!.rowSizes = { r2: 50 }
+    await book.load(data)
+    expect(book.sheet('s1').colSizes).toEqual({ c1: 150, c2: 20 })
+    expect(book.sheet('s1').rowSizes).toEqual({ r2: 50 })
+    expect(book.sheet('s2').colSizes).toEqual({})
+  })
+
   it('defines named ranges by ID and shows them in A1', async () => {
     const { book, engine } = await setup()
     await book.defineName('Rate', 'Data!$A$1')

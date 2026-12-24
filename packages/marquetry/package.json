@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/marquetry",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "The Marquetry catalog entry for Lattice: a model streams a spec, and Marquetry renders it as a Lattice grid.",
   "keywords": [
     "ember-addon",
@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/marquetry"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "exports": {
     ".": {
       "types": "./declarations/index.d.ts",

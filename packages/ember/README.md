@@ -2,7 +2,7 @@
 
 Lattice surfaces for Ember: Grid, List, Board and Sheet. Milestone M2 ships the Grid.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## The Grid
 

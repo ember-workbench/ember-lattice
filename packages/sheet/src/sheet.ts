@@ -18,7 +18,7 @@ const isEmpty = (cell: Cell) => Object.values(cell).every(v => v === undefined)
 
 /**
  * One sheet of the model: sparse cells `Map<rowId, Map<colId, Cell>>`, the row and column order,
- * frozen panes, merges, conditional formats and data validation. Change it through
+ * frozen panes, column widths and row heights, merges, conditional formats and data validation. Change it through
  * `Workbook.apply`, so the engine and the op log see each change.
  */
 export class Sheet {
@@ -27,6 +27,8 @@ export class Sheet {
   #rows = createAtom<string[]>([])
   #cols = createAtom<string[]>([])
   #frozen = createAtom<{ rows: number; cols: number }>({ rows: 0, cols: 0 })
+  #colSizes = createAtom<Readonly<Record<string, number>>>({})
+  #rowSizes = createAtom<Readonly<Record<string, number>>>({})
   #merges = createAtom<Area[]>([])
   #rules = createAtom<ConditionalRule[]>([])
   #validations = createAtom<Validation[]>([])
@@ -65,6 +67,22 @@ export class Sheet {
   }
   set frozen(value: { rows: number; cols: number }) {
     this.#frozen.set(value)
+  }
+
+  /** The column widths in px that are not the default, by column ID. */
+  get colSizes(): Readonly<Record<string, number>> {
+    return this.#colSizes.get()
+  }
+  set colSizes(value: Readonly<Record<string, number>>) {
+    this.#colSizes.set(value)
+  }
+
+  /** The row heights in px that are not the default, by row ID. */
+  get rowSizes(): Readonly<Record<string, number>> {
+    return this.#rowSizes.get()
+  }
+  set rowSizes(value: Readonly<Record<string, number>>) {
+    this.#rowSizes.set(value)
   }
 
   get merges(): Area[] {

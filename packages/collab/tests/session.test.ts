@@ -101,6 +101,69 @@ describe('CollabSession', () => {
     expect(stateOf(b.book)).toEqual(stateOf(a.book))
   })
 
+  it('sends each op of a resize drag, and undoes the whole drag in one step', async () => {
+    const { net, a, b } = await setup()
+    const dropped: CollabOp[][] = []
+    a.session.onDrop = ops => dropped.push(ops)
+    await a.session.apply([{ type: 'resizeCols', sheet: 's1', sizes: { c1: 120 } }])
+    await net.flush()
+    const drag = { group: 'drag-1' }
+    for (const size of [130.4, 140, 155.6]) {
+      void a.session.apply([{ type: 'resizeCols', sheet: 's1', sizes: { c1: size } }], drag)
+      await net.flush()
+      // The other user sees each step of the drag.
+      expect(b.book.sheet('s1').colSizes).toEqual({ c1: Math.round(size) })
+    }
+    // The client rounds as the server does, so the echo of each op is equal and drops nothing.
+    expect(dropped).toEqual([])
+    await a.session.undo()
+    await net.flush()
+    for (const link of [a, b]) expect(link.book.sheet('s1').colSizes).toEqual({ c1: 120 })
+    await a.session.undo()
+    await net.flush()
+    for (const link of [a, b]) expect(link.book.sheet('s1').colSizes).toEqual({})
+    await a.session.redo()
+    await a.session.redo()
+    await net.flush()
+    for (const link of [a, b]) expect(link.book.sheet('s1').colSizes).toEqual({ c1: 156 })
+    expect(stateOf(a.book)).toEqual(stateOf((await net.server.snapshot('d1')).doc))
+  })
+
+  it('starts a new undo step for a new group and for an op without a group', async () => {
+    const { net, a } = await setup()
+    const resize = (size: number) => ({
+      type: 'resizeRows' as const,
+      sheet: 's1',
+      sizes: { r1: size },
+    })
+    await a.session.apply([resize(30)], { group: 'g1' })
+    await a.session.apply([resize(40)], { group: 'g1' })
+    await a.session.apply([resize(50)], { group: 'g2' })
+    await a.session.apply([resize(60)])
+    await a.session.apply([resize(70)], { group: 'g2' })
+    await net.flush()
+    const sizes = []
+    while (a.session.canUndo) {
+      await a.session.undo()
+      sizes.push(a.book.sheet('s1').rowSizes['r1'] ?? null)
+    }
+    expect(sizes).toEqual([60, 50, 40, null])
+  })
+
+  it('shows a remote resize while a local op waits, with no reload of the view', async () => {
+    const { net, a, b } = await setup()
+    const sheet = a.book.sheet('s1')
+    void a.session.apply([{ type: 'resizeCols', sheet: 's1', sizes: { c1: 150 } }])
+    void b.session.apply([{ type: 'resizeCols', sheet: 's1', sizes: { c2: 60, c1: 90 } }])
+    await net.step(b, 'up')
+    await net.step(a, 'down')
+    // The view keeps its sheet: the op of B is applied on top, and A keeps its own c1 on screen.
+    expect(a.book.sheet('s1')).toBe(sheet)
+    expect(sheet.colSizes).toEqual({ c1: 150, c2: 60 })
+    await net.flush()
+    for (const link of [a, b]) expect(link.book.sheet('s1').colSizes).toEqual({ c1: 150, c2: 60 })
+  })
+
   it('keeps ops while offline and sends them again after a reconnect', async () => {
     const { net, a, b } = await setup()
     void a.session.apply([set('r1', 'c2', 1)])
@@ -210,6 +273,44 @@ describe('CollabSession', () => {
     await net.flush()
     expect(stateOf(a.book)).toEqual(stateOf(b.book))
     expect(a.book.sheet('s1').frozen).toEqual({ rows: 2, cols: 0 })
+  })
+
+  it('ignores an echo of its own presence in a batch, and takes the rest of the batch', async () => {
+    const { a } = await setup()
+    type Message = Parameters<typeof a.session.receive>[0]
+    const state = { cursor: { sheet: 's1', row: 'r1', col: 'c1' }, selection: null, editing: null }
+    const peer: Message = {
+      v: 1,
+      type: 'presence',
+      docId: 'd1',
+      clientId: 'z',
+      name: 'Zed',
+      ...state,
+    }
+    // A replay after a reconnect gives the session its own message. That message has no clientId.
+    const echo = {
+      v: 1,
+      type: 'presence',
+      docId: 'd1',
+      name: 'Ann',
+      ...state,
+    } as unknown as Message
+    const own: Message = { ...peer, clientId: 'a', name: 'Ann' }
+    const batch = [echo, own, peer, peer]
+    expect(() => {
+      for (const m of batch) a.session.receive(m)
+    }).not.toThrow()
+    expect(a.session.peers.map(p => p.clientId)).toEqual(['z'])
+  })
+
+  it('ignores a snapshot with a seq below the seq that the view holds', async () => {
+    const { net, a } = await setup()
+    void a.session.apply([set('r3', 'c1', 10)])
+    await net.flush()
+    expect(a.session.seq).toBe(1)
+    a.session.receive({ v: 1, type: 'snapshot', docId: 'd1', seq: 0, doc: doc() })
+    expect(a.session.seq).toBe(1)
+    expect(cell(a, 'r3', 'c1')?.value).toBe(10)
   })
 
   it('tells the view about the ops of other users', async () => {

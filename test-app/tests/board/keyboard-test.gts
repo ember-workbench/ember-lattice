@@ -2,18 +2,10 @@
 // Space drops, Escape cancels, and each step is announced in `.lt-board-live`.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import {
-  click,
-  find,
-  findAll,
-  focus,
-  render,
-  settled,
-  scrollTo,
-  triggerEvent,
-  triggerKeyEvent,
-  waitUntil,
-} from '@ember/test-helpers'
+import { render, settled, triggerEvent } from '@ember/test-helpers'
+import { createQuery, role } from '@harnessed-ts/core'
+import { ember } from '@harnessed-ts/ember'
+import { BoardHarness } from '@ember-lattice/test-support'
 import { LatticeBoard } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
 import BoardStyles from 'test-app/board/board-styles'
@@ -29,15 +21,10 @@ import {
 } from 'test-app/board/fixtures'
 import type { Issue } from 'test-app/board/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from 'test-app/tests/helpers/until'
 
-const card = (id: string) => `.lt-list-item[data-item-id="${id}"]`
-const laneIds = (lane: string) =>
-  findAll(`.lt-board-lane[data-lane="${lane}"] .lt-list-item`)
-    .sort((a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index')))
-    .map(item => item.getAttribute('data-item-id'))
-const live = () => find('.lt-board-live')!.textContent!.trim()
-const press = (key: string) => triggerKeyEvent(document.activeElement!, 'keydown', key)
-const focusedId = () => document.activeElement?.getAttribute('data-item-id')
+const board = () => BoardHarness.named(ember(), 'Issues')
+const outside = () => createQuery(ember(), [], role('button', { name: 'Outside' }))
 
 /** A board with text and a button before it, for a move out of the board. */
 const Board: TOC<{ Args: { data: IssueBoard; cardLabel?: (issue: Issue) => string } }> = <template>
@@ -85,23 +72,25 @@ module('Board | keyboard', function (hooks) {
         </LatticeBoard>
       </template>,
     )
-    await focus(card('todo-0'))
-    await press(' ')
-    assert.strictEqual(live(), 'Picked up To do 0. Use the arrow keys to move it.')
-    assert.dom(card('todo-0')).hasAttribute('data-picked-up')
-    assert.dom(card('todo-0')).hasAria('selected', 'false', 'Space does not select')
+    await board().keyboardMove('todo-0', [' '])
+    await board().announcement().should.equal('Picked up To do 0. Use the arrow keys to move it.')
+    await board().pickedUpCard().should.equal('todo-0')
+    // Space does not select.
+    await (await board().lane('todo')).selectedIds().should.eql([])
 
-    await press('ArrowDown')
-    assert.deepEqual(laneIds('todo'), ['todo-1', 'todo-0', 'todo-2'], 'the card moves down')
-    assert.strictEqual(focusedId(), 'todo-0', 'the card keeps the focus')
-    assert.strictEqual(live(), 'To do 0: To do, position 2 of 3.')
+    await board().press('ArrowDown')
+    // The card moves down.
+    await board().cardsIn('todo').should.eql(['todo-1', 'todo-0', 'todo-2'])
+    // The card keeps the focus.
+    await board().focusedCard().should.equal('todo-0')
+    await board().announcement().should.equal('To do 0: To do, position 2 of 3.')
     assert.deepEqual(data.calls, [], 'no call before the drop')
 
-    await press(' ')
+    await board().press(' ')
     assert.deepEqual(data.calls, [{ id: 'todo-0', toLane: 'todo', toIndex: 1, fromLane: 'todo' }])
-    assert.deepEqual(laneIds('todo'), ['todo-1', 'todo-0', 'todo-2'])
-    assert.dom(card('todo-0')).doesNotHaveAttribute('data-picked-up')
-    assert.strictEqual(live(), 'Dropped To do 0 in To do, position 2 of 3.')
+    await board().cardsIn('todo').should.eql(['todo-1', 'todo-0', 'todo-2'])
+    await board().pickedUpCard().should.be.null()
+    await board().announcement().should.equal('Dropped To do 0 in To do, position 2 of 3.')
     await a11yAuditChecked()
   })
 
@@ -126,33 +115,37 @@ module('Board | keyboard', function (hooks) {
         </LatticeBoard>
       </template>,
     )
-    await focus(card('todo-1'))
-    await press(' ')
-    await press('ArrowRight')
-    await waitUntil(() => focusedId() === 'todo-1')
-    assert.deepEqual(laneIds('todo'), ['todo-0'])
-    assert.deepEqual(laneIds('doing'), ['doing-0', 'todo-1', 'doing-1'], 'same height in the lane')
-    assert.dom('.lt-board-lane[data-lane="doing"] .lt-board-lane-title').hasText(/Doing\s*3/)
-    assert.strictEqual(live(), 'To do 1: Doing, position 2 of 3.')
-    await press('ArrowRight')
-    await waitUntil(() => focusedId() === 'todo-1')
-    assert.true(laneIds('done').includes('todo-1'))
-    await press('ArrowRight')
-    assert.true(laneIds('done').includes('todo-1'), 'no lane after the last')
-    await press('ArrowLeft')
-    await waitUntil(() => focusedId() === 'todo-1')
-    assert.true(laneIds('doing').includes('todo-1'))
+    await board().keyboardMove('todo-1', [' '])
+    await board().press('ArrowRight')
+    await until(async () => (await board().focusedCard()) === 'todo-1')
+    await board().cardsIn('todo').should.eql(['todo-0'])
+    // Same height in the lane.
+    await board().cardsIn('doing').should.eql(['doing-0', 'todo-1', 'doing-1'])
+    await board().laneTitle('doing').should.equal('Doing 3')
+    await board().announcement().should.equal('To do 1: Doing, position 2 of 3.')
+    await board().press('ArrowRight')
+    await until(async () => (await board().focusedCard()) === 'todo-1')
+    await board().cardsIn('done').should.include('todo-1')
+    await board().press('ArrowRight')
+    // No lane after the last.
+    await board().cardsIn('done').should.include('todo-1')
+    await board().press('ArrowLeft')
+    await until(async () => (await board().focusedCard()) === 'todo-1')
+    await board().cardsIn('doing').should.include('todo-1')
 
-    await press('Escape')
-    await waitUntil(() => focusedId() === 'todo-1')
-    assert.deepEqual(laneIds('todo'), ['todo-0', 'todo-1'], 'the card goes back')
-    assert.deepEqual(laneIds('doing'), ['doing-0', 'doing-1'])
+    await board().press('Escape')
+    await until(async () => (await board().focusedCard()) === 'todo-1')
+    // The card goes back.
+    await board().cardsIn('todo').should.eql(['todo-0', 'todo-1'])
+    await board().cardsIn('doing').should.eql(['doing-0', 'doing-1'])
     assert.deepEqual(data.calls, [], 'no call')
-    assert.strictEqual(live(), 'Move canceled. To do 1 is back in To do, position 2 of 2.')
+    await board()
+      .announcement()
+      .should.equal('Move canceled. To do 1 is back in To do, position 2 of 2.')
     await a11yAuditChecked()
   })
 
-  test('in RTL, ArrowLeft moves to the next lane', async function (assert) {
+  test('in RTL, ArrowLeft moves to the next lane', async function () {
     const data = new IssueBoard(makeIssues(1))
     await render(
       <template>
@@ -175,15 +168,16 @@ module('Board | keyboard', function (hooks) {
         </div>
       </template>,
     )
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowLeft')
-    await waitUntil(() => focusedId() === 'todo-0')
-    assert.true(laneIds('doing').includes('todo-0'), 'ArrowLeft goes to the next lane')
-    await press('ArrowRight')
-    await waitUntil(() => focusedId() === 'todo-0')
-    assert.true(laneIds('todo').includes('todo-0'), 'ArrowRight goes back')
-    await press('Escape')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowLeft')
+    await until(async () => (await board().focusedCard()) === 'todo-0')
+    // ArrowLeft goes to the next lane.
+    await board().cardsIn('doing').should.include('todo-0')
+    await board().press('ArrowRight')
+    await until(async () => (await board().focusedCard()) === 'todo-0')
+    // ArrowRight goes back.
+    await board().cardsIn('todo').should.include('todo-0')
+    await board().press('Escape')
     await a11yAuditChecked()
   })
 
@@ -208,14 +202,13 @@ module('Board | keyboard', function (hooks) {
         </LatticeBoard>
       </template>,
     )
-    await scrollTo('.lt-board-lane[data-lane="doing"] .lt-list-scroller', 0, 4000)
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowRight')
-    await waitUntil(() => focusedId() === 'todo-0')
-    const index = Number(find(card('todo-0'))!.getAttribute('data-index'))
+    await (await board().lane('doing')).scrollToItem('doing-100')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowRight')
+    await until(async () => (await board().focusedCard()) === 'todo-0')
+    const index = await board().cardIndex('todo-0')
     assert.true(index >= 90 && index <= 110, `the card is near the view (index ${index})`)
-    await press(' ')
+    await board().press(' ')
     assert.deepEqual(data.calls, [
       { id: 'todo-0', toLane: 'doing', toIndex: index, fromLane: 'todo' },
     ])
@@ -225,15 +218,18 @@ module('Board | keyboard', function (hooks) {
   test('a focus move out of the board (Tab) cancels a keyboard move', async function (assert) {
     const data = new IssueBoard(makeIssues(2))
     await render(<template><Board @data={{data}} /></template>)
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowRight')
-    await waitUntil(() => focusedId() === 'todo-0')
-    await focus('.outside-button')
-    assert.deepEqual(laneIds('todo'), ['todo-0', 'todo-1'], 'the card goes back')
-    assert.dom(card('todo-0')).doesNotHaveAttribute('data-picked-up')
-    assert.strictEqual(live(), 'Move canceled. To do 0 is back in To do, position 1 of 2.')
-    assert.dom('.outside-button').isFocused('the card does not take the focus back')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowRight')
+    await until(async () => (await board().focusedCard()) === 'todo-0')
+    await outside().focus()
+    // The card goes back.
+    await board().cardsIn('todo').should.eql(['todo-0', 'todo-1'])
+    await board().pickedUpCard().should.be.null()
+    await board()
+      .announcement()
+      .should.equal('Move canceled. To do 0 is back in To do, position 1 of 2.')
+    // The card does not take the focus back.
+    assert.strictEqual(document.activeElement?.textContent, 'Outside')
     assert.deepEqual(data.calls, [], 'no call')
     await a11yAuditChecked()
   })
@@ -241,72 +237,72 @@ module('Board | keyboard', function (hooks) {
   test('a click out of the board cancels a keyboard move', async function (assert) {
     const data = new IssueBoard(makeIssues(2))
     await render(<template><Board @data={{data}} /></template>)
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowDown')
-    await click('.outside-button')
-    assert.deepEqual(laneIds('todo'), ['todo-0', 'todo-1'], 'the card goes back')
-    assert.strictEqual(live(), 'Move canceled. To do 0 is back in To do, position 1 of 2.')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowDown')
+    await outside().click()
+    // The card goes back.
+    await board().cardsIn('todo').should.eql(['todo-0', 'todo-1'])
+    await board()
+      .announcement()
+      .should.equal('Move canceled. To do 0 is back in To do, position 1 of 2.')
 
     // A press on text that cannot have the focus. (`click` sends no `pointerdown`.)
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowDown')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowDown')
     await triggerEvent('.outside-text', 'pointerdown', { pointerId: 1, button: 0 })
-    assert.deepEqual(
-      laneIds('todo'),
-      ['todo-0', 'todo-1'],
-      'the card goes back after a click on text',
-    )
-    assert.strictEqual(live(), 'Move canceled. To do 0 is back in To do, position 1 of 2.')
+    // The card goes back after a click on text.
+    await board().cardsIn('todo').should.eql(['todo-0', 'todo-1'])
+    await board()
+      .announcement()
+      .should.equal('Move canceled. To do 0 is back in To do, position 1 of 2.')
     assert.deepEqual(data.calls, [], 'no call')
     await a11yAuditChecked()
   })
 
-  test('a move cancels when the lane renders again without the card', async function (assert) {
+  test('a move cancels when the lane renders again without the card', async function () {
     const data = new IssueBoard(makeIssues(2))
     await render(<template><Board @data={{data}} /></template>)
-    await focus(card('todo-0'))
-    await press(' ')
+    await board().keyboardMove('todo-0', [' '])
     data.issues = data.issues.filter(issue => issue.id !== 'todo-0')
     await settled()
-    assert.deepEqual(laneIds('todo'), ['todo-1'])
-    assert.strictEqual(live(), 'Move canceled. To do 0 is not on the board.')
+    await board().cardsIn('todo').should.eql(['todo-1'])
+    await board().announcement().should.equal('Move canceled. To do 0 is not on the board.')
     // The board does not keep the old card: Space on another card picks it up.
-    await focus(card('todo-1'))
-    await press(' ')
-    assert.strictEqual(live(), 'Picked up To do 1. Use the arrow keys to move it.')
-    await press('Escape')
+    await board().keyboardMove('todo-1', [' '])
+    await board().announcement().should.equal('Picked up To do 1. Use the arrow keys to move it.')
+    await board().press('Escape')
     await a11yAuditChecked()
   })
 
   test('a move in the board, and a move to another lane, do not cancel', async function (assert) {
     const data = new IssueBoard(makeIssues(2))
     await render(<template><Board @data={{data}} /></template>)
-    await focus(card('todo-0'))
-    await press(' ')
-    await press('ArrowRight')
+    await board().keyboardMove('todo-0', [' '])
+    await board().press('ArrowRight')
     await settled()
-    await waitUntil(() => focusedId() === 'todo-0')
-    await press('ArrowDown')
+    await until(async () => (await board().focusedCard()) === 'todo-0')
+    await board().press('ArrowDown')
     await settled()
-    assert.dom(card('todo-0')).hasAttribute('data-picked-up')
-    await press(' ')
+    await board().pickedUpCard().should.equal('todo-0')
+    await board().press(' ')
     assert.deepEqual(data.calls, [{ id: 'todo-0', toLane: 'doing', toIndex: 1, fromLane: 'todo' }])
     await a11yAuditChecked()
   })
 
-  test('@cardLabel gives the card name in the announcements', async function (assert) {
+  test('@cardLabel gives the card name in the announcements', async function () {
     const data = new IssueBoard(makeIssues(1))
     const cardLabel = (issue: Issue) => `Issue ${issue.id}`
     await render(<template><Board @data={{data}} @cardLabel={{cardLabel}} /></template>)
-    await focus(card('todo-0'))
-    await press(' ')
-    assert.strictEqual(live(), 'Picked up Issue todo-0. Use the arrow keys to move it.')
-    await press('ArrowRight')
-    assert.strictEqual(live(), 'Issue todo-0: Doing, position 1 of 2.')
-    await press('Escape')
-    assert.strictEqual(live(), 'Move canceled. Issue todo-0 is back in To do, position 1 of 1.')
+    await board().keyboardMove('todo-0', [' '])
+    await board()
+      .announcement()
+      .should.equal('Picked up Issue todo-0. Use the arrow keys to move it.')
+    await board().press('ArrowRight')
+    await board().announcement().should.equal('Issue todo-0: Doing, position 1 of 2.')
+    await board().press('Escape')
+    await board()
+      .announcement()
+      .should.equal('Move canceled. Issue todo-0 is back in To do, position 1 of 1.')
     await a11yAuditChecked()
   })
 })

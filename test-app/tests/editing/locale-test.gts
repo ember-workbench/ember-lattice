@@ -3,6 +3,7 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
+import { createQuery, role } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { GridEditHarness } from '@ember-lattice/test-support'
 import { constructTable, setLatticeLocale } from '@ember-lattice/core'
@@ -23,7 +24,7 @@ import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 module('Editing | locale', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the owner text replaces the save and paste announcements', async function (assert) {
+  test('the owner text replaces the save and paste announcements', async function () {
     setLatticeLocale(this.owner, {
       text: {
         'editing.savedCell': '{column} gespeichert',
@@ -51,13 +52,13 @@ module('Editing | locale', function (hooks) {
     )
     const grid = GridEditHarness.named(ember(), 'Items')
     await grid.edit(0, 'name', 'Bolt')
-    assert.strictEqual(await grid.editMessage(), 'Name gespeichert')
+    await grid.editMessage().should.equal('Name gespeichert')
     await grid.paste('A\t5\nB\tx', { rowIndex: 2, column: 'name' })
-    assert.strictEqual(await grid.editMessage(), '3 Zellen eingefügt. 1 Wert abgelehnt.')
+    await grid.editMessage().should.equal('3 Zellen eingefügt. 1 Wert abgelehnt.')
     await a11yAuditChecked()
   })
 
-  test('the rich select list takes its aria-label from the owner text', async function (assert) {
+  test('the rich select list takes its aria-label from the owner text', async function () {
     setLatticeLocale(this.owner, { text: { 'editing.richSelect.options': 'Optionen' } })
     const onChange = () => {}
     const options = ['A', 'B']
@@ -74,7 +75,7 @@ module('Editing | locale', function (hooks) {
         />
       </template>,
     )
-    assert.dom('[role="listbox"]').hasAria('label', 'Optionen')
+    await createQuery(ember(), [], role('listbox', { name: 'Optionen' })).should.not.be.absent()
     await a11yAuditChecked()
   })
 

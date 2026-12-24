@@ -5,6 +5,10 @@ Change a decision only with the maintainer's agreement, and record the change at
 the plan (the **Changes** list in its Summary section) and in its changelog. Each spike and
 each design choice gets an ADR page in `docs/adr/`. See "Plans and decisions".
 
+## Skillsaw
+
+When working in this repository, use the Skillsaw skills that apply to your task.
+
 ## The gate
 
 Run the gate; do not assume it. Use Node 24: prefix each command with
@@ -39,7 +43,7 @@ Run the gate; do not assume it. Use Node 24: prefix each command with
 
 The plan, the M2 and M3 contracts and the ADRs are skillsaw pages: one HTML file for each, and
 the HTML is the source. `docs/index.html` is their knowledge base. The site has it at
-https://joegaudet.com/ember-lattice/docs/index.html. Do not write a new plan, contract or ADR
+https://ember-workbench.dev/lattice/docs/index.html. Do not write a new plan, contract or ADR
 in Markdown.
 
 - A new decision: `npx @skillsaw/cli adr new <slug> --title "<Decision>" --owner "<Deciders>" --prd docs/prd/2026-12-01-lattice-plan`.
@@ -51,5 +55,6 @@ in Markdown.
 - The pages that came from Markdown keep the text of the Markdown file. A section that the
   Markdown file did not have says "Not recorded in the original ADR" (or plan), so
   `adr check` and `prd check` report those sections.
-- `pnpm site:build` copies `docs/adr/`, `docs/prd/` and `docs/index.html` into
-  `docs/site/docs/` (`pnpm site:docs`), and `pages.yml` publishes them with the site.
+- `pnpm site:build` writes the knowledge base as one bundle into `docs/site/docs/`
+  (`pnpm site:docs`, with `skillsaw publish tree`), and `pages.yml` publishes it with the site.
+  An old page address opens the page in the viewer of the bundle.

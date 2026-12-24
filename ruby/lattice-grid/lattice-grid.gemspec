@@ -18,12 +18,12 @@ Gem::Specification.new do |spec|
   spec.email = ["joe@joegaudet.com"]
 
   spec.summary = "The Lattice grid wire protocol for Rails and ActiveRecord."
-  spec.homepage = "https://joegaudet.com/ember-lattice/"
+  spec.homepage = "https://ember-workbench.dev/lattice/"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2"
 
-  spec.metadata["source_code_uri"] = "https://github.com/joegaudet/ember-lattice/tree/main/ruby/lattice-grid"
-  spec.metadata["bug_tracker_uri"] = "https://github.com/joegaudet/ember-lattice/issues"
+  spec.metadata["source_code_uri"] = "https://github.com/ember-workbench/ember-lattice/tree/main/ruby/lattice-grid"
+  spec.metadata["bug_tracker_uri"] = "https://github.com/ember-workbench/ember-lattice/issues"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.rb", "LICENSE", "README.md"] + [wasm]

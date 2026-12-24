@@ -2,7 +2,9 @@
 // accessible name comes from `@label`, so the app gives it in its own language.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { render, settled, waitUntil } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { ListHarness } from '@ember-lattice/test-support'
 import { setLatticeLocale } from '@ember-lattice/core'
 import { LatticeList } from '@ember-lattice/ember'
 import ListStyles from 'test-app/list/list-styles'
@@ -22,7 +24,7 @@ class Load {
 module('List | locale', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the owner text and the @localeText arg replace the loading status', async function (assert) {
+  test('the owner text and the @localeText arg replace the loading status', async function () {
     setLatticeLocale(this.owner, { text: { 'list.loading': 'Wird geladen…' } })
     const items = makeMessages(40)
     const owner = new Load()
@@ -58,12 +60,14 @@ module('List | locale', function (hooks) {
         </div>
       </template>,
     )
-    await scrollTo('.owner-list .lt-list-scroller', 0, 100_000)
-    await scrollTo('.local-list .lt-list-scroller', 0, 100_000)
+    const ownerList = ListHarness.named(ember(), 'Messages')
+    const localList = ListHarness.named(ember(), 'Other messages')
+    await ownerList.scrollToEnd()
+    await localList.scrollToEnd()
     await waitUntil(() => owner.calls > 0 && local.calls > 0)
     await settled()
-    assert.dom('.owner-list .lt-list-loading[role="status"]').hasText('Wird geladen…')
-    assert.dom('.local-list .lt-list-loading[role="status"]').hasText('Chargement…')
+    await ownerList.loadingText.should.equal('Wird geladen…')
+    await localList.loadingText.should.equal('Chargement…')
     await a11yAuditChecked()
     owner.done()
     local.done()

@@ -146,6 +146,44 @@ describe('createDocServer', () => {
     expect(snap.doc.sheets[0]!.merges).toHaveLength(1)
   })
 
+  it('sequences column and row sizes as clamped model ops, and keeps them in the snapshot', async () => {
+    const { client, server } = await setup()
+    const a = await client('a')
+    const b = await client('b')
+    await a.submit([
+      { type: 'resizeCols', sheet: 's1', sizes: { c1: 150.5, c2: 1, gone: 80 } },
+      { type: 'resizeRows', sheet: 's1', sizes: { r1: 999 } },
+    ])
+    // The server gives the ops as it applied them: clamped, rounded, and only live IDs.
+    expect(b.inbox.at(-1)).toMatchObject({
+      type: 'ops',
+      seq: 1,
+      ops: [
+        { type: 'resizeCols', sheet: 's1', sizes: { c1: 151, c2: 20 } },
+        { type: 'resizeRows', sheet: 's1', sizes: { r1: 400 } },
+      ],
+      changes: [],
+    })
+    // An op with no live ID drops.
+    await a.submit([{ type: 'resizeCols', sheet: 's1', sizes: { gone: 80 } }], 1)
+    expect(a.inbox.at(-1)).toMatchObject({ type: 'reject', reason: 'conflict' })
+    const snap = await server.snapshot('d1')
+    expect(snap.doc.sheets[0]!.colSizes).toEqual({ c1: 151, c2: 20 })
+    expect(snap.doc.sheets[0]!.rowSizes).toEqual({ r1: 400 })
+    await a.submit(
+      [
+        { type: 'resizeCols', sheet: 's1', sizes: { c2: null } },
+        { type: 'deleteCols', sheet: 's1', ids: ['c1'] },
+        { type: 'resizeRows', sheet: 's1', sizes: { r1: null } },
+      ],
+      1,
+    )
+    const after = (await server.snapshot('d1')).doc.sheets[0]!
+    expect(after.colSizes).toBeUndefined()
+    expect(after.rowSizes).toBeUndefined()
+    expect((await server.docAt('d1', 1)).sheets[0]!.colSizes).toEqual({ c1: 151, c2: 20 })
+  })
+
   it('sequences notes and frozen panes as ops, and keeps them in the snapshot and the log', async () => {
     const { client, server } = await setup()
     const a = await client('a')

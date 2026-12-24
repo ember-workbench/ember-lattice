@@ -79,14 +79,14 @@ import {
 const grid = GridHarness.named(ember(), 'Orders')
 const statusBar = new StatusBarHarness(ember())
 const expected = makeOrders().filter(order => order.total >= 400).length
-assert.strictEqual(await statusBar.total(), 'Total: 48')
+await statusBar.total().should.equal('Total: 48')
 
 await FloatingFilterHarness.named(ember(), 'Total', grid).enter('>= 400')
-assert.strictEqual(await statusBar.filtered(), `Filtered: ${expected}`)
+await statusBar.filtered().should.equal(`Filtered: ${expected}`)
 
 const columnMenu = ColumnMenuHarness.named(ember(), 'Region', grid)
 const menu = await columnMenu.open()
-assert.true(await menu.isOpen())
+await menu.isOpen().should.be.true()
 ```
 
 ## The side bar and find

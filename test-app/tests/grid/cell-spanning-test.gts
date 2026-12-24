@@ -2,23 +2,21 @@
 // `aria-rowspan` and columns with `aria-colspan`. A covered cell is not in the grid.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, render } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridRow } from '@ember-lattice/ember'
 import { SALES, rowFeatures, saleId } from 'test-app/grid/row-fixtures'
 
-const row = (ariaRow: number) => `.lt-body .lt-row[aria-rowindex="${ariaRow}"]`
-const cell = (ariaRow: number, col: number) => `${row(ariaRow)} > [aria-colindex="${col}"]`
-const size = (selector: string) => {
-  const element = find(selector) as HTMLElement
-  return { width: element.offsetWidth, height: element.offsetHeight }
-}
+// The grid has row groups, so it is a treegrid (contract section 7).
+const sales = () => GridHarness.named(ember(), 'Sales', [], 'treegrid')
 
 module('Grid | cell spanning', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('cells merge across rows and columns', async function (assert) {
+  test('cells merge across rows and columns', async function () {
     // The span options have no <g.Column> arg, so they go in @columnDef.
     const spanRows = { spanRows: true }
     const spanCity = { spanColumns: ({ row: r }: { row: GridRow }) => (r.id === 's3' ? 2 : 1) }
@@ -38,26 +36,31 @@ module('Grid | cell spanning', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    // East is rows s1 to s3 (aria rows 2 to 4).
-    assert.dom(cell(2, 1)).hasAria('rowspan', '3').hasText('East')
-    assert.strictEqual(size(cell(2, 1)).height, 96, 'the merged cell is three rows high')
-    assert.dom(cell(3, 1)).doesNotExist('a covered cell is not in the grid')
-    assert.dom(cell(4, 1)).doesNotExist()
-    assert.dom(cell(3, 2)).hasText('Boston', 'the next cell keeps its column')
-    assert.strictEqual(
-      find(cell(3, 2))!.getBoundingClientRect().left,
-      find(cell(2, 2))!.getBoundingClientRect().left,
-    )
-    // s3 (aria row 4): City spans City and Amount.
-    assert.dom(cell(4, 2)).hasAria('colspan', '2').hasText('Albany')
-    assert.strictEqual(size(cell(4, 2)).width, 220)
-    assert.dom(cell(4, 3)).doesNotExist()
-    assert.strictEqual(findAll(`${row(5)} > [role="gridcell"]`).length, 3, 'West starts a new run')
-    assert.dom(cell(5, 1)).hasAria('rowspan', '3')
+    const grid = sales()
+    // East is rows s1 to s3 (rows 0 to 2).
+    await grid.cell(0, 'region').rowSpan().should.equal(3)
+    await grid.cell(0, 'region').text().should.equal('East')
+    // The merged cell is three rows high.
+    await grid.cell(0, 'region').size().should.deep.include({ height: 96 })
+    // A covered cell is not in the grid.
+    await grid.cell(1, 'region').self.should.be.absent()
+    await grid.cell(2, 'region').self.should.be.absent()
+    // The next cell keeps its column.
+    await grid.cell(1, 'city').text().should.equal('Boston')
+    const cityAbove = await grid.cell(0, 'city').bounds()
+    await grid.cell(1, 'city').bounds().should.deep.include({ x: cityAbove.x })
+    // s3 (row 2): City spans City and Amount.
+    await grid.cell(2, 'city').colSpan().should.equal(2)
+    await grid.cell(2, 'city').text().should.equal('Albany')
+    await grid.cell(2, 'city').size().should.deep.include({ width: 220 })
+    await grid.cell(2, 'amount').self.should.be.absent()
+    // West starts a new run.
+    await grid.rowColumnIds(3).should.eql(['region', 'city', 'amount'])
+    await grid.cell(3, 'region').rowSpan().should.equal(3)
     await a11yAuditChecked()
   })
 
-  test('a merge of two rows and three columns keeps the next cell in its column', async function (assert) {
+  test('a merge of two rows and three columns keeps the next cell in its column', async function () {
     const inMerge = (id: string) => id === 's1' || id === 's2'
     const merge = {
       spanRows: ({ row: r }: { row: GridRow }) => r.id === 's2',
@@ -80,11 +83,14 @@ module('Grid | cell spanning', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom(cell(2, 1)).hasAria('rowspan', '2').hasAria('colspan', '3')
-    assert.dom(cell(3, 1)).doesNotExist('the second row of the merge is covered')
-    const after = find(cell(3, 4))!.getBoundingClientRect().left
-    const above = find(cell(2, 4))!.getBoundingClientRect().left
-    assert.strictEqual(after, above, 'the cell after the merge is under the cell above it')
+    const grid = sales()
+    await grid.cell(0, 'region').rowSpan().should.equal(2)
+    await grid.cell(0, 'region').colSpan().should.equal(3)
+    // The second row of the merge is covered.
+    await grid.cell(1, 'region').self.should.be.absent()
+    // The cell after the merge is under the cell above it.
+    const above = await grid.cell(0, 'amount').bounds()
+    await grid.cell(1, 'amount').bounds().should.deep.include({ x: above.x })
     await a11yAuditChecked()
   })
 })

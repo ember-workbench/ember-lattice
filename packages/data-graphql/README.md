@@ -4,7 +4,7 @@ A Lattice `DataSource` over GraphQL
 [Relay connections](https://relay.dev/graphql/connections.htm), for infinite lists. Use it with
 the cursor row model.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

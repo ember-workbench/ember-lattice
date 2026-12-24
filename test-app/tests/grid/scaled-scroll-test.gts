@@ -117,4 +117,36 @@ module('Grid | scaled scroll', function (hooks) {
     assert.strictEqual(findAll(last).length, 1, 'the last row renders once')
     await a11yAuditChecked()
   })
+
+  test('1M rows with row sizes: Ctrl+End shows the last row, and a sized row near the end has its height', async function (assert) {
+    const data = demoRows(COUNT)
+    const sizes = { r1: 60, [`r${COUNT - 2}`]: 80 }
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{data}}
+          @getRowId={{demoRowId}}
+          @label="Orders"
+          @rowHeight={{ROW_H}}
+          @rowSizes={{sizes}}
+          as |g|
+        >
+          <DemoColumns @g={{g}} @count={{3}} />
+        </LatticeGrid>
+      </template>,
+    )
+    const sizer = find('.lt-sizer') as HTMLElement
+    assert.true(sizer.offsetHeight <= SAFE_MAX, `the sizer is ${sizer.offsetHeight} px`)
+    await focus('.lt-row[aria-rowindex="2"] > [aria-colindex="1"]')
+    await triggerKeyEvent(document.activeElement!, 'keydown', 'End', { ctrlKey: true })
+    const last = `.lt-row[aria-rowindex="${COUNT + 1}"]`
+    await waitUntil(() => dataRows().includes(COUNT - 2))
+    assert.true(inView(find(last)!), 'the last row is in view')
+    const sized = find(`.lt-row[aria-rowindex="${COUNT}"]`) as HTMLElement
+    assert.strictEqual(sized.offsetHeight, 80, 'the sized row near the end is 80 px')
+    const scroller = find(SCROLLER)!.getBoundingClientRect()
+    const end = find(last)!.getBoundingClientRect()
+    assert.true(Math.abs(end.bottom - scroller.bottom) < 2, 'the last row ends the view')
+    await a11yAuditChecked()
+  })
 })

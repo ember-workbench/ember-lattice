@@ -104,3 +104,13 @@ export function dragFillHandle(grid: HTMLElement, to: BoundingBox): void {
   handle.dispatchEvent(new PointerEvent('pointermove', { ...init, ...at }))
   handle.dispatchEvent(new PointerEvent('pointerup', { ...init, ...at }))
 }
+
+/**
+ * The accessible name (`aria-label`, else the text) of the element with the focus in the page,
+ * or `null` when the body has it. Use it for a control outside a harness. In-page only.
+ */
+export function focusedName(): string | null {
+  const active = pageDocument().activeElement
+  if (active === null || active === pageDocument().body) return null
+  return active.getAttribute('aria-label') ?? (active.textContent ?? '').trim()
+}

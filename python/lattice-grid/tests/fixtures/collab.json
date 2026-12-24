@@ -1,7 +1,7 @@
 {
  "note": "Made by collab_fixture.mjs from the Node collab server. Do not edit.",
  "source": {
-  "commit": "efbea5991b677a2cf640159817d7de370beed6ca",
+  "commit": "22788d2766dc2fbb31be92ba9cd11900e1709d1d",
   "dirty": false
  },
  "parse": [
@@ -1559,6 +1559,300 @@
    "output": {
     "ok": false,
     "error": "ops[0].cols is missing"
+   }
+  },
+  {
+   "name": "sizes",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {
+       "c1": 150.5,
+       "c2": null
+      }
+     },
+     {
+      "type": "resizeRows",
+      "sheet": "s1",
+      "sizes": {
+       "r1": 40,
+       "__proto__": 30
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": true,
+    "message": {
+     "v": 1,
+     "type": "submit",
+     "docId": "d1",
+     "clientId": "a",
+     "opId": "a-1",
+     "baseSeq": 0,
+     "ops": [
+      {
+       "type": "resizeCols",
+       "sheet": "s1",
+       "sizes": {
+        "c1": 150.5,
+        "c2": null
+       }
+      },
+      {
+       "type": "resizeRows",
+       "sheet": "s1",
+       "sizes": {
+        "r1": 40,
+        "__proto__": 30
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "no sizes",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {}
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes must have 1 to 10000 sizes"
+   }
+  },
+  {
+   "name": "sizes that are a list",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": [
+       100
+      ]
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes must be an object"
+   }
+  },
+  {
+   "name": "sizes that are null",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeRows",
+      "sheet": "s1",
+      "sizes": null
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes must be an object"
+   }
+  },
+  {
+   "name": "a size on a bad ID",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeRows",
+      "sheet": "s1",
+      "sizes": {
+       "r 1": 40
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes key must match /^[\\w.-]+$/"
+   }
+  },
+  {
+   "name": "a string size",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {
+       "c1": "100"
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes.c1 must be a finite number or null"
+   }
+  },
+  {
+   "name": "a bool size",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {
+       "c1": true
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes.c1 must be a finite number or null"
+   }
+  },
+  {
+   "name": "a list size",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {
+       "c1": [
+        1
+       ]
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes.c1 must be a finite number or null"
+   }
+  },
+  {
+   "name": "a resize without sizes",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1"
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sizes is missing"
+   }
+  },
+  {
+   "name": "a resize with an extra key",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s1",
+      "sizes": {
+       "c1": 1
+      },
+      "extra": 1
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].extra is not known"
+   }
+  },
+  {
+   "name": "a resize on a bad sheet ID",
+   "input": {
+    "v": 1,
+    "type": "submit",
+    "docId": "d1",
+    "clientId": "a",
+    "opId": "a-1",
+    "baseSeq": 0,
+    "ops": [
+     {
+      "type": "resizeCols",
+      "sheet": "s 1",
+      "sizes": {
+       "c1": 1
+      }
+     }
+    ]
+   },
+   "output": {
+    "ok": false,
+    "error": "ops[0].sheet must match /^[\\w.-]+$/"
    }
   },
   {
@@ -7042,6 +7336,834 @@
        }
       ]
      }
+    }
+   ]
+  },
+  {
+   "name": "column and row sizes",
+   "doc": {
+    "sheets": [
+     {
+      "id": "s1",
+      "name": "Sheet1",
+      "rows": [
+       "r1",
+       "r2",
+       "r3",
+       "r4",
+       "r5"
+      ],
+      "cols": [
+       "c1",
+       "c2",
+       "c3"
+      ],
+      "cells": [
+       {
+        "row": "r1",
+        "col": "c1",
+        "value": 2
+       },
+       {
+        "row": "r2",
+        "col": "c1",
+        "value": 3
+       },
+       {
+        "row": "r3",
+        "col": "c1",
+        "value": "text"
+       },
+       {
+        "row": "r4",
+        "col": "c1",
+        "formula": "=SUM({{c1,r1:c1,r3}})"
+       },
+       {
+        "row": "r5",
+        "col": "c1",
+        "formula": "={{c1,r1}}/3"
+       }
+      ],
+      "colSizes": {
+       "c1": 150,
+       "c2": 5.5,
+       "gone": 80
+      },
+      "rowSizes": {
+       "r2": 999
+      }
+     }
+    ]
+   },
+   "snapshotEvery": 2,
+   "steps": [
+    {
+     "client": "a",
+     "send": {
+      "v": 1,
+      "type": "join",
+      "docId": "d1",
+      "clientId": "a",
+      "sinceSeq": 0
+     }
+    },
+    {
+     "client": "b",
+     "send": {
+      "v": 1,
+      "type": "join",
+      "docId": "d1",
+      "clientId": "b",
+      "sinceSeq": null
+     }
+    },
+    {
+     "client": "a",
+     "send": {
+      "v": 1,
+      "type": "submit",
+      "docId": "d1",
+      "clientId": "a",
+      "opId": "a1",
+      "baseSeq": 0,
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c1": 120.5,
+         "c2": null,
+         "zz": 5
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 20.5,
+         "r2": -3.5,
+         "r3": 1e+308
+        }
+       }
+      ]
+     }
+    },
+    {
+     "client": "a",
+     "send": {
+      "v": 1,
+      "type": "submit",
+      "docId": "d1",
+      "clientId": "a",
+      "opId": "a2",
+      "baseSeq": 1,
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "zz": 1
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s9",
+        "sizes": {
+         "r1": 30
+        }
+       }
+      ]
+     }
+    },
+    {
+     "client": "b",
+     "send": {
+      "v": 1,
+      "type": "submit",
+      "docId": "d1",
+      "clientId": "b",
+      "opId": "b1",
+      "baseSeq": 1,
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c3": 2000.5,
+         "c2": 19.5
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 399.5,
+         "r4": 33
+        }
+       }
+      ]
+     }
+    },
+    {
+     "client": "a",
+     "send": {
+      "v": 1,
+      "type": "submit",
+      "docId": "d1",
+      "clientId": "a",
+      "opId": "a3",
+      "baseSeq": 2,
+      "ops": [
+       {
+        "type": "deleteCols",
+        "sheet": "s1",
+        "ids": [
+         "c1"
+        ]
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": null
+        }
+       }
+      ]
+     }
+    },
+    {
+     "client": "a",
+     "send": {
+      "v": 1,
+      "type": "submit",
+      "docId": "d1",
+      "clientId": "a",
+      "opId": "a4",
+      "baseSeq": 3,
+      "ops": [
+       {
+        "type": "deleteRows",
+        "sheet": "s1",
+        "ids": [
+         "r4"
+        ]
+       },
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c2": null,
+         "c3": null
+        }
+       }
+      ]
+     }
+    },
+    {
+     "snapshot": true
+    },
+    {
+     "restart": true
+    },
+    {
+     "client": "c",
+     "send": {
+      "v": 1,
+      "type": "join",
+      "docId": "d1",
+      "clientId": "c",
+      "sinceSeq": null
+     }
+    },
+    {
+     "docAt": 1
+    },
+    {
+     "docAt": 3
+    },
+    {
+     "history": true
+    }
+   ],
+   "expected": [
+    {
+     "to": "b",
+     "message": {
+      "v": 1,
+      "type": "snapshot",
+      "docId": "d1",
+      "seq": 0,
+      "doc": {
+       "sheets": [
+        {
+         "id": "s1",
+         "name": "Sheet1",
+         "rows": [
+          "r1",
+          "r2",
+          "r3",
+          "r4",
+          "r5"
+         ],
+         "cols": [
+          "c1",
+          "c2",
+          "c3"
+         ],
+         "cells": [
+          {
+           "row": "r1",
+           "col": "c1",
+           "value": 2,
+           "computed": 2
+          },
+          {
+           "row": "r2",
+           "col": "c1",
+           "value": 3,
+           "computed": 3
+          },
+          {
+           "row": "r3",
+           "col": "c1",
+           "value": "text",
+           "computed": "text"
+          },
+          {
+           "row": "r4",
+           "col": "c1",
+           "formula": "=SUM({{c1,r1:c1,r3}})",
+           "computed": 5
+          },
+          {
+           "row": "r5",
+           "col": "c1",
+           "formula": "={{c1,r1}}/3",
+           "computed": 0.666666666666667
+          }
+         ],
+         "merges": [],
+         "colSizes": {
+          "c1": 150,
+          "c2": 20
+         },
+         "rowSizes": {
+          "r2": 400
+         }
+        }
+       ],
+       "names": [],
+       "styles": {}
+      }
+     }
+    },
+    {
+     "to": "a",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 1,
+      "clientId": "a",
+      "opId": "a1",
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c1": 121,
+         "c2": null
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 21,
+         "r2": 16,
+         "r3": 400
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "b",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 1,
+      "clientId": "a",
+      "opId": "a1",
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c1": 121,
+         "c2": null
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 21,
+         "r2": 16,
+         "r3": 400
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "a",
+     "message": {
+      "v": 1,
+      "type": "reject",
+      "docId": "d1",
+      "opId": "a2",
+      "reason": "conflict"
+     }
+    },
+    {
+     "to": "a",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 2,
+      "clientId": "b",
+      "opId": "b1",
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c3": 2000,
+         "c2": 20
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 400,
+         "r4": 33
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "b",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 2,
+      "clientId": "b",
+      "opId": "b1",
+      "ops": [
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c3": 2000,
+         "c2": 20
+        }
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": 400,
+         "r4": 33
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "a",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 3,
+      "clientId": "a",
+      "opId": "a3",
+      "ops": [
+       {
+        "type": "deleteCols",
+        "sheet": "s1",
+        "ids": [
+         "c1"
+        ]
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": null
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "b",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 3,
+      "clientId": "a",
+      "opId": "a3",
+      "ops": [
+       {
+        "type": "deleteCols",
+        "sheet": "s1",
+        "ids": [
+         "c1"
+        ]
+       },
+       {
+        "type": "resizeRows",
+        "sheet": "s1",
+        "sizes": {
+         "r1": null
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "a",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 4,
+      "clientId": "a",
+      "opId": "a4",
+      "ops": [
+       {
+        "type": "deleteRows",
+        "sheet": "s1",
+        "ids": [
+         "r4"
+        ]
+       },
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c2": null,
+         "c3": null
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "to": "b",
+     "message": {
+      "v": 1,
+      "type": "ops",
+      "docId": "d1",
+      "seq": 4,
+      "clientId": "a",
+      "opId": "a4",
+      "ops": [
+       {
+        "type": "deleteRows",
+        "sheet": "s1",
+        "ids": [
+         "r4"
+        ]
+       },
+       {
+        "type": "resizeCols",
+        "sheet": "s1",
+        "sizes": {
+         "c2": null,
+         "c3": null
+        }
+       }
+      ],
+      "changes": []
+     }
+    },
+    {
+     "snapshot": {
+      "seq": 4,
+      "doc": {
+       "sheets": [
+        {
+         "id": "s1",
+         "name": "Sheet1",
+         "rows": [
+          "r1",
+          "r2",
+          "r3",
+          "r5"
+         ],
+         "cols": [
+          "c2",
+          "c3"
+         ],
+         "cells": [],
+         "merges": [],
+         "rowSizes": {
+          "r2": 16,
+          "r3": 400
+         }
+        }
+       ],
+       "names": [],
+       "styles": {}
+      }
+     }
+    },
+    {
+     "to": "c",
+     "message": {
+      "v": 1,
+      "type": "snapshot",
+      "docId": "d1",
+      "seq": 4,
+      "doc": {
+       "sheets": [
+        {
+         "id": "s1",
+         "name": "Sheet1",
+         "rows": [
+          "r1",
+          "r2",
+          "r3",
+          "r5"
+         ],
+         "cols": [
+          "c2",
+          "c3"
+         ],
+         "cells": [],
+         "merges": [],
+         "rowSizes": {
+          "r2": 16,
+          "r3": 400
+         }
+        }
+       ],
+       "names": [],
+       "styles": {}
+      }
+     }
+    },
+    {
+     "docAt": {
+      "sheets": [
+       {
+        "id": "s1",
+        "name": "Sheet1",
+        "rows": [
+         "r1",
+         "r2",
+         "r3",
+         "r4",
+         "r5"
+        ],
+        "cols": [
+         "c1",
+         "c2",
+         "c3"
+        ],
+        "cells": [
+         {
+          "row": "r1",
+          "col": "c1",
+          "value": 2,
+          "computed": 2
+         },
+         {
+          "row": "r2",
+          "col": "c1",
+          "value": 3,
+          "computed": 3
+         },
+         {
+          "row": "r3",
+          "col": "c1",
+          "value": "text",
+          "computed": "text"
+         },
+         {
+          "row": "r4",
+          "col": "c1",
+          "formula": "=SUM({{c1,r1:c1,r3}})"
+         },
+         {
+          "row": "r5",
+          "col": "c1",
+          "formula": "={{c1,r1}}/3"
+         }
+        ],
+        "merges": [],
+        "colSizes": {
+         "c1": 121
+        },
+        "rowSizes": {
+         "r2": 16,
+         "r1": 21,
+         "r3": 400
+        }
+       }
+      ],
+      "names": [],
+      "styles": {}
+     }
+    },
+    {
+     "docAt": {
+      "sheets": [
+       {
+        "id": "s1",
+        "name": "Sheet1",
+        "rows": [
+         "r1",
+         "r2",
+         "r3",
+         "r4",
+         "r5"
+        ],
+        "cols": [
+         "c2",
+         "c3"
+        ],
+        "cells": [],
+        "merges": [],
+        "colSizes": {
+         "c3": 2000,
+         "c2": 20
+        },
+        "rowSizes": {
+         "r2": 16,
+         "r3": 400,
+         "r4": 33
+        }
+       }
+      ],
+      "names": [],
+      "styles": {}
+     }
+    },
+    {
+     "history": [
+      {
+       "seq": 1,
+       "clientId": "a",
+       "opId": "a1",
+       "ops": [
+        {
+         "type": "resizeCols",
+         "sheet": "s1",
+         "sizes": {
+          "c1": 121,
+          "c2": null
+         }
+        },
+        {
+         "type": "resizeRows",
+         "sheet": "s1",
+         "sizes": {
+          "r1": 21,
+          "r2": 16,
+          "r3": 400
+         }
+        }
+       ],
+       "changes": []
+      },
+      {
+       "seq": 2,
+       "clientId": "b",
+       "opId": "b1",
+       "ops": [
+        {
+         "type": "resizeCols",
+         "sheet": "s1",
+         "sizes": {
+          "c3": 2000,
+          "c2": 20
+         }
+        },
+        {
+         "type": "resizeRows",
+         "sheet": "s1",
+         "sizes": {
+          "r1": 400,
+          "r4": 33
+         }
+        }
+       ],
+       "changes": []
+      },
+      {
+       "seq": 3,
+       "clientId": "a",
+       "opId": "a3",
+       "ops": [
+        {
+         "type": "deleteCols",
+         "sheet": "s1",
+         "ids": [
+          "c1"
+         ]
+        },
+        {
+         "type": "resizeRows",
+         "sheet": "s1",
+         "sizes": {
+          "r1": null
+         }
+        }
+       ],
+       "changes": []
+      },
+      {
+       "seq": 4,
+       "clientId": "a",
+       "opId": "a4",
+       "ops": [
+        {
+         "type": "deleteRows",
+         "sheet": "s1",
+         "ids": [
+          "r4"
+         ]
+        },
+        {
+         "type": "resizeCols",
+         "sheet": "s1",
+         "sizes": {
+          "c2": null,
+          "c3": null
+         }
+        }
+       ],
+       "changes": []
+      }
+     ]
     }
    ]
   },

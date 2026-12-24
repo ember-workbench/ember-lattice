@@ -16,6 +16,8 @@ const set = (row, col, value, sheet = 's1') => ({ type: 'setCell', sheet, row, c
 const formula = (row, col, f, sheet = 's1') => ({ type: 'setCell', sheet, row, col, formula: f })
 const note = (row, col, text, sheet = 's1') => ({ type: 'setNote', sheet, row, col, note: text })
 const freeze = (rows, cols, sheet = 's1') => ({ type: 'freeze', sheet, rows, cols })
+const cols = (sizes, sheet = 's1') => ({ type: 'resizeCols', sheet, sizes })
+const rows = (sizes, sheet = 's1') => ({ type: 'resizeRows', sheet, sizes })
 const range = (r0, c0, r1, c1, sheet = 's1') => ({
   sheet,
   start: { row: r0, col: c0 },
@@ -170,6 +172,26 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'column and row sizes',
+    doc: {
+      sheets: [
+        { ...base().sheets[0], colSizes: { c1: 150, c2: 5.5, gone: 80 }, rowSizes: { r2: 999 } },
+      ],
+    },
+    snapshotEvery: 2,
+    steps: [
+      ...open('a'),
+      ...open('b', null),
+      submit('a', 'a1', [cols({ c1: 120.5, c2: null, zz: 5 }), rows({ r1: 20.5, r2: -3.5, r3: 1e308 })]),
+      submit('a', 'a2', [cols({ zz: 1 }), rows({ r1: 30 }, 's9')], 1),
+      submit('b', 'b1', [cols({ c3: 2000.5, c2: 19.5 }), rows({ r1: 399.5, r4: 33 })], 1),
+      submit('a', 'a3', [{ type: 'deleteCols', sheet: 's1', ids: ['c1'] }, rows({ r1: null })], 2),
+      submit('a', 'a4', [{ type: 'deleteRows', sheet: 's1', ids: ['r4'] }, cols({ c2: null, c3: null })], 3),
+      ...open('c', null),
+    ],
+    docAt: [1, 3, 5],
+  },
+  {
     name: 'notes and frozen panes',
     doc: {
       sheets: [
@@ -266,6 +288,17 @@ export const PARSE_CASES = [
   sub([freeze(true, 0)]),
   sub([freeze('1', 0)]),
   sub([{ type: 'freeze', sheet: 's1', rows: 1 }]),
+  sub([cols({ c1: 150.5, c2: null }), rows({ r1: 40, ['__proto__']: 30 })]),
+  sub([cols({})]),
+  sub([cols([100])]),
+  sub([rows(null)]),
+  sub([rows({ 'r 1': 40 })]),
+  sub([cols({ c1: '100' })]),
+  sub([cols({ c1: true })]),
+  sub([cols({ c1: [1] })]),
+  sub([{ type: 'resizeCols', sheet: 's1' }]),
+  sub([{ ...cols({ c1: 1 }), extra: 1 }]),
+  sub([cols({ c1: 1 }, 's 1')]),
   { v: 1, type: 'presence', docId: 'd1', cursor: { sheet: 's1', row: 'r1' }, selection: null, editing: null },
   { v: 1, type: 'presence', docId: 'd1', cursor: null, selection: null, editing: null },
 ]

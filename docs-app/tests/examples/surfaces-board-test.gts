@@ -15,18 +15,18 @@ module('Example | surfaces-board', function (hooks) {
     const board = BoardHarness.named(ember(), 'Orders by status')
     await assert.harness(board).isPresent()
     // One lane for each `<b.Lane>`, in template order.
-    assert.deepEqual(await board.lanes(), ['new', 'packed', 'shipped'])
+    await board.lanes().should.eql(['new', 'packed', 'shipped'])
     // The listbox of a lane has the `@label` of its declaration as its name.
     await assert.harness(ListHarness.named(ember(), 'Packed', 'listbox')).isPresent()
     // The `<:header>` block of the Shipped lane gives its title.
-    assert.strictEqual(await board.laneTitle('shipped'), 'Shipped 4 orders')
+    await board.laneTitle('shipped').should.equal('Shipped 4 orders')
 
     await board.keyboardMove('1', [' '])
     const live = await board.announcement()
     assert.true(live.startsWith('Picked up Order 1.'), live)
     await board.keyboardMove('1', ['ArrowRight', ' '])
-    assert.true((await board.cardsIn('packed')).includes('1'))
-    assert.false((await board.cardsIn('new')).includes('1'))
+    await board.cardsIn('packed').should.include('1')
+    await board.cardsIn('new').should.not.include('1')
     assert.true((await board.announcement()).startsWith('Dropped Order 1 in Packed'))
     await a11yAuditChecked()
   })

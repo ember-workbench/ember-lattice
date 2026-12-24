@@ -2,7 +2,7 @@
 
 A Lattice `DataSource` over `fetch` and the Lattice wire protocol.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

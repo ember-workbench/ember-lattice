@@ -2,7 +2,10 @@
 // that opens at the last read message (plan 5.2, decision 18).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { CursorRowModel } from '@ember-lattice/data'
@@ -11,8 +14,9 @@ import { KeptModel, peopleSource, serverFeatures } from 'test-app/data/fixtures'
 
 const ROW_H = 32
 const SCROLLER = '.lt-scroller'
-const nameIn = (ariaRow: number) =>
-  find(`.lt-row[aria-rowindex="${ariaRow}"] [data-column-id="name"]`)?.textContent?.trim()
+const grid = () => GridHarness.named(ember(), 'People')
+/** The name in a body row (0-based), or null when the row is not rendered. */
+const nameIn = (rowIndex: number) => grid().cellText(rowIndex, 'name')
 
 module('Data | cursor row model', function (hooks) {
   setupRenderingTest(hooks)
@@ -44,8 +48,9 @@ module('Data | cursor row model', function (hooks) {
     assert.deepEqual(source.requests[0]?.range, { after: '[99]', limit: 20 })
     assert.deepEqual(source.requests[1]?.range, { before: '[100]', limit: 20 })
     assert.deepEqual(source.requests[2]?.range, { before: '[80]', limit: 20 })
-    assert.strictEqual(nameIn(2), 'Person 0')
-    assert.dom('.lt-grid').hasAria('rowcount', '-1', 'rows after the last block can come')
+    await nameIn(0).should.equal('Person 0')
+    // Rows after the last block can come.
+    await grid().ariaRowCount().should.equal(-1)
 
     await scrollTo(SCROLLER, 0, 110 * ROW_H)
     await waitUntil(() => model.idle && model.rowAt(130) !== undefined)
@@ -53,7 +58,7 @@ module('Data | cursor row model', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('an add at the end of a list with no more rows appends the row', async function (assert) {
+  test('an add at the end of a list with no more rows appends the row', async function () {
     const source = peopleSource(5)
     source.auto = true
     const kept = new KeptModel(CursorRowModel.forGrid({ source, blockSize: 20 }))
@@ -71,12 +76,13 @@ module('Data | cursor row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(6) === 'Person 4')
-    assert.dom('.lt-grid').hasAria('rowcount', '6', 'both ends are known')
+    await until(async () => (await nameIn(4)) === 'Person 4')
+    // Both ends are known.
+    await grid().rowCount().should.equal(5)
     model.applyTransaction({ v: 1, add: [{ id: 5, name: 'New', team: 'red', salary: 1 }] })
     await settled()
-    assert.strictEqual(nameIn(7), 'New')
-    assert.dom('.lt-grid').hasAria('rowcount', '7')
+    await nameIn(5).should.equal('New')
+    await grid().rowCount().should.equal(6)
     await a11yAuditChecked()
   })
 
@@ -98,14 +104,14 @@ module('Data | cursor row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(2) === 'Person 0')
+    await until(async () => (await nameIn(0)) === 'Person 0')
     for (let i = 0; i < 6 && model.rowCount === null; i++) {
       await scrollTo(SCROLLER, 0, 200 * ROW_H)
       await waitUntil(() => model.idle)
     }
     await scrollTo(SCROLLER, 0, 200 * ROW_H)
-    await waitUntil(() => nameIn(101) === 'Person 99')
-    assert.dom('.lt-grid').hasAria('rowcount', '101')
+    await until(async () => (await nameIn(99)) === 'Person 99')
+    await grid().rowCount().should.equal(100)
     const after = source.requests.filter(r => 'limit' in r.range).length
     assert.true(after <= 5, `${after} requests`)
     await a11yAuditChecked()

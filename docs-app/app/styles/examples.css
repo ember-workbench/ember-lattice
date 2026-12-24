@@ -89,6 +89,20 @@
     gap: 1rem;
     padding: 0.5rem 0.75rem;
   }
+
+  /* The rows of the diff example: a file row is taller than a line row. */
+  .demo-diff-file {
+    display: block;
+    padding: 0.6rem 0.75rem;
+    font-weight: 600;
+    background: var(--muted);
+  }
+
+  .demo-diff-line {
+    display: block;
+    padding: 0.15rem 0.75rem;
+    font: 0.8rem/1.2 var(--font-mono, monospace);
+  }
 }
 
 /*
@@ -102,6 +116,11 @@
   block-size: 100%;
   box-sizing: border-box;
   overflow-x: auto;
+}
+
+/* A swimlane cell of the guide holds one or two cards. */
+.demo-board .lt-board[data-swimlanes] {
+  --lt-board-swimlane-list-block-size: 4.5rem;
 }
 
 /* The demos (guide/demos): a Joinery card around each surface. */

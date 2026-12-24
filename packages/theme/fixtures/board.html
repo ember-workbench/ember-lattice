@@ -3,7 +3,11 @@
   A static copy of the board DOM in docs/prd/2026-12-01-m3-list-board-contract/index.html sections 2 and 6, for the
   theme tests: three lanes (each a listbox of cards), a picked-up card with the focus, a drop
   line in the second lane and the drag preview under the pointer.
-  Query parameters: dark, dir=rtl.
+  With `gap`, the board has `@dropPlace='gap'`: a slot in the second lane (no drop line), the
+  first card of the first lane is the source of the drag, and the second lane is the drop target.
+  With `nested`, the first card of the second lane holds a list: the DOM of a `LatticeList` in a
+  card.
+  Query parameters: dark, dir=rtl, gap, nested.
 -->
 <html lang="en">
   <head>
@@ -52,7 +56,9 @@
         { key: 'done', label: 'Done', count: 0 },
       ]
       const height = 44
+      const gap = params.has('gap')
       const board = el('div', 'lt-board', { role: 'region', 'aria-label': 'Issues by status' })
+      if (gap) board.setAttribute('data-drop-place', 'gap')
       for (const lane of lanes) {
         const titleId = `lane-${lane.key}`
         const group = el('div', 'lt-board-lane', {
@@ -90,14 +96,40 @@
             { transform: `translateY(${i * height}px)` },
           )
           item.append(card(`Issue ${lane.key}-${i + 1}`))
+          if (params.has('nested') && lane.key === 'doing' && i === 0) {
+            // A list in a card: the gap of the lane must not change it.
+            const inner = el('div', 'lt-list-root nested')
+            const innerList = el('div', 'lt-list', { role: 'list', 'aria-label': 'Steps' })
+            const innerScroller = el('div', 'lt-list-scroller')
+            const innerSizer = el('div', 'lt-list-sizer', {}, { blockSize: '20px' })
+            innerScroller.append(innerSizer)
+            innerList.append(innerScroller)
+            inner.append(innerList)
+            item.firstElementChild.append(inner)
+          }
+          if (gap && lane.key === 'todo' && i === 0)
+            item.firstElementChild.setAttribute('data-drag-source', '')
           sizer.append(item)
         }
         scroller.append(sizer)
         list.append(scroller)
         root.append(list)
         group.append(title, root)
-        if (lane.key === 'doing')
+        if (lane.key === 'doing' && !gap)
           group.append(el('div', 'lt-board-drop-line', {}, { insetBlockStart: '120px' }))
+        if (lane.key === 'doing' && gap) {
+          // The inline styles that LatticeBoard sets during a drag with the gap.
+          group.setAttribute('data-drop-target', '')
+          group.style.setProperty('--lt-board-gap', '44px')
+          group.append(
+            el(
+              'div',
+              'lt-board-drop-slot',
+              {},
+              { left: '0px', top: '80px', inlineSize: '200px', blockSize: '44px' },
+            ),
+          )
+        }
         board.append(group)
       }
       const live = el('div', 'lt-board-live', { 'aria-live': 'assertive' })

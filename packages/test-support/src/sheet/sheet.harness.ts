@@ -96,6 +96,69 @@ export class SheetHarness extends ComponentHarness {
     return this.#grid.cell(rowIndex, column)
   }
 
+  /** The width in CSS px of a column, by its letters (for example `B`). */
+  async columnWidth(column: string): Promise<number> {
+    return this.#grid.header(column).width()
+  }
+
+  /**
+   * Drags the separator of a column (by its letters) until the column is `width` CSS px wide, in
+   * `steps` pointer moves. With `@collab`, the other users see each step. In-page only.
+   */
+  async resizeColumn(column: string, width: number, steps = 1): Promise<void> {
+    await this.#grid.header(column).resizeTo(width, steps)
+  }
+
+  /** The height in CSS px of a row, by its row number (1 for the first row). */
+  async rowHeight(row: number): Promise<number> {
+    return (await this.#rowElement(row)).offsetHeight
+  }
+
+  /** The height in CSS px of a cell: a merge is as high as its rows. */
+  async cellHeight(ref: string): Promise<number> {
+    return (await this.#cellElement(ref)).offsetHeight
+  }
+
+  /**
+   * Drags the separator on the row header of a row (by its row number) until the row is
+   * `height` CSS px high, in `steps` pointer moves. With `@collab`, the other users see each
+   * step. In-page only.
+   */
+  async resizeRow(row: number, height: number, steps = 1): Promise<void> {
+    const element = await this.#rowElement(row)
+    const handle = element.querySelector<HTMLElement>('[role="separator"]')
+    if (!handle) throw new Error(`${PREFIX} the row ${row} has no resize separator.`)
+    const scale =
+      element.offsetHeight > 0 ? element.getBoundingClientRect().height / element.offsetHeight : 1
+    const dy = (height - element.offsetHeight) * scale
+    const box = handle.getBoundingClientRect()
+    const y = Math.round(box.top + box.height / 2)
+    const init: PointerEventInit = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: 0,
+      clientX: Math.round(box.left + box.width / 2),
+    }
+    handle.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientY: y, buttons: 1 }))
+    for (let i = 1; i <= steps; i++) {
+      const clientY = y + (dy * i) / steps
+      handle.dispatchEvent(new PointerEvent('pointermove', { ...init, clientY, buttons: 1 }))
+    }
+    handle.dispatchEvent(new PointerEvent('pointerup', { ...init, clientY: y + dy, buttons: 0 }))
+    await this.self.waitFor('visible')
+  }
+
+  async #rowElement(row: number): Promise<HTMLElement> {
+    const cell = await this.#cellElement(`A${row}`)
+    const element = cell.closest<HTMLElement>('[role="row"]')
+    if (!element) throw new Error(`${PREFIX} the row ${row} is not rendered.`)
+    return element
+  }
+
   /** The text of the cell that a reader gets: the value, without the labels of other users. */
   async text(ref: string): Promise<string> {
     return readText(await this.#cellElement(ref))

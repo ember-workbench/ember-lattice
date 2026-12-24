@@ -2,7 +2,7 @@
 
 The styles for the Lattice grid, list, board, editing, UI components and charts. They use the Joinery tokens, so all Joinery themes and the
 dark mode of Joinery work with no more configuration. Part of
-[Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+[Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Load the CSS
 
@@ -130,6 +130,12 @@ The editing DOM is in `docs/prd/2026-12-01-m2-grid-contract/index.html` section 
 
 - A cell in a range (`.lt-cell[aria-selected="true"]`) shows `--lt-range-bg` over the row
   background. Pinned cells stay opaque. With no range, the active cell is a range of one cell.
+- A drag does not select page text. A grid with cell ranges has `aria-selected` on each body
+  cell, and these cells have `user-select: none`. Thus a drag selects cells. Each header cell
+  has `user-select: none` too, in all grids: a click sorts, and a drag moves the column. An
+  input, a textarea or an editable element in these cells keeps its text selection. The editor
+  is in the overlay, so its text stays selectable. In a grid with no cell ranges, a drag on the
+  body cells selects text, as before.
 - The range has no border yet. The Grid does not tell which edges of a range a cell is on. When
   it sets them, the theme can add `--lt-range-border` lines on those edges.
 - `.lt-fill-handle` is an 8px square on the block-end, inline-end corner of its cell, with a

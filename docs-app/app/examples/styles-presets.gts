@@ -1,7 +1,6 @@
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
-import { on } from '@ember/modifier'
-import { ToggleGroup } from '@ember-joinery/ember'
+import { Checkbox, Label, ToggleGroup } from '@ember-joinery/ember'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { makeOrders, money } from './data/orders.ts'
 import type { Order } from './data/orders.ts'
@@ -22,7 +21,7 @@ export default class StylesPresets extends Component {
   pickBorders = (value: string) => {
     if (value) this.borders = value
   }
-  toggleZebra = (event: Event) => (this.zebra = (event.target as HTMLInputElement).checked)
+  setZebra = (checked: boolean | 'indeterminate') => (this.zebra = checked === true)
 
   <template>
     <div class='demo'>
@@ -53,8 +52,12 @@ export default class StylesPresets extends Component {
           <g.Item @value='rows'>Rows</g.Item>
           <g.Item @value='cells'>Cells</g.Item>
         </ToggleGroup>
-        <label><input type='checkbox' data-test-zebra {{on 'change' this.toggleZebra}} />
-          Zebra</label>
+        <Label><Checkbox
+            @checked={{this.zebra}}
+            @onCheckedChange={{this.setZebra}}
+            data-test-zebra
+          />
+          Zebra</Label>
       </div>
       <div class='demo-frame'>
         {{! The presets are data attributes on .lt-grid. The density also sets the row height. }}

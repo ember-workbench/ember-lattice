@@ -1,37 +1,43 @@
 {
   "name": "ember-lattice",
-  "version": "1.1.1",
-  "description": "The Lattice CLI: copy a Grid, List, Board or Sheet preset into your Ember app.",
+  "version": "1.6.0",
+  "description": "Copy the Lattice components (Grid, List, Board, Sheet and their parts) into your Ember app, and update them: shadcn's `add`, for Ember.",
   "keywords": [
     "ember",
     "data-grid",
     "table",
     "spreadsheet",
+    "shadcn",
     "cli"
   ],
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/guide/start/copy.md",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "bin": {
     "ember-lattice": "./bin/ember-lattice.mjs"
   },
+  "exports": {
+    ".": "./lib/copy.mjs"
+  },
   "files": [
     "bin",
+    "lib",
+    "registry",
     "README.md",
     "CHANGELOG.md",
     "LICENSE.md",
     "NOTICE"
   ],
   "scripts": {
-    "build": "true",
-    "prepack": "node ../../scripts/legal-files.mjs .",
+    "build": "node lib/build-registry.mjs",
+    "prepack": "node ../../scripts/legal-files.mjs . && node lib/build-registry.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "publishConfig": {

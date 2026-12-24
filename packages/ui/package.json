@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/ui",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Grid chrome for Lattice: column and context menus, the side bar and tool panels, filter UIs, the advanced filter builder, status bar, toolbar and find.",
   "keywords": [
     "ember-addon",
@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/ui"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "exports": {
     ".": {
       "types": "./declarations/index.d.ts",

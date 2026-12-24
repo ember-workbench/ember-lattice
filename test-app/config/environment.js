@@ -4,8 +4,8 @@ module.exports = function (environment) {
   const ENV = {
     modulePrefix: 'test-app',
     environment,
-    // `pnpm demo:build` builds the playground for joegaudet.com/ember-lattice/demo/.
-    rootURL: process.env.LATTICE_DEMO ? '/ember-lattice/demo/' : '/',
+    // `pnpm demo:build` builds the playground for ember-workbench.dev/lattice/demo/.
+    rootURL: process.env.LATTICE_DEMO ? '/lattice/demo/' : '/',
     // Pages has no SPA fallback, so the demo uses hash URLs.
     locationType: process.env.LATTICE_DEMO ? 'hash' : 'history',
     EmberENV: {

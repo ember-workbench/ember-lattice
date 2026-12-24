@@ -3,7 +3,7 @@
 A Lattice `DataSource` for a server that speaks the AG Grid server-side row model (SSRM)
 protocol. Use it to move an AG Grid app to Lattice and keep the server as it is.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 

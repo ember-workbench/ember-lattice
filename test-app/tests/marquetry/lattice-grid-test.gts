@@ -2,7 +2,9 @@
 // Marquetry renderer shows it as a LatticeGrid.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, render, settled } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { tracked } from '@glimmer/tracking'
 import { Render } from '@ember-marquetry/ember'
 import type { Spec } from '@ember-marquetry/core'
@@ -43,7 +45,7 @@ module('Marquetry | LatticeGrid', function (hooks) {
     )
   })
 
-  test('a spec renders as a sortable grid with the rows of the spec', async function (assert) {
+  test('a spec renders as a sortable grid with the rows of the spec', async function () {
     const rows = [
       { id: 'inv-1', amount: 30 },
       { id: 'inv-2', amount: 10 },
@@ -55,24 +57,23 @@ module('Marquetry | LatticeGrid', function (hooks) {
         <Render @spec={{doc}} @catalog={{latticeCatalog}} @registry={{latticeRegistry}} />
       </template>,
     )
-    assert.dom('[role="grid"]').hasAria('label', 'Invoices')
-    assert.dom('[role="columnheader"]').exists({ count: 2 })
-    assert.dom('.lt-body .lt-row[data-row-id="inv-1"]').exists()
-    const amounts = () =>
-      [...document.querySelectorAll('.lt-body .lt-row [data-column-id="amount"]')].map(cell =>
-        cell.textContent?.trim(),
-      )
-    assert.deepEqual(amounts(), ['30', '10', '20'])
+    const grid = GridHarness.named(ember(), 'Invoices')
+    await grid.should.not.be.absent()
+    await grid.headers().count.should.equal(2)
+    await grid.renderedRowIds().should.include('inv-1')
+    await grid.columnTexts('amount').should.eql(['30', '10', '20'])
     // A number column sorts descending first, as in TanStack Table.
-    await click('.lt-header-cell[data-column-id="amount"]')
-    assert.dom('.lt-header-cell[data-column-id="amount"]').hasAria('sort', 'descending')
-    assert.deepEqual(amounts(), ['30', '20', '10'], 'a click on the header sorts the column')
-    await click('.lt-header-cell[data-column-id="amount"]')
-    assert.deepEqual(amounts(), ['10', '20', '30'], 'a second click sorts it ascending')
+    await grid.header('Amount').toggleSort()
+    await grid.header('Amount').sort.should.equal('descending')
+    // A click on the header sorts the column.
+    await grid.columnTexts('amount').should.eql(['30', '20', '10'])
+    await grid.header('Amount').toggleSort()
+    // A second click sorts it ascending.
+    await grid.columnTexts('amount').should.eql(['10', '20', '30'])
     await a11yAuditChecked()
   })
 
-  test('the sort stays when the model streams more rows', async function (assert) {
+  test('the sort stays when the model streams more rows', async function () {
     class Stream {
       @tracked spec = spec([
         { id: 'inv-1', amount: 30 },
@@ -85,9 +86,9 @@ module('Marquetry | LatticeGrid', function (hooks) {
         <Render @spec={{stream.spec}} @catalog={{latticeCatalog}} @registry={{latticeRegistry}} />
       </template>,
     )
-    const header = '.lt-header-cell[data-column-id="amount"]'
-    await click(header)
-    assert.dom(header).hasAria('sort', 'descending')
+    const grid = GridHarness.named(ember(), 'Invoices')
+    await grid.header('Amount').toggleSort()
+    await grid.header('Amount').sort.should.equal('descending')
 
     stream.spec = spec([
       { id: 'inv-1', amount: 30 },
@@ -96,13 +97,10 @@ module('Marquetry | LatticeGrid', function (hooks) {
       { id: 'inv-4', amount: 20 },
     ])
     await settled()
-    assert.dom(header).hasAria('sort', 'descending', 'the sort is the same')
-    const amounts = [...document.querySelectorAll('.lt-body .lt-row [data-column-id="amount"]')]
-    assert.deepEqual(
-      amounts.map(cell => cell.textContent?.trim()),
-      ['50', '30', '20', '10'],
-      'the new rows are in the sorted order',
-    )
+    // The sort is the same.
+    await grid.header('Amount').sort.should.equal('descending')
+    // The new rows are in the sorted order.
+    await grid.columnTexts('amount').should.eql(['50', '30', '20', '10'])
     await a11yAuditChecked()
   })
 })

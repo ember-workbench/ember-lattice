@@ -15,7 +15,7 @@ mostly a change of the template.
 | `<DataTable>` and Joinery `<Table>` markup | `LatticeGrid`                                                 |
 | `FlexRender` and `flexComponent(Cell)`     | `@format`, a `<:cell>` block, or a component as `@cell`       |
 | `DataTableHarness`                         | `GridHarness` (`@ember-lattice/test-support`)                 |
-| A `<table>` with all rows in the DOM       | A virtual `role="grid"` with only the rows in view            |
+| An HTML table with all rows in the DOM     | A virtual `role="grid"` with only the rows in view            |
 | No keyboard model of its own               | The APG grid keyboard: one tab stop, arrow keys               |
 
 The table options become arguments of the grid. `data` is `@data`, `getRowId` is `@getRowId`,

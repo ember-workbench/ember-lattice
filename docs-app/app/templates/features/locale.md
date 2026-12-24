@@ -245,6 +245,7 @@ map agree.
 | `grid.loading`                         | `Loading…`                                                                 |
 | `grid.noRows`                          | `No rows`                                                                  |
 | `grid.resizeColumn`                    | `Resize {column}`                                                          |
+| `grid.resizeRow`                       | `Resize row {row}`                                                         |
 | `grid.editRow`                         | `Edit row {row}`                                                           |
 | `grid.selectRow`                       | `Select row`                                                               |
 | `grid.selectedHeader`                  | `Selected`                                                                 |
@@ -258,3 +259,8 @@ map agree.
 | `board.moveCanceledRemoved`            | `Move canceled. {card} is not on the board.`                               |
 | `board.pickedUp`                       | `Picked up {card}. Use the arrow keys to move it.`                         |
 | `board.moved`                          | `{card}: {lane}, position {position} of {total}.`                          |
+| `board.cell`                           | `{lane}, {swimlane}`                                                       |
+| `timeline.items`                       | `Item`                                                                     |
+| `timeline.axis`                        | `Position`                                                                 |
+| `timeline.bar`                         | `{label}: {description}`                                                   |
+| `timeline.span`                        | `{start} to {end}`                                                         |

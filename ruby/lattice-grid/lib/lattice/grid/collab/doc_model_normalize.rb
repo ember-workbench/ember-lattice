@@ -11,7 +11,8 @@ module Lattice
           "deleteRows" => :fit_delete, "deleteCols" => :fit_delete, "setFormat" => :fit_area,
           "setStyle" => :fit_area, "merge" => :fit_area, "unmerge" => :fit_area, "setName" => :itself_op,
           "addSheet" => :fit_add_sheet, "removeSheet" => :fit_remove_sheet, "renameSheet" => :fit_rename_sheet,
-          "setNote" => :fit_note, "freeze" => :fit_freeze
+          "setNote" => :fit_note, "freeze" => :fit_freeze,
+          "resizeCols" => :fit_resize, "resizeRows" => :fit_resize
         }.freeze
 
         # The op as the server applies it now, or nil when it must drop.

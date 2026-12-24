@@ -2,7 +2,9 @@
 // not depend on `@ember-lattice/column-types`, so the types here are small stand-ins of its shape.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { fillIn, find, findAll, focus, render, triggerKeyEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridEditHarness } from '@ember-lattice/test-support'
 import { constructTable } from '@ember-lattice/core'
 import type { ColumnDef } from '@ember-lattice/core'
 import { LatticeGrid } from '@ember-lattice/ember'
@@ -75,10 +77,6 @@ const columns: Array<ColumnDef<typeof editFeatures, Task>> = [
   { id: 'note', header: 'Note', accessorKey: 'note', meta: { columnType: numberType } },
 ]
 
-const cell = (column: string) => find(`.lt-body [data-column-id="${column}"]`)!
-const control = () => find('.lt-overlay .lt-editor .fw-control') as HTMLInputElement | null
-const key = (target: Element, k: string) => triggerKeyEvent(target, 'keydown', k)
-
 module('Editing | typed editors', function (hooks) {
   setupRenderingTest(hooks)
 
@@ -99,37 +97,34 @@ module('Editing | typed editors', function (hooks) {
         <LatticeGrid @table={{table}} @label="Tasks" @rowHeight={{32}} @editing={{editing}} />
       </template>,
     )
-    await focus(cell('qty'))
-    await key(cell('qty'), '7')
-    assert.dom(control()!).hasAttribute('type', 'number', 'a number type: the number control')
-    await key(control()!, 'Enter')
+    const grid = GridEditHarness.named(ember(), 'Tasks')
+    await grid.openEditor(0, 'qty', '7')
+    const qty = grid.editor('qty')
+    assert.strictEqual(await qty.attribute('type'), 'number', 'a number type: the number control')
+    await grid.pressInEditor('Enter')
     assert.deepEqual(saved, [7], 'the typed key reads through the type parse')
 
-    await focus(cell('status'))
-    await key(cell('status'), 'Enter')
-    assert.dom('.lt-overlay select.fw-control').exists('an enum type: a select')
-    assert.deepEqual(
-      findAll('.lt-overlay option').map(o => o.textContent?.trim()),
-      ['', 'Open', 'On hold'],
-      'the options are the type values, with the type labels',
-    )
-    await key(control()!, 'Escape')
+    await grid.openEditor(0, 'status')
+    // An enum type: a select. The options are the type values, with the type labels.
+    await grid.editorOptions().should.eql(['', 'Open', 'On hold'])
+    await grid.pressInEditor('Escape')
 
-    await focus(cell('done'))
-    await key(cell('done'), 'Enter')
-    assert.dom('.lt-overlay input[type="checkbox"]').isChecked('a boolean type: a checkbox')
-    await key(control()!, 'Escape')
+    await grid.openEditor(0, 'done')
+    const done = grid.editor('done')
+    assert.strictEqual(await done.attribute('type'), 'checkbox')
+    assert.true(await done.isChecked(), 'a boolean type: a checkbox')
+    await grid.pressInEditor('Escape')
 
-    await focus(cell('due'))
-    await key(cell('due'), 'Enter')
-    assert.dom(control()!).hasAttribute('type', 'date', 'a date type: the date control')
-    assert.dom(control()!).hasValue('2026-03-04', 'a Date value shows as ISO date text')
+    await grid.openEditor(0, 'due')
+    const due = grid.editor('due')
+    assert.strictEqual(await due.attribute('type'), 'date', 'a date type: the date control')
+    assert.strictEqual(await due.inputValue(), '2026-03-04', 'a Date value shows as ISO date text')
     await a11yAuditChecked()
-    await key(control()!, 'Escape')
+    await grid.pressInEditor('Escape')
 
-    await focus(cell('note'))
-    await key(cell('note'), 'Enter')
-    assert.dom('.lt-overlay .lt-editor').doesNotExist('no editable: no edit')
+    await grid.openEditor(0, 'note')
+    // No editable: no edit.
+    await grid.isEditorOpen().should.be.false()
   })
   test('a money type gets a text input with the plain text, and the input reads through the type', async function (assert) {
     interface Price {
@@ -173,11 +168,13 @@ module('Editing | typed editors', function (hooks) {
         <LatticeGrid @table={{table}} @label="Lines" @rowHeight={{32}} @editing={{editing}} />
       </template>,
     )
-    await focus(cell('price'))
-    await key(cell('price'), 'Enter')
-    assert.dom(control()!).hasAttribute('type', 'text').hasValue('12.50', 'the plain text')
-    await fillIn(control()!, '13.25')
-    await key(control()!, 'Enter')
+    const grid = GridEditHarness.named(ember(), 'Lines')
+    await grid.openEditor(0, 'price')
+    const price = grid.editor('price')
+    assert.strictEqual(await price.attribute('type'), 'text')
+    assert.strictEqual(await price.inputValue(), '12.50', 'the plain text')
+    await price.fill('13.25')
+    await grid.pressInEditor('Enter')
     assert.deepEqual(
       saved,
       [{ amount: '13.25', currency: 'USD' }],

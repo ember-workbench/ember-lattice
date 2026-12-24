@@ -2,9 +2,11 @@ import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
+import { htmlSafe } from '@ember/template'
 import { waitForPromise } from '@ember/test-waiters'
 import { APIDocs, CommentQuery, ComponentSignature, typedocLoader } from 'kolay'
 import { indexPackage, type ApiExport, type ApiModule, type Reflection } from '../api-reference.ts'
+import { highlight } from '../highlight.ts'
 
 interface PackageReferenceSignature {
   Element: HTMLDivElement
@@ -32,6 +34,44 @@ function load(context: object, packageName: string): Promise<ApiModule[]> {
 }
 
 const MORE = 6
+
+interface ImportLineSignature {
+  Args: {
+    /** The import line, in TypeScript. */
+    code: string
+  }
+}
+
+/**
+ * The import line of an open module. The plain line shows at once, so the module opens at once.
+ * When Shiki is ready, the highlighted line replaces it, with the same class and text.
+ */
+class ImportLine extends Component<ImportLineSignature> {
+  @tracked highlighted = ''
+
+  constructor(owner: unknown, args: ImportLineSignature['Args']) {
+    super(owner as never, args)
+    void waitForPromise(this.load())
+  }
+
+  async load() {
+    const html = await highlight(this.args.code, 'typescript', 'api-import')
+    if (!this.isDestroying) this.highlighted = html
+  }
+
+  // Shiki output for names in this repository: trusted.
+  get html() {
+    return htmlSafe(this.highlighted)
+  }
+
+  <template>
+    {{#if this.highlighted}}
+      {{this.html}}
+    {{else}}
+      <pre class='api-import'><code>{{@code}}</code></pre>
+    {{/if}}
+  </template>
+}
 
 /**
  * A package's API, generated from its type declarations: each entry point, each a disclosure
@@ -117,7 +157,7 @@ export class PackageReference extends Component<PackageReferenceSignature> {
             </summary>
             {{#if (this.isOpen module)}}
               <div class='api-module-body'>
-                <pre class='api-import'><code>{{this.importLine module}}</code></pre>
+                <ImportLine @code={{this.importLine module}} />
                 {{#each module.exports as |entry|}}
                   <section class='api-export' data-test-api-export={{entry.name}}>
                     <h3 class='api-export-name'>

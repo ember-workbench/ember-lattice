@@ -170,8 +170,8 @@ test('ci.yml runs the cross-browser checks in Chromium, Firefox and WebKit', () 
 
 test('pages.yml builds the guide, the stories and the Joinery tokens, then checks the links', () => {
   const source = read('pages.yml')
-  const deploy = job(source, 'deploy')
-  const runs = [...deploy.matchAll(/^ {6}- run: (.+)$/gm)].map(match => match[1])
+  const build = job(source, 'build')
+  const runs = [...build.matchAll(/^ {6}- run: (.+)$/gm)].map(match => match[1])
   assert.deepEqual(runs, [
     'pnpm install --frozen-lockfile',
     'pnpm build',
@@ -180,12 +180,24 @@ test('pages.yml builds the guide, the stories and the Joinery tokens, then check
     'pnpm site:check',
   ])
   // The link check runs before the upload, so a broken site never deploys.
-  assert.ok(deploy.indexOf('pnpm site:check') < deploy.indexOf('upload-pages-artifact'))
-  assert.match(deploy, /path: docs\/site$/m)
+  assert.ok(build.indexOf('pnpm site:check') < build.indexOf('upload-pages-artifact'))
+  assert.match(build, /path: docs\/site$/m)
+  // The deploy is a second job, so the artifact is ready when it starts. It tries one more
+  // time after a wait, so a short refusal from Pages needs no re-run by hand.
+  const deploy = job(source, 'deploy')
+  assert.match(deploy, /^ {4}needs: build$/m)
+  assert.match(deploy, /- id: deployment\n {8}continue-on-error: true\n/)
+  assert.match(deploy, /- id: retry\n {8}if: steps\.deployment\.outcome == 'failure'\n/)
   const paths = block(source, 'on')
   const watched = ['docs/site/**', 'docs-app/**', 'test-app/**', 'scripts/site-*.mjs']
-  // The skillsaw knowledge base: site:build copies it into docs/site/docs.
-  watched.push('docs/adr/**', 'docs/prd/**', 'docs/index.html')
+  // The skillsaw knowledge base: site:docs writes it as one bundle into docs/site/docs.
+  watched.push(
+    'docs/adr/**',
+    'docs/prd/**',
+    'docs/index.html',
+    'docs/tree.json',
+    '.skillsaw/config.json',
+  )
   for (const path of watched) {
     assert.ok(paths.includes(`- '${path}'`), path)
   }
@@ -201,7 +213,7 @@ test('site:build puts the Jig stories in docs/site/stories and the knowledge bas
   )
   assert.equal(
     scripts['site:docs'],
-    'rm -rf docs/site/docs && mkdir -p docs/site/docs && cp -R docs/adr docs/prd docs/index.html docs/site/docs/',
+    'npx -y @skillsaw/cli@0.6 publish tree --assets files --out docs/site/docs',
   )
   assert.equal(scripts['site:css'], 'node scripts/site-css.mjs')
   assert.equal(scripts['site:check'], 'node scripts/site-links.mjs')

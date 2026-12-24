@@ -10,7 +10,8 @@ module Lattice
           "deleteRows" => :delete, "deleteCols" => :delete, "setFormat" => :set_format,
           "setStyle" => :set_style, "merge" => :merge, "unmerge" => :merge, "setName" => :set_name,
           "addSheet" => :add_sheet, "removeSheet" => :remove_sheet, "renameSheet" => :rename_sheet,
-          "setNote" => :set_note, "freeze" => :freeze_op
+          "setNote" => :set_note, "freeze" => :freeze_op,
+          "resizeCols" => :resize_op, "resizeRows" => :resize_op
         }.freeze
 
         private

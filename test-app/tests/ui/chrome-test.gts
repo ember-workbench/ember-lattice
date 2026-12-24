@@ -2,6 +2,7 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render, settled } from '@ember/test-helpers'
+import { createQuery, role } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { FindBar, FindModel, SideBar, StatusBar, Toolbar } from '@ember-lattice/ui'
 import {
@@ -41,17 +42,19 @@ module('UI | side bar', function (hooks) {
       </template>,
     )
     const sideBar = new SideBarHarness(ember())
-    assert.strictEqual(await sideBar.label(), 'Tool panels')
-    assert.deepEqual(await sideBar.tabs(), ['Columns', 'Filters'])
-    assert.strictEqual(await sideBar.openPanel(), null, 'closed at first')
+    await sideBar.label().should.equal('Tool panels')
+    await sideBar.tabs().should.eql(['Columns', 'Filters'])
+    // Closed at first.
+    await sideBar.openPanel().should.be.null()
     await sideBar.toggle('Columns')
-    assert.strictEqual(await sideBar.openPanel(), 'Columns')
+    await sideBar.openPanel().should.equal('Columns')
     assert.strictEqual(await sideBar.columns().count(), 1, 'the columns tree')
     await sideBar.toggle('Filters')
-    assert.true(await sideBar.filters().hasFilter('Customer'))
-    assert.true(await sideBar.filters().hasFilter('City'))
+    await sideBar.filters().hasFilter('Customer').should.be.true()
+    await sideBar.filters().hasFilter('City').should.be.true()
     await sideBar.toggle('Filters')
-    assert.strictEqual(await sideBar.openPanel(), null, 'a second click closes it')
+    // A second click closes it.
+    await sideBar.openPanel().should.be.null()
     await a11yAuditChecked()
   })
 })
@@ -60,7 +63,7 @@ module('UI | status bar', function (hooks) {
   setupRenderingTest(hooks)
   setupPageSurface(hooks)
 
-  test('it counts the total, filtered and selected rows, and yields a slot', async function (assert) {
+  test('it counts the total, filtered and selected rows, and yields a slot', async function () {
     const rows = orderRows(20)
     const host = LatticeGrid.stateHost()
     await render(
@@ -83,14 +86,15 @@ module('UI | status bar', function (hooks) {
     )
     const table = orderTable(host)
     const statusBar = new StatusBarHarness(ember())
-    assert.strictEqual(await statusBar.text(), 'Total: 20 Sum: 5')
-    assert.strictEqual(await statusBar.filtered(), null, 'no filter: no filtered count')
+    await statusBar.text().should.equal('Total: 20 Sum: 5')
+    // No filter: no filtered count.
+    await statusBar.filtered().should.be.null()
     table.getColumn('customer')!.setFilterValue({ column: 'customer', op: 'eq', value: 'Ada' })
     table.setRowSelection({ o0: true, o5: true })
     await settled()
-    assert.strictEqual(await statusBar.total(), 'Total: 20')
-    assert.strictEqual(await statusBar.filtered(), 'Filtered: 4')
-    assert.strictEqual(await statusBar.selected(), 'Selected: 2')
+    await statusBar.total().should.equal('Total: 20')
+    await statusBar.filtered().should.equal('Filtered: 4')
+    await statusBar.selected().should.equal('Selected: 2')
     await a11yAuditChecked()
   })
 })
@@ -121,13 +125,15 @@ module('UI | toolbar', function (hooks) {
       </template>,
     )
     const toolbar = new ToolbarHarness(ember())
-    assert.strictEqual(await toolbar.label(), 'Grid tools')
+    await toolbar.label().should.equal('Grid tools')
     assert.strictEqual(await toolbar.quickFilter.count(), 1, 'the quick filter')
-    assert.true(await toolbar.hasButton('Export CSV'), 'the export block')
-    assert.deepEqual(await toolbar.densities(), ['Compact', 'Normal', 'Comfortable'])
+    // The export block.
+    await toolbar.hasButton('Export CSV').should.be.true()
+    await toolbar.densities().should.eql(['Compact', 'Normal', 'Comfortable'])
     await toolbar.setDensity('Compact')
-    assert.dom('.lt-grid').hasAttribute('data-lt-density', 'compact')
-    assert.strictEqual(await toolbar.density(), 'Compact')
+    const grid = createQuery(ember(), [], role('grid'))
+    assert.strictEqual(await grid.attribute('data-lt-density'), 'compact')
+    await toolbar.density().should.equal('Compact')
     await a11yAuditChecked()
   })
 })
@@ -164,15 +170,16 @@ module('UI | find', function (hooks) {
     const findBar = new FindBarHarness(ember())
     assert.strictEqual(await findBar.count(), 1)
     await findBar.find('lima')
-    assert.strictEqual(await findBar.matchCount(), '1 of 5')
+    await findBar.matchCount().should.equal('1 of 5')
     await findBar.pressEnter()
-    assert.strictEqual(await findBar.matchCount(), '2 of 5')
+    await findBar.matchCount().should.equal('2 of 5')
     await findBar.previous()
     await findBar.previous()
-    assert.strictEqual(await findBar.matchCount(), '5 of 5')
+    await findBar.matchCount().should.equal('5 of 5')
     await findBar.next()
-    assert.strictEqual(await findBar.matchCount(), '1 of 5', 'next wraps')
-    assert.deepEqual(await findBar.buttonNames(), ['Previous match', 'Next match'])
+    // Next wraps.
+    await findBar.matchCount().should.equal('1 of 5')
+    await findBar.buttonNames().should.eql(['Previous match', 'Next match'])
     await a11yAuditChecked()
   })
 })

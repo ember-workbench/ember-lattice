@@ -13,11 +13,14 @@ import type {
 /**
  * An op on the wire: a `SheetOp` (the engine ops), or a model op that the engine does not see.
  * `freeze` keeps the counts of frozen rows and columns; 0 and 0 removes the panes.
+ * `resizeCols` and `resizeRows` set sizes in px by ID; null goes back to the default size.
  */
 export type CollabOp =
   | SheetOp
   | { type: 'setNote'; sheet: string; row: string; col: string; note: string | null }
   | { type: 'freeze'; sheet: string; rows: number; cols: number }
+  | { type: 'resizeCols'; sheet: string; sizes: Record<string, number | null> }
+  | { type: 'resizeRows'; sheet: string; sizes: Record<string, number | null> }
 
 /** A cell, a selection or a cell in edit mode, as presence. */
 export interface Presence {
@@ -75,6 +78,10 @@ export interface CollabDoc {
     merges?: CollabArea[]
     /** Not there when no row and no column is frozen. */
     frozen?: { rows: number; cols: number }
+    /** The column widths that are not the default. Not there when there is none. */
+    colSizes?: Record<string, number>
+    /** The row heights that are not the default. Not there when there is none. */
+    rowSizes?: Record<string, number>
   }[]
   names?: { name: string; ref: string }[]
   styles?: Record<string, CellStyle>

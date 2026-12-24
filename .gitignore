@@ -31,5 +31,7 @@ python/lattice-grid/src/lattice_grid/collab/ironcalc.wasm
 # Built by `pnpm site:build`: the Jig stories and the Joinery tokens of the landing page.
 docs/site/stories/
 docs/site/joinery/
-# Copied by `pnpm site:docs`: the skillsaw knowledge base.
+# Written by `pnpm site:docs`: the skillsaw knowledge base as one bundle.
 docs/site/docs/
+# Built by packages/cli/lib/build-registry.mjs (the build and prepack scripts of ember-lattice).
+packages/cli/registry/

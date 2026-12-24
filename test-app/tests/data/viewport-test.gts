@@ -2,7 +2,10 @@
 // those rows and pushes their changes (plan 5.2). The perf part measures the live update gate.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, render, scrollTo, waitUntil } from '@ember/test-helpers'
+import { render, scrollTo } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { arrayDataSource, ViewportRowModel } from '@ember-lattice/data'
@@ -18,9 +21,12 @@ import type { Person } from 'test-app/data/fixtures'
 
 const ROW_H = 32
 const SCROLLER = '.lt-scroller'
-const row = (ariaRow: number) => find(`.lt-body .lt-row[aria-rowindex="${ariaRow}"]`)
-const nameIn = (ariaRow: number) =>
-  row(ariaRow)?.querySelector('[data-column-id="name"]')?.textContent?.trim()
+// shortcut: a harness reads ARIA and text, not element identity, so the same-row check reads the DOM.
+const row = (ariaRow: number) =>
+  document.querySelector(`.lt-body .lt-row[aria-rowindex="${ariaRow}"]`)
+const grid = () => GridHarness.named(ember(), 'People')
+/** The name in a body row (0-based), or null when the row is not rendered. */
+const nameIn = (rowIndex: number) => grid().cellText(rowIndex, 'name')
 
 function setup(count: number) {
   const inner = arrayDataSource(people(count), peopleAllowList)
@@ -49,18 +55,18 @@ module('Data | viewport row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(2) === 'Person 0')
-    assert.dom('.lt-grid').hasAria('rowcount', '1001')
+    await until(async () => (await nameIn(0)) === 'Person 0')
+    await grid().rowCount().should.equal(1000)
     const first = source.requests[0]!.range
     assert.true('start' in first && first.start === 0 && first.end < 100, 'only the rows in view')
 
     const element = row(3)
     inner.push({ v: 1, update: [{ id: 1, name: 'Ada', team: 'red', salary: 1 }] })
-    await waitUntil(() => nameIn(3) === 'Ada')
+    await until(async () => (await nameIn(1)) === 'Ada')
     assert.strictEqual(row(3), element, 'the same row element')
 
     await scrollTo(SCROLLER, 0, 500 * ROW_H)
-    await waitUntil(() => nameIn(502) === 'Person 500')
+    await until(async () => (await nameIn(500)) === 'Person 500')
     const last = source.requests.at(-1)!.range
     assert.true('start' in last && last.start > 400, 'a new range after the scroll')
     await a11yAuditChecked()
@@ -83,7 +89,7 @@ module('Data | viewport row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(2) === 'Person 0')
+    await until(async () => (await nameIn(0)) === 'Person 0')
     const frames: number[] = []
     let running = true
     const tick = (time: number) => {
@@ -115,7 +121,7 @@ module('Data | viewport row model', function (hooks) {
     )
     assert.true(n >= 1500, `${n} updates sent`)
     assert.ok(true, `dropped frames: ${dropped} (not a gate)`)
-    await waitUntil(() => /^Live/.test(nameIn(2) ?? ''))
+    await until(async () => /^Live/.test((await nameIn(0)) ?? ''))
     await a11yAuditChecked()
     model.disconnect()
   })

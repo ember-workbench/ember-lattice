@@ -1,1 +1,1 @@
-{ "order": ["grid", "list", "board", "sheet"] }
+{ "order": ["grid", "list", "board", "sheet", "timeline"] }

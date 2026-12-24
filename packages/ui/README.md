@@ -3,7 +3,7 @@
 Grid chrome for Lattice: filter UIs, the quick filter, the advanced filter builder, the column
 menu, the columns tool panel, the side bar, the status bar, the toolbar and find.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Configure the table
 

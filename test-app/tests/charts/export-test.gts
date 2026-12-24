@@ -1,7 +1,9 @@
 // @ember-lattice/export in the browser: a real table into the export model, and `download`.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, render } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { createQuery, role, text } from '@harnessed-ts/core'
+import { ember } from '@harnessed-ts/ember'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
@@ -56,14 +58,15 @@ module('Charts | export download', function (hooks) {
           </LatticeGrid>
         </template>,
       )
-      await click('button')
+      await createQuery(ember(), [], role('button', { name: 'Export CSV' })).click()
     } finally {
       document.removeEventListener('click', capture, true)
     }
     assert.strictEqual(saved.length, 1)
     assert.strictEqual(saved[0]!.name, 'sales.csv')
     assert.true(saved[0]!.href.startsWith('blob:'))
-    assert.dom('a[download]').doesNotExist('the link is removed')
+    // The link is removed.
+    await createQuery(ember(), [], role('link')).should.be.absent()
     const text = await saved[0]!.text
     assert.strictEqual(
       text.split('\n').slice(0, 3).join('\n'),
@@ -113,7 +116,7 @@ module('Charts | export download', function (hooks) {
         <pre class="solid">{{csv}}</pre>
       </template>,
     )
-    assert.dom('pre').includesText('Region,Month,Sales')
+    await createQuery(ember(), [], text(/Region,Month,Sales/)).should.not.be.absent()
     await a11yAuditChecked()
   })
 })

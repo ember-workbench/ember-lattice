@@ -134,6 +134,8 @@ export function stateOf(book: Workbook | CollabDoc) {
       cols: s.cols,
       merges: merges.sort(),
       frozen: `${frozen.rows},${frozen.cols}`,
+      colSizes: { ...s.colSizes },
+      rowSizes: { ...s.rowSizes },
       cells,
     }
   })

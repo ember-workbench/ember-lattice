@@ -3,7 +3,7 @@
 // slot (`@grid.autoSizeColumns`).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, waitUntil } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
 import type { TOC } from '@ember/component/template-only'
 import { ember } from '@harnessed-ts/ember'
 import {
@@ -19,6 +19,7 @@ import { GridColumnMenu } from '@ember-lattice/ui'
 import { ColumnMenuHarness, GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { setupPageSurface } from './page-surface.ts'
+import { until } from 'test-app/tests/helpers/until'
 
 const features = tableFeatures({
   coreReactivityFeature: emberReactivityBindings(),
@@ -85,12 +86,12 @@ module('UI | column menu auto-size', function (hooks) {
     assert.true(items.includes('Autosize this column'), items.join(', '))
     assert.true(items.includes('Autosize all columns'), items.join(', '))
     await ColumnMenuHarness.named(ember(), 'Note', grid).menu().choose('Autosize this column')
-    await waitUntil(async () => (await note()) > 200)
+    await until(async () => (await note()) > 200)
     assert.true((await note()) > 200, 'the Note column grows to its long text')
     assert.strictEqual(await name(), 300, 'the other column keeps its size')
 
     await ColumnMenuHarness.named(ember(), 'Note', grid).choose('Autosize all columns')
-    await waitUntil(async () => (await name()) < 300)
+    await until(async () => (await name()) < 300)
     assert.true((await name()) < 120, `the Name column shrinks to its short text (${await name()})`)
     assert.true((await note()) > 200, 'the Note column keeps its content size')
     await a11yAuditChecked()

@@ -1,0 +1,257 @@
+/*
+ * The timeline DOM (ADR 0031). The component sets these variables on the root: the row height
+ * (--lt-timeline-row), the width of the column of row titles (--lt-timeline-header), the width
+ * of the track (--lt-timeline-track) and the height of the foot row (--lt-timeline-foot). The
+ * app styles the tones of the bars (`data-tone`). Only logical properties.
+ */
+@layer lattice {
+  :where(.lt-timeline-root) {
+    --lt-timeline-bar-bg: var(--lt-bg);
+    --lt-timeline-bar-border: var(--lt-border-color);
+    --lt-timeline-critical: var(--lt-focus-ring);
+    --lt-timeline-link: var(--lt-header-fg);
+    --lt-timeline-band-bg: var(--lt-range-bg);
+    --lt-timeline-band-border: var(--lt-range-border);
+    position: relative;
+    block-size: 100%;
+    font-size: var(--lt-font-size);
+    color: var(--lt-fg);
+    background: var(--lt-bg);
+  }
+  :where(.dark .lt-timeline-root) {
+    color-scheme: dark;
+  }
+  :where(.lt-timeline) {
+    block-size: 100%;
+  }
+
+  /* The one scroll container, in two directions. */
+  :where(.lt-timeline-scroller) {
+    position: relative;
+    block-size: 100%;
+    inline-size: 100%;
+    overflow: auto;
+    overflow-anchor: none;
+  }
+
+  /* A row: the column of row titles, then the track. */
+  :where(.lt-timeline-row) {
+    display: grid;
+    grid-template-columns: var(--lt-timeline-header) var(--lt-timeline-track);
+    block-size: var(--lt-timeline-row);
+    inline-size: calc(var(--lt-timeline-header) + var(--lt-timeline-track));
+  }
+  :where(.lt-timeline-body) {
+    position: relative;
+    inline-size: calc(var(--lt-timeline-header) + var(--lt-timeline-track));
+  }
+  :where(.lt-timeline-body > .lt-timeline-row) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+  }
+
+  /* The axis row sticks to the top, and the band row to the bottom. */
+  :where(.lt-timeline-head) {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 3;
+    background: var(--lt-header-bg);
+    color: var(--lt-header-fg);
+    border-block-end: 1px solid var(--lt-border-color);
+  }
+  :where(.lt-timeline-foot) {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 3;
+    background: var(--lt-header-bg);
+    border-block-start: 1px solid var(--lt-border-color);
+  }
+  :where(.lt-timeline-foot .lt-timeline-row) {
+    block-size: var(--lt-timeline-foot);
+  }
+
+  /* The column of row titles sticks to the inline start. */
+  :where(.lt-timeline-corner, .lt-timeline-title, .lt-timeline-group) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding-inline: var(--lt-cell-padding-inline);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: var(--lt-bg);
+  }
+  :where(.lt-timeline-corner) {
+    background: var(--lt-header-bg);
+    font-size: 0.85em;
+    font-weight: 600;
+  }
+  :where(.lt-timeline-group) {
+    font-size: 0.8em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  :where(.lt-timeline-band-title) {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    background: var(--lt-header-bg);
+  }
+  :where(.lt-timeline-band-label) {
+    font-weight: 600;
+  }
+
+  /* The ticks of the axis. */
+  :where(.lt-timeline-axis) {
+    position: relative;
+  }
+  :where(.lt-timeline-tick) {
+    position: absolute;
+    inset-block-start: 50%;
+    transform: translate(-50%, -50%);
+  }
+  :where(.lt-timeline-tick:dir(rtl)) {
+    transform: translate(50%, -50%);
+    font-size: 0.8em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The layer under the rows: the grid lines and the links. */
+  :where(.lt-timeline-layer) {
+    position: absolute;
+    inset-block-start: var(--lt-timeline-row);
+    inset-inline-start: var(--lt-timeline-header);
+    inline-size: var(--lt-timeline-track);
+    pointer-events: none;
+  }
+  :where(.lt-timeline-gridline) {
+    position: absolute;
+    inset-block: 0;
+    border-inline-start: 1px solid var(--lt-border-color);
+  }
+  :where(.lt-timeline-links) {
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: 100%;
+    overflow: visible;
+  }
+  /* The links use x from the start of the track: a right-to-left page mirrors them. */
+  :where(.lt-timeline-links:dir(rtl)) {
+    transform: scaleX(-1);
+  }
+  :where(.lt-timeline-link) {
+    fill: none;
+    stroke: var(--lt-timeline-link);
+    stroke-width: 1;
+  }
+  :where(.lt-timeline-arrow) {
+    fill: var(--lt-timeline-link);
+  }
+
+  /* The cell of a bar: the whole track. The focus ring goes on the bar. */
+  :where(.lt-timeline-cell) {
+    position: relative;
+    outline: none;
+  }
+  :where(.lt-timeline-bar) {
+    position: absolute;
+    inset-block: 4px 9px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding-inline: 0.375rem;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 0.8em;
+    font-weight: 600;
+    border: 1px solid var(--lt-timeline-bar-border);
+    border-radius: 3px;
+    background: var(--lt-timeline-bar-bg);
+  }
+  :where(.lt-timeline-bar[data-critical]) {
+    border: 2px solid var(--lt-timeline-critical);
+  }
+  :where(.lt-timeline-cell:focus-visible .lt-timeline-bar) {
+    outline: 2px solid var(--lt-focus-ring);
+    outline-offset: 2px;
+  }
+  :where(.lt-timeline-cell[aria-selected='true'] .lt-timeline-bar) {
+    background: var(--lt-row-selected-bg);
+  }
+  :where(.lt-timeline-row:hover) {
+    background: var(--lt-row-hover-bg);
+  }
+
+  /* The range line: the minimum to the maximum, with a mark at each end. */
+  :where(.lt-timeline-range) {
+    position: absolute;
+    inset-block-end: 4px;
+    block-size: 5px;
+    box-sizing: border-box;
+    border-inline: 1px solid var(--lt-timeline-link);
+    background: linear-gradient(var(--lt-timeline-link), var(--lt-timeline-link)) center / 100% 1px
+      no-repeat;
+  }
+
+  /* The band: a span, with a mark and its label under it. */
+  :where(.lt-timeline-band) {
+    position: absolute;
+    inset-block-start: 6px;
+    block-size: 14px;
+    box-sizing: border-box;
+    border: 1px solid var(--lt-timeline-band-border);
+    border-radius: 3px;
+    background: var(--lt-timeline-band-bg);
+  }
+  :where(.lt-timeline-mark) {
+    position: absolute;
+    inset-block: 4px 0;
+    inline-size: 0;
+  }
+  :where(.lt-timeline-mark[data-shape='line'])::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: -1px;
+    inline-size: 3px;
+    block-size: 18px;
+    background: var(--lt-fg);
+  }
+  :where(.lt-timeline-mark[data-shape='diamond'])::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-start: -5px;
+    inline-size: 9px;
+    block-size: 9px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--lt-fg);
+    background: var(--lt-bg);
+    transform: rotate(45deg);
+  }
+  :where(.lt-timeline-mark-label) {
+    position: absolute;
+    inset-block-end: 4px;
+    transform: translateX(-50%);
+  }
+  :where(.lt-timeline-mark-label:dir(rtl)) {
+    transform: translateX(50%);
+    white-space: nowrap;
+    font-size: 0.8em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The label of a diamond is for the reader of the screen: the stats name it. */
+  :where(.lt-timeline-mark[data-shape='diamond'] .lt-timeline-mark-label) {
+    inset-block-end: auto;
+    inset-block-start: 22px;
+    font-weight: 400;
+    opacity: 0.75;
+  }
+}

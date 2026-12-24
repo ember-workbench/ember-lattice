@@ -4,8 +4,8 @@ module.exports = function (environment) {
   const ENV = {
     modulePrefix: 'docs-app',
     environment,
-    // The guide is served from joegaudet.com/ember-lattice/guide/.
-    rootURL: process.env.LATTICE_GUIDE ? '/ember-lattice/guide/' : '/',
+    // The guide is served from ember-workbench.dev/lattice/guide/.
+    rootURL: process.env.LATTICE_GUIDE ? '/lattice/guide/' : '/',
     // Real URLs: pages link to each other relatively. On GitHub Pages, deep links are served by
     // the 404.html fallback the build writes.
     locationType: 'history',

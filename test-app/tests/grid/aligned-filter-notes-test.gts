@@ -1,16 +1,10 @@
 // LatticeGrid: aligned grids, the external filter and cell notes (contract section 11).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import {
-  find,
-  findAll,
-  focus,
-  render,
-  scrollTo,
-  settled,
-  triggerEvent,
-  waitUntil,
-} from '@ember/test-helpers'
+import { find, render, scrollTo, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { tracked } from '@glimmer/tracking'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
@@ -20,10 +14,7 @@ import { demoRowId, demoRows } from 'test-app/grid/fixtures'
 import { demoTable } from 'test-app/grid/table-of'
 
 const main = '[aria-label="Main"]'
-const totals = '[aria-label="Totals"]'
-const head = (grid: string, id: string) => `${grid} .lt-header-cell[data-column-id="${id}"]`
-const body = (ariaRow: number, col: number) =>
-  `.lt-body .lt-row[aria-rowindex="${ariaRow}"] > [aria-colindex="${col}"]`
+const named = (label: string) => GridHarness.named(ember(), label)
 
 class Filter {
   @tracked min = 0
@@ -69,10 +60,12 @@ module('Grid | aligned grids', function (hooks) {
         </div>
       </template>,
     )
+    const mainGrid = named('Main')
+    const totals = named('Totals')
     const topTable = demoTable(topHost)
     const bottomTable = demoTable(bottomHost)
     topTable.setColumnSizing(old => ({ ...old, c1: 180 }))
-    await waitUntil(() => (find(head(totals, 'c1')) as HTMLElement | null)?.offsetWidth === 180)
+    await until(async () => (await totals.header('c1').width()) === 180, { message: 'the size' })
     assert.strictEqual(
       bottomTable.atoms.columnSizing.get()['c1'],
       180,
@@ -85,23 +78,21 @@ module('Grid | aligned grids', function (hooks) {
       'c1',
       ...Array.from({ length: 9 }, (_, i) => `c${i + 3}`),
     ])
-    await waitUntil(
-      () =>
-        (find(`${main} .lt-header-cell[aria-colindex="1"]`) as HTMLElement | null)?.dataset[
-          'columnId'
-        ] === 'c2',
-    )
-    assert.dom(`${main} .lt-header-cell[aria-colindex="1"]`).hasAttribute('data-column-id', 'c2')
+    const firstColumn = async () => (await mainGrid.columnIds())[0]
+    await until(async () => (await firstColumn()) === 'c2', { message: 'the order' })
+    assert.strictEqual(await firstColumn(), 'c2', 'the order goes to the other grid')
 
     topTable.setColumnVisibility({ c0: false })
-    await waitUntil(() => !find(head(totals, 'c0')))
-    assert.dom(head(totals, 'c0')).doesNotExist('a hidden column hides in both')
+    await until(async () => !(await totals.columnIds()).includes('c0'), { message: 'the hide' })
+    // A hidden column hides in both.
+    await totals.columnIds().should.not.include('c0')
 
-    await scrollTo(`${main} .lt-scroller`, 300, 0)
-    await waitUntil(() => find(`${totals} .lt-scroller`)!.scrollLeft === 300)
-    await scrollTo(`${totals} .lt-scroller`, 120, 0)
-    await waitUntil(() => find(`${main} .lt-scroller`)!.scrollLeft === 120)
-    assert.strictEqual(find(`${main} .lt-scroller`)!.scrollLeft, 120, 'the scroll goes both ways')
+    await mainGrid.scrollInline(300)
+    await until(async () => (await totals.scrollLeft()) === 300, { message: 'the scroll down' })
+    await totals.scrollInline(120)
+    await until(async () => (await mainGrid.scrollLeft()) === 120, { message: 'the scroll up' })
+    // The scroll goes both ways.
+    await mainGrid.scrollLeft().should.equal(120)
     await a11yAuditChecked()
   })
   test('a grid that clamps the scroll does not pull the other grid back', async function (assert) {
@@ -152,7 +143,7 @@ module('Grid | aligned grids', function (hooks) {
 module('Grid | external filter', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('@externalFilter hides the rows that fail; tracked state filters again', async function (assert) {
+  test('@externalFilter hides the rows that fail; tracked state filters again', async function () {
     const data = demoRows(10)
     const filter = new Filter()
     filter.min = 6
@@ -170,12 +161,13 @@ module('Grid | external filter', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAria('rowcount', '5', '4 rows and the header row')
-    assert.dom(body(2, 1)).hasText('6')
-    assert.dom('.lt-live [data-live="count"]').hasText('4 rows')
+    const grid = named('Filtered')
+    await grid.rowCount().should.equal(4)
+    await grid.cell(0, 'c0').text().should.equal('6')
+    await grid.live().should.deep.include({ count: '4 rows' })
     filter.min = 8
-    await waitUntil(() => find('.lt-grid')!.getAttribute('aria-rowcount') === '3')
-    assert.dom(body(2, 1)).hasText('8')
+    await until(async () => (await grid.rowCount()) === 2, { message: 'the new filter' })
+    await grid.cell(0, 'c0').text().should.equal('8')
     await a11yAuditChecked()
   })
 })
@@ -203,21 +195,30 @@ module('Grid | notes', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom(body(3, 2)).hasAttribute('data-note')
-    assert.strictEqual(findAll('.lt-cell[data-note]').length, 1, 'one cell has a note')
-    assert.dom('.lt-note').doesNotExist()
-    await triggerEvent(body(3, 2), 'mouseover')
-    assert.dom('.lt-grid-root > .lt-note').hasAttribute('role', 'note').hasText('Check this value')
-    assert.dom('[role="grid"] .lt-note').doesNotExist()
-    const id = find('.lt-note')!.id
-    assert.dom(body(3, 2)).hasAttribute('aria-describedby', id)
-    const note = find('.lt-note')!.getBoundingClientRect()
-    const cell = find(body(3, 2))!.getBoundingClientRect()
-    assert.true(Math.abs(note.top - cell.bottom) < 2, 'under the cell')
-    await triggerEvent(body(3, 2), 'mouseout', { relatedTarget: find(body(4, 2)) })
-    assert.dom('.lt-note').doesNotExist('it hides when the pointer leaves')
-    await focus(body(3, 2))
-    assert.dom('.lt-note').hasText('Check this value', 'focus shows it')
+    const grid = named('Notes')
+    const noted = grid.cell(1, 'c1')
+    await noted.hasNote().should.be.true()
+    let count = 0
+    for (const ariaRow of await grid.renderedRowIndexes()) {
+      for (const column of await grid.columnIds()) {
+        if (await grid.cell(ariaRow - 2, column).hasNote()) count++
+      }
+    }
+    assert.strictEqual(count, 1, 'one cell has a note')
+    await grid.popup('note').should.be.null()
+    await noted.dispatch('mouseover')
+    // The note is beside the grid, in the grid root, not in role=grid.
+    const note = await grid.popup('note')
+    assert.strictEqual(note?.text, 'Check this value')
+    await noted.describedBy().should.eql([note!.id])
+    const cell = await noted.self.boundingBox()
+    assert.true(Math.abs(note!.bounds.y - (cell.y + cell.height)) < 2, 'under the cell')
+    await noted.dispatch('mouseout')
+    // It hides when the pointer leaves.
+    await grid.popup('note').should.be.null()
+    await noted.focus()
+    // The focus shows it.
+    await grid.popup('note').should.deep.include({ text: 'Check this value' })
     await a11yAuditChecked()
   })
 
@@ -242,21 +243,24 @@ module('Grid | notes', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await triggerEvent(body(3, 2), 'mouseover')
-    assert.dom('.lt-tooltip').hasText('The tooltip')
-    assert.dom('.lt-note').hasText('The note')
-    const tip = find('.lt-tooltip')!.getBoundingClientRect()
-    const note = find('.lt-note')!.getBoundingClientRect()
+    const grid = named('Both')
+    await grid.cell(1, 'c1').dispatch('mouseover')
+    const tooltip = await grid.popup('tooltip')
+    const note = await grid.popup('note')
+    assert.strictEqual(tooltip?.text, 'The tooltip')
+    assert.strictEqual(note?.text, 'The note')
+    const tip = tooltip!.bounds
+    const bottom = tip.y + tip.height
     assert.true(
-      note.top >= tip.bottom - 2 && note.top <= tip.bottom + 2,
-      `the note is under the tooltip (tooltip ${tip.top}-${tip.bottom}, note ${note.top})`,
+      Math.abs(note!.bounds.y - bottom) <= 2,
+      `the note is under the tooltip (tooltip ${tip.y}-${bottom}, note ${note!.bounds.y})`,
     )
-    const ids = find(body(3, 2))!.getAttribute('aria-describedby')!.split(' ')
-    assert.strictEqual(ids.length, 2, 'the cell names both')
+    // The cell names both.
+    await grid.cell(1, 'c1').describedBy().should.have.length(2)
     await a11yAuditChecked()
   })
 
-  test('meta.lattice.cellDescription and cellInvalid: the grid merges the description with the note', async function (assert) {
+  test('meta.lattice.cellDescription and cellInvalid: the grid merges the description with the note', async function () {
     const describe = (row: GridRow, column: GridColumn) =>
       row.id === 'r1' ? `Out of stock (${column.id})` : undefined
     const invalid = (row: GridRow) => row.id === 'r1'
@@ -280,23 +284,18 @@ module('Grid | notes', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    const description = (selector: string) =>
-      (find(selector)!.getAttribute('aria-describedby') ?? '')
-        .split(' ')
-        .filter(Boolean)
-        .map(id => document.getElementById(id)?.textContent?.trim())
-    assert.dom(body(3, 2)).hasAria('invalid', 'true')
-    assert.dom(body(2, 2)).doesNotHaveAria('invalid')
-    assert.dom(body(3, 1)).doesNotHaveAria('invalid', 'only the column with the hook')
-    assert.deepEqual(description(body(3, 2)), ['Out of stock (c1)'])
-    assert.dom(body(3, 2)).hasText('1:1', 'the description is not in the cell text')
-    assert.dom(body(2, 2)).doesNotHaveAttribute('aria-describedby')
-    await triggerEvent(body(3, 2), 'mouseover')
-    assert.deepEqual(
-      description(body(3, 2)),
-      ['Out of stock (c1)', 'The note'],
-      'an open note keeps the description',
-    )
+    const grid = named('Described')
+    await grid.cell(1, 'c1').isInvalid().should.be.true()
+    await grid.cell(0, 'c1').isInvalid().should.be.false()
+    // Only the column with the hook.
+    await grid.cell(1, 'c0').isInvalid().should.be.false()
+    await grid.cell(1, 'c1').descriptions().should.eql(['Out of stock (c1)'])
+    // The description is not in the cell text.
+    await grid.cell(1, 'c1').text().should.equal('1:1')
+    await grid.cell(0, 'c1').describedBy().should.eql([])
+    await grid.cell(1, 'c1').dispatch('mouseover')
+    // An open note keeps the description.
+    await grid.cell(1, 'c1').descriptions().should.eql(['Out of stock (c1)', 'The note'])
     await a11yAuditChecked()
   })
 })

@@ -13,7 +13,7 @@ module Lattice
         UNSET = Object.new.freeze
 
         # One sheet of the model.
-        Sheet = Struct.new(:id, :name, :rows, :cols, :cells, :merges, :frozen)
+        Sheet = Struct.new(:id, :name, :rows, :cols, :cells, :merges, :frozen, :col_sizes, :row_sizes)
 
         NO_PANES = { "rows" => 0, "cols" => 0 }.freeze
 
@@ -51,7 +51,8 @@ module Lattice
 
         def load_sheet(data, axes, styles)
           sheet = Sheet.new(data["id"], data["name"], axis(data, axes, "rows"), axis(data, axes, "cols"), {},
-                            deep(data["merges"] || []), NO_PANES.merge(data["frozen"] || {}))
+                            deep(data["merges"] || []), NO_PANES.merge(data["frozen"] || {}), {}, {})
+          load_sizes(sheet, data)
           data["cells"].each { |c| load_cell(sheet, c, styles) }
           sheet
         end

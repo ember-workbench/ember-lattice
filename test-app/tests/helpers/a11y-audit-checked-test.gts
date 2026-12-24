@@ -1,7 +1,7 @@
 // The checked audit fails when axe can check no contrast, also with no violations.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, getRootElement } from '@ember/test-helpers'
 import { LatticeGrid } from '@ember-lattice/ember'
 import DemoColumns from 'test-app/grid/demo-columns'
 import { demoRowId, demoRows } from 'test-app/grid/fixtures'
@@ -30,7 +30,7 @@ module('Helpers | a11yAuditChecked', function (hooks) {
 
     const cover = document.createElement('div')
     cover.setAttribute('style', 'position: fixed; inset: 0; background: white; z-index: 10')
-    document.querySelector('#ember-testing')!.append(cover)
+    getRootElement().append(cover)
     await assert.rejects(a11yAuditChecked(), /checked no node for color-contrast/)
   })
 })

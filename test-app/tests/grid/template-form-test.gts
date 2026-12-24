@@ -5,22 +5,16 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
 import { hash } from '@ember/helper'
-import {
-  click,
-  find,
-  findAll,
-  render,
-  resetOnerror,
-  rerender,
-  settled,
-  setupOnerror,
-} from '@ember/test-helpers'
+import { find, render, resetOnerror, rerender, settled, setupOnerror } from '@ember/test-helpers'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridState } from '@ember-lattice/ember'
 import { warn } from '@ember/debug'
 import { constructTable } from '@ember-lattice/core'
 import { features } from 'test-app/grid/fixtures'
+import { ember } from '@harnessed-ts/ember'
+import { createQuery, role } from '@harnessed-ts/core'
+import { GridHarness } from '@ember-lattice/test-support'
 
 interface Order {
   id: string
@@ -35,17 +29,8 @@ const orders = (count: number): Order[] =>
     total: i * 10,
   }))
 
-const headerTexts = () =>
-  findAll('.lt-header-row:last-child .lt-header-cell .lt-header-label').map(h =>
-    h.textContent?.trim(),
-  )
-const headerIds = () =>
-  findAll('.lt-header-row:last-child .lt-header-cell').map(h => h.getAttribute('data-column-id'))
-const cellText = (rowIndex: number, id: string) =>
-  find(
-    `.lt-body .lt-row[aria-rowindex="${rowIndex}"] [data-column-id="${id}"]`,
-  )?.textContent?.trim()
-const header = (id: string) => `.lt-header-cell[data-column-id="${id}"]`
+const grid = () => GridHarness.named(ember(), 'Orders')
+const header = (id: string) => grid().header(id)
 
 /** Collects the backtracking errors of the development build. */
 function watchErrors() {
@@ -78,7 +63,7 @@ module('Grid | template form', function (hooks) {
 
   hooks.afterEach(() => resetOnerror())
 
-  test('the first render has the headers and the rows, in template order', async function (assert) {
+  test('the first render has the headers and the rows, in template order', async function () {
     const data = orders(5)
     await render(
       <template>
@@ -89,20 +74,19 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.deepEqual(headerTexts(), ['Order', 'Customer', 'Total'])
-    assert.dom('.lt-grid').hasAria('colcount', '3').hasAria('rowcount', '6')
-    assert.strictEqual(cellText(3, 'customer'), 'Customer 1')
-    assert.strictEqual(cellText(3, 'total'), '$10', '@format gives the text')
-    assert.dom('.lt-grid-root').exists()
-    assert.strictEqual(
-      document.querySelector('#ember-testing')?.firstElementChild?.className,
-      'lt-grid-root',
-      'the declarations render no element',
-    )
+    await grid().columnLabels().should.eql(['Order', 'Customer', 'Total'])
+    await grid().columnCount().should.equal(3)
+    // aria-rowcount 6: 5 rows and the header row.
+    await grid().rowCount().should.equal(5)
+    await grid().cell(1, 'customer').text().should.equal('Customer 1')
+    // @format gives the text.
+    await grid().cell(1, 'total').text().should.equal('$10')
+    // The declarations render no element: the grid root is the first element.
+    await grid().isFirstInParent().should.be.true()
     await a11yAuditChecked()
   })
 
-  test('@field and @value read the data row', async function (assert) {
+  test('@field and @value read the data row', async function () {
     const data = orders(3)
     const doubled = (row: Order) => row.total * 2
     await render(
@@ -113,12 +97,12 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.strictEqual(cellText(4, 'who'), 'Customer 2')
-    assert.strictEqual(cellText(4, 'double'), '40')
+    await grid().cell(2, 'who').text().should.equal('Customer 2')
+    await grid().cell(2, 'double').text().should.equal('40')
     await a11yAuditChecked()
   })
 
-  test('a new @data array shows, with no setOptions call', async function (assert) {
+  test('a new @data array shows, with no setOptions call', async function () {
     class Model {
       @tracked rows = orders(2)
     }
@@ -130,15 +114,15 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAria('rowcount', '3')
+    await grid().rowCount().should.equal(2)
     model.rows = [...model.rows, { id: 'new', customer: 'Added', total: 0 }]
     await settled()
-    assert.dom('.lt-grid').hasAria('rowcount', '4')
-    assert.strictEqual(cellText(4, 'customer'), 'Added')
+    await grid().rowCount().should.equal(3)
+    await grid().cell(2, 'customer').text().should.equal('Added')
     await a11yAuditChecked()
   })
 
-  test('@getRowId gives the row ID from the data row', async function (assert) {
+  test('@getRowId gives the row ID from the data row', async function () {
     const data = orders(2)
     const byId = (row: Order) => `order-${row.id}`
     await render(
@@ -148,11 +132,11 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-body .lt-row[aria-rowindex="2"]').hasAttribute('data-row-id', 'order-o0')
+    await grid().renderedRowIds().should.eql(['order-o0', 'order-o1'])
     await a11yAuditChecked()
   })
 
-  test('a <:cell> block renders the cell, with the value and the data row', async function (assert) {
+  test('a <:cell> block renders the cell, with the value and the data row', async function () {
     const data = orders(3)
     await render(
       <template>
@@ -164,13 +148,12 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.strictEqual(cellText(4, 'total'), '20 for Customer 2')
-    assert.dom('.lt-body .lt-row[aria-rowindex="4"] [data-column-id="total"] strong.total').exists()
-    assert.strictEqual(
-      findAll('.lt-body [data-column-id="customer"] strong').length,
-      0,
-      'only the column of the block renders it',
-    )
+    await grid().cell(2, 'total').text().should.equal('20 for Customer 2')
+    await grid().cell(2, 'total').contentTags().should.include('strong')
+    // Only the column of the block renders it.
+    for (const row of [0, 1, 2]) {
+      await grid().cell(row, 'customer').contentTags().should.not.include('strong')
+    }
     await a11yAuditChecked()
   })
 
@@ -253,7 +236,7 @@ module('Grid | template form', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('<:header> replaces the label, and <:headerEnd> comes after it', async function (assert) {
+  test('<:header> replaces the label, and <:headerEnd> comes after it', async function () {
     const data = orders(2)
     await render(
       <template>
@@ -268,11 +251,12 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom(`${header('customer')} .lt-header-label em`).hasText('Customer!')
-    assert.dom(`${header('total')} .lt-header-label`).hasText('Total')
-    assert.dom(`${header('total')} .lt-header-slot button.menu`).hasText('Menu of total')
-    assert.dom(header('total')).hasAria('label', 'Total', 'a header with a control has a name')
-    assert.dom(`${header('customer')} .lt-header-slot`).doesNotExist()
+    await header('customer').labelText().should.equal('Customer!')
+    await header('total').labelText().should.equal('Total')
+    await header('total').slotText().should.equal('Menu of total')
+    // A header with a control has a name.
+    await header('total').name().should.equal('Total')
+    await header('customer').slotText().should.be.null()
     await a11yAuditChecked()
   })
 
@@ -295,20 +279,23 @@ module('Grid | template form', function (hooks) {
           </LatticeGrid>
         </template>,
       )
-      assert.deepEqual(headerIds(), ['id', 'total'])
-      await click(header('total'))
-      assert.dom(header('total')).hasAria('sort', 'descending')
+      await grid().columnIds().should.eql(['id', 'total'])
+      await header('total').toggleSort()
+      await header('total').sort().should.equal('descending')
 
       model.showCustomer = true
       await settled()
-      assert.deepEqual(headerIds(), ['id', 'customer', 'total'], 'the template order')
-      assert.dom(header('total')).hasAria('sort', 'descending', 'the sort stays')
-      assert.dom(header('total')).hasStyle({ width: '120px' })
-      assert.strictEqual(cellText(2, 'total'), '40')
+      // The template order.
+      await grid().columnIds().should.eql(['id', 'customer', 'total'])
+      // The sort and the width stay.
+      await header('total').sort().should.equal('descending')
+      await header('total').width().should.equal(120)
+      await grid().cell(0, 'total').text().should.equal('40')
 
       model.showCustomer = false
       await settled()
-      assert.deepEqual(headerIds(), ['id', 'total'], 'a removed declaration removes its column')
+      // A removed declaration removes its column.
+      await grid().columnIds().should.eql(['id', 'total'])
     } finally {
       watch.stop()
     }
@@ -347,7 +334,7 @@ module('Grid | template form', function (hooks) {
     )
   })
 
-  test('<g.ColumnGroup> gives a group header row', async function (assert) {
+  test('<g.ColumnGroup> gives a group header row', async function () {
     const data = orders(2)
     await render(
       <template>
@@ -362,17 +349,16 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-header-row').exists({ count: 2 })
-    assert.dom('.lt-header-row[aria-rowindex="1"] .lt-group-header').hasText('Money')
-    assert
-      .dom('.lt-header-row[aria-rowindex="1"] .lt-group-header')
-      .hasAria('colspan', '2', 'the group spans its columns')
-    assert.deepEqual(headerIds(), ['id', 'total', 'customer'])
-    assert.dom('.lt-row[aria-rowindex="3"] [data-column-id="customer"] i').hasText('Customer 0')
+    await grid().headerRowCount().should.equal(2)
+    // The group spans its columns.
+    await header('Money').colSpan().should.equal(2)
+    await grid().columnIds().should.eql(['id', 'total', 'customer'])
+    await grid().cell(0, 'customer').text().should.equal('Customer 0')
+    await grid().cell(0, 'customer').contentTags().should.include('i')
     await a11yAuditChecked()
   })
 
-  test('<g.SelectionColumn> and <g.RowNumberColumn> add the built-in columns', async function (assert) {
+  test('<g.SelectionColumn> and <g.RowNumberColumn> add the built-in columns', async function () {
     const data = orders(3)
     await render(
       <template>
@@ -383,15 +369,17 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAria('colcount', '3').hasAria('multiselectable', 'true')
-    assert.dom('.lt-row[aria-rowindex="3"] [role="rowheader"]').hasText('2')
-    assert.dom('.lt-row[aria-rowindex="3"] [role="checkbox"]').exists()
-    await click('.lt-row[aria-rowindex="3"] [role="checkbox"]')
-    assert.dom('.lt-row[aria-rowindex="3"]').hasAria('selected', 'true')
+    await grid().columnCount().should.equal(3)
+    await grid().isMultiselectable().should.be.true()
+    await grid().cell(1, '__lattice_row_number').role().should.equal('rowheader')
+    await grid().cell(1, '__lattice_row_number').text().should.equal('2')
+    await grid().rowCheckbox(1).should.deep.include({ checked: 'false' })
+    await grid().toggleRowSelection(1)
+    await grid().cell(1, 'customer').isSelected().should.be.true()
     await a11yAuditChecked()
   })
 
-  test('@pinned and @hidden give the first pinning and visibility', async function (assert) {
+  test('@pinned and @hidden give the first pinning and visibility', async function () {
     const data = orders(2)
     await render(
       <template>
@@ -402,12 +390,12 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.deepEqual(headerIds(), ['id', 'customer'])
-    assert.dom(header('id')).hasAttribute('data-pinned', 'start')
+    await grid().columnIds().should.eql(['id', 'customer'])
+    await header('id').isPinned().should.equal('start')
     await a11yAuditChecked()
   })
 
-  test('a built-in column takes @pinned and @hidden', async function (assert) {
+  test('a built-in column takes @pinned and @hidden', async function () {
     const data = orders(2)
     await render(
       <template>
@@ -419,8 +407,9 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.deepEqual(headerIds(), ['id', '__lattice_select', 'customer'], 'template order')
-    assert.dom(header('__lattice_select')).hasAttribute('data-pinned', 'start')
+    // The template order.
+    await grid().columnIds().should.eql(['id', '__lattice_select', 'customer'])
+    await header('__lattice_select').isPinned().should.equal('start')
     await a11yAuditChecked()
   })
 
@@ -453,22 +442,26 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.deepEqual(headerIds(), ['id', 'total'], '@initialState hides a column')
-    assert.dom(header('total')).hasAria('sort', 'descending', '@state gives the sort')
-    await click(header('total'))
+    // @initialState hides a column.
+    await grid().columnIds().should.eql(['id', 'total'])
+    // @state gives the sort.
+    await header('total').sort().should.equal('descending')
+    await header('total').toggleSort()
     assert.strictEqual(seen.length, 1, 'a click calls @onStateChange')
     assert.deepEqual(seen[0]?.['sorting'], [{ id: 'total', desc: false }], 'the next sort')
     assert.deepEqual(seen[0]?.['columnVisibility'], { customer: false }, 'with the whole state')
-    assert.dom(header('total')).hasAria('sort', 'ascending', 'the app state shows')
-    assert.strictEqual(cellText(2, 'total'), '0')
+    // The app state shows.
+    await header('total').sort().should.equal('ascending')
+    await grid().cell(0, 'total').text().should.equal('0')
 
     model.state = { sorting: [] }
     await settled()
-    assert.dom(header('total')).hasAria('sort', 'none', 'the app can change the state')
+    // The app can change the state.
+    await header('total').sort().should.equal('none')
     await a11yAuditChecked()
   })
 
-  test('sort and resize are opt-in on a column', async function (assert) {
+  test('sort and resize are opt-in on a column', async function () {
     const data = orders(3)
     await render(
       <template>
@@ -478,14 +471,14 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await click(header('customer'))
-    assert.dom(header('customer')).doesNotHaveAria('sort')
-    assert.dom(`${header('customer')} .lt-resize-handle`).doesNotExist()
-    assert.dom(`${header('total')} .lt-resize-handle`).exists()
+    await header('customer').toggleSort()
+    await header('customer').ariaSort().should.be.null()
+    await header('customer').hasResizeHandle().should.be.false()
+    await header('total').hasResizeHandle().should.be.true()
     await a11yAuditChecked()
   })
 
-  test('@tableOptions gives a table option that has no arg', async function (assert) {
+  test('@tableOptions gives a table option that has no arg', async function () {
     const data = orders(3)
     await render(
       <template>
@@ -500,12 +493,13 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await click(header('total'))
-    assert.dom(header('total')).doesNotHaveAria('sort', 'the table option wins over the column')
+    await header('total').toggleSort()
+    // The table option wins over the column.
+    await header('total').ariaSort().should.be.null()
     await a11yAuditChecked()
   })
 
-  test('<:columns> holds the declarations when the grid has other named blocks', async function (assert) {
+  test('<:columns> holds the declarations when the grid has other named blocks', async function () {
     const data = orders(2)
     await render(
       <template>
@@ -519,19 +513,20 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.deepEqual(headerIds(), ['customer'])
-    assert.dom('.lt-row[aria-rowindex="2"] b').hasText('Customer 0')
-    assert.dom('aside').hasText('Tools')
+    await grid().columnIds().should.eql(['customer'])
+    await grid().cell(0, 'customer').text().should.equal('Customer 0')
+    await grid().cell(0, 'customer').contentTags().should.include('b')
+    await createQuery(ember(), [], role('complementary', { name: 'Tools' })).should.readAs('Tools')
     await a11yAuditChecked()
   })
 
-  test('with no declarations, the grid makes a column for each key', async function (assert) {
+  test('with no declarations, the grid makes a column for each key', async function () {
     const data = orders(2)
     await render(
       <template><LatticeGrid @data={{data}} @label="Orders" @rowHeight={{32}} /></template>,
     )
     await rerender()
-    assert.deepEqual(headerTexts(), ['Id', 'Customer', 'Total'])
+    await grid().columnLabels().should.eql(['Id', 'Customer', 'Total'])
     await a11yAuditChecked()
   })
 
@@ -545,7 +540,7 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    const template = find('.lt-grid-root')!.outerHTML
+    const template = await grid().rootMarkup()
 
     const table = constructTable({
       features,
@@ -572,7 +567,7 @@ module('Grid | template form', function (hooks) {
     await render(
       <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{32}} /></template>,
     )
-    const engine = find('.lt-grid-root')!.outerHTML
+    const engine = await grid().rootMarkup()
     const ids = (html: string) => html.replace(/ember\d+|lt-\w+-\d+/g, '#')
     assert.strictEqual(ids(template), ids(engine))
   })
@@ -602,7 +597,7 @@ module('Grid | template form', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('Glint checks @field and @value against the row type of @data', async function (assert) {
+  test('Glint checks @field and @value against the row type of @data', async function () {
     const data: Order[] = orders(2)
     const totalOf = (row: Order) => row.total
     await render(
@@ -618,9 +613,11 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.strictEqual(cellText(3, 'sum'), '10')
-    assert.strictEqual(cellText(3, 'typo'), '', 'a field that is not in the row gives no text')
-    assert.strictEqual(cellText(3, 'total'), 'Customer 1', 'c.data is an Order')
+    await grid().cell(1, 'sum').text().should.equal('10')
+    // A field that is not in the row gives no text.
+    await grid().cell(1, 'typo').text().should.equal('')
+    // c.data is an Order.
+    await grid().cell(1, 'total').text().should.equal('Customer 1')
     await a11yAuditChecked()
   })
 })

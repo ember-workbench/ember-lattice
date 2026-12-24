@@ -136,6 +136,20 @@
     outline-offset: -2px;
   }
 
+  /*
+   * A drag must not select page text. A grid with cell ranges has aria-selected on each body
+   * cell: a drag there selects cells. A header is a control: a click sorts, a drag moves it.
+   */
+  :where(.lt-cell[aria-selected], .lt-header-cell) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  :where(.lt-cell[aria-selected], .lt-header-cell)
+    :where(input, textarea, [contenteditable='true']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   /* Pinned cells (ADR 0004). The component sets the inset as an inline style. */
   :where(.lt-cell[data-pinned], .lt-header-cell[data-pinned]) {
     position: sticky;
@@ -154,8 +168,33 @@
     background: linear-gradient(var(--lt-resize-handle), var(--lt-resize-handle)) center / 2px 100%
       no-repeat;
   }
-  :where(.lt-header-cell:hover > .lt-resize-handle, .lt-resize-handle:focus-visible) {
+  :where(
+    .lt-header-cell:hover > .lt-resize-handle,
+    .lt-resize-handle:focus-visible,
+    .lt-cell:hover > .lt-row-resize-handle,
+    .lt-row-resize-handle:focus-visible
+  ) {
     opacity: 1;
+  }
+
+  /* The row separator: on the bottom edge of the row header cell. */
+  :where(.lt-cell:not([data-pinned]):has(> .lt-row-resize-handle)) {
+    position: relative;
+  }
+  :where(.lt-row-resize-handle) {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 6px;
+    cursor: row-resize;
+    touch-action: none;
+    opacity: 0;
+    background: linear-gradient(var(--lt-resize-handle), var(--lt-resize-handle)) center / 100% 2px
+      no-repeat;
+  }
+  :where(.lt-row-resize-handle:focus-visible) {
+    outline: 2px solid var(--lt-focus-ring);
+    outline-offset: -2px;
   }
   :where(.lt-resize-handle:focus-visible) {
     outline: 2px solid var(--lt-focus-ring);
@@ -397,7 +436,7 @@
 
   /* Forced colors: the system colors keep focus, selection and borders visible. */
   @media (forced-colors: active) {
-    :where(.lt-cell, .lt-header-cell, .lt-resize-handle):focus-visible {
+    :where(.lt-cell, .lt-header-cell, .lt-resize-handle, .lt-row-resize-handle):focus-visible {
       outline: 2px solid CanvasText;
     }
     :where(.lt-body .lt-row[aria-selected='true']) > :where(.lt-cell) {

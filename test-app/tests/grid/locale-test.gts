@@ -2,7 +2,9 @@
 // an aria-label and the live-region text, and the owner locale reaches the column type format.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, render, waitUntil } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { constructTable, setLatticeLocale } from '@ember-lattice/core'
 import type { ColumnDef } from '@ember-lattice/core'
 import { LatticeGrid } from '@ember-lattice/ember'
@@ -10,13 +12,12 @@ import DemoColumns from 'test-app/grid/demo-columns'
 import { demoRowId, demoRows, features } from 'test-app/grid/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 
-const header = (id: string) => `.lt-header-cell[data-column-id="${id}"]`
-const handle = (id: string) => `${header(id)} .lt-resize-handle`
+const orders = () => GridHarness.named(ember(), 'Orders')
 
 module('Grid | locale', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the owner text replaces an aria-label, the sort announcement and the row count', async function (assert) {
+  test('the owner text replaces an aria-label, the sort announcement and the row count', async function () {
     setLatticeLocale(this.owner, {
       locale: 'de-DE',
       text: {
@@ -39,14 +40,16 @@ module('Grid | locale', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom(handle('c1')).hasAria('label', 'Column 1 anpassen')
-    assert.dom('[data-live="count"]').hasText('1.200 Zeilen', 'the count is in the locale')
-    await click(header('c0'))
-    assert.dom('[data-live="message"]').hasText('Sortiert nach Column 0, absteigend')
+    const grid = orders()
+    await grid.header('c1').resizeLabel().should.equal('Column 1 anpassen')
+    // The count is in the locale.
+    await grid.live().should.deep.include({ count: '1.200 Zeilen' })
+    await grid.header('c0').toggleSort()
+    await grid.live().should.deep.include({ message: 'Sortiert nach Column 0, absteigend' })
     await a11yAuditChecked()
   })
 
-  test('the live regions have names from the locale text', async function (assert) {
+  test('the live regions have names from the locale text', async function () {
     setLatticeLocale(this.owner, {
       text: { 'grid.messages': 'Tabellenmeldungen', 'grid.status': 'Tabellenstatus' },
     })
@@ -64,12 +67,13 @@ module('Grid | locale', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid-root > .lt-live').hasAria('label', 'Tabellenmeldungen')
-    assert.dom('.lt-overlay-message').hasText('No rows').hasAria('label', 'Tabellenstatus')
+    const grid = orders()
+    await grid.live().should.deep.include({ label: 'Tabellenmeldungen' })
+    await grid.overlayMessage().should.eql({ text: 'No rows', label: 'Tabellenstatus' })
     await a11yAuditChecked()
   })
 
-  test('the @localeText arg replaces the owner text, and an RTL grid keeps its direction', async function (assert) {
+  test('the @localeText arg replaces the owner text, and an RTL grid keeps its direction', async function () {
     setLatticeLocale(this.owner, { text: { 'grid.resizeColumn': 'Owner {column}' } })
     const data = demoRows(3)
     const text = {
@@ -91,15 +95,15 @@ module('Grid | locale', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom(handle('c1')).hasAria('label', 'Local Column 1')
-    await click(header('c0'))
-    assert.dom('[data-live="message"]').hasText('Local sort: Column 0')
-    await waitUntil(() => find('.lt-grid-root')?.getAttribute('dir'))
-    assert.dom('.lt-grid-root').hasAttribute('dir', 'rtl')
+    const grid = orders()
+    await grid.header('c1').resizeLabel().should.equal('Local Column 1')
+    await grid.header('c0').toggleSort()
+    await grid.live().should.deep.include({ message: 'Local sort: Column 0' })
+    await grid.rootLayout().should.deep.include({ dir: 'rtl' })
     await a11yAuditChecked()
   })
 
-  test('the owner locale goes to the column type format', async function (assert) {
+  test('the owner locale goes to the column type format', async function () {
     setLatticeLocale(this.owner, { locale: 'de-DE' })
     const numberType = {
       name: 'number',
@@ -113,7 +117,7 @@ module('Grid | locale', function (hooks) {
     await render(
       <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{32}} /></template>,
     )
-    assert.dom('.lt-body [data-column-id="qty"]').hasText('1.500,5')
+    await orders().cell(0, 'qty').text().should.equal('1.500,5')
     await a11yAuditChecked()
   })
 })

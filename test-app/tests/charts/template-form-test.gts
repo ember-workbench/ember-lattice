@@ -4,7 +4,7 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
-import { find, render, resetOnerror, settled, setupOnerror } from '@ember/test-helpers'
+import { render, resetOnerror, settled, setupOnerror, getRootElement } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import './solid.css'
@@ -18,7 +18,7 @@ import { SALES, features, salesId } from 'test-app/charts/fixtures'
 function colorOf(css: string): string {
   const probe = document.createElement('span')
   probe.style.color = css
-  document.querySelector('#ember-testing')!.append(probe)
+  getRootElement().append(probe)
   const color = getComputedStyle(probe).color
   probe.remove()
   return color
@@ -59,22 +59,21 @@ module('Charts | LatticeChart | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.strictEqual(
-      find('.solid')!.firstElementChild?.tagName,
-      'FIGURE',
-      'the declarations render no element',
-    )
     const chart = ChartHarness.named(ember(), 'Revenue')
-    assert.strictEqual(await chart.seriesCount('bar'), 1)
-    assert.deepEqual(await chart.series(), ['Revenue'], 'the series name is @label')
-    assert.strictEqual(await chart.description(), 'Bar chart of Revenue by Month, 4 points.')
-    assert.deepEqual(await chart.xTicks(), ['Jan', 'Feb', 'Mar', 'Apr'])
+    // The declarations render no element.
+    await chart.isFirstInParent().should.be.true()
+    await chart.seriesCount('bar').should.equal(1)
+    // The series name is @label.
+    await chart.series().should.eql(['Revenue'])
+    await chart.description().should.equal('Bar chart of Revenue by Month, 4 points.')
+    await chart.xTicks().should.eql(['Jan', 'Feb', 'Mar', 'Apr'])
     assert.notStrictEqual(colorOf('var(--chart-3)'), colorOf('var(--chart-1)'))
-    assert.deepEqual(await chart.seriesColors(), [colorOf('var(--chart-3)')], 'the bars use @color')
+    // The bars use @color.
+    await chart.seriesColors().should.eql([colorOf('var(--chart-3)')])
     await a11yAuditChecked()
   })
 
-  test('with no @label and no @color, a series is the same as in @columns', async function (assert) {
+  test('with no @label and no @color, a series is the same as in @columns', async function () {
     const columns = ['sales', 'cost']
     await render(
       <template>
@@ -105,23 +104,18 @@ module('Charts | LatticeChart | template form', function (hooks) {
     )
     const engine = ChartHarness.named(ember(), 'Engine')
     const declared = ChartHarness.named(ember(), 'Declared')
-    assert.deepEqual(await declared.series(), ['Sales', 'Cost'], 'the column headers')
-    assert.deepEqual(
-      await declared.categories(),
-      await engine.categories(),
-      'the first other column',
-    )
-    assert.deepEqual(await declared.values(), await engine.values())
-    assert.deepEqual(await declared.seriesColors(), await engine.seriesColors())
-    assert.deepEqual(await declared.seriesColors(), [
-      colorOf('var(--chart-1)'),
-      colorOf('var(--chart-2)'),
-    ])
-    assert.strictEqual(await declared.seriesCount('line'), 2)
+    // The column headers.
+    await declared.series().should.eql(['Sales', 'Cost'])
+    // The first other column.
+    await declared.categories().should.eql(await engine.categories())
+    await declared.values().should.eql(await engine.values())
+    await declared.seriesColors().should.eql(await engine.seriesColors())
+    await declared.seriesColors().should.eql([colorOf('var(--chart-1)'), colorOf('var(--chart-2)')])
+    await declared.seriesCount('line').should.equal(2)
     await a11yAuditChecked()
   })
 
-  test('<c.Category> sets the column of the x-axis', async function (assert) {
+  test('<c.Category> sets the column of the x-axis', async function () {
     await render(
       <template>
         <LatticeGrid
@@ -144,8 +138,8 @@ module('Charts | LatticeChart | template form', function (hooks) {
       </template>,
     )
     const chart = ChartHarness.named(ember(), 'Cost by sales')
-    assert.deepEqual(await chart.categories(), ['186', '305', '237', '73'])
-    assert.strictEqual(await chart.description(), 'Area chart of Cost by Sales, 4 points.')
+    await chart.categories().should.eql(['186', '305', '237', '73'])
+    await chart.description().should.equal('Area chart of Cost by Sales, 4 points.')
     await a11yAuditChecked()
   })
 
@@ -181,14 +175,16 @@ module('Charts | LatticeChart | template form', function (hooks) {
         </template>,
       )
       const chart = ChartHarness.named(ember(), 'Sales')
-      assert.deepEqual(await chart.series(), ['Cost'])
+      await chart.series().should.eql(['Cost'])
       model.showSales = true
       await settled()
-      assert.deepEqual(await chart.series(), ['Sales', 'Cost'], 'the template order')
-      assert.strictEqual(await chart.seriesCount('bar'), 2)
+      // The template order.
+      await chart.series().should.eql(['Sales', 'Cost'])
+      await chart.seriesCount('bar').should.equal(2)
       model.showSales = false
       await settled()
-      assert.deepEqual(await chart.series(), ['Cost'], 'a removed declaration removes its series')
+      // A removed declaration removes its series.
+      await chart.series().should.eql(['Cost'])
     } finally {
       watch.stop()
     }
@@ -286,7 +282,7 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
 
   hooks.afterEach(() => resetOnerror())
 
-  test('@data: the chart draws the rows, as a chart of a table with the same columns', async function (assert) {
+  test('@data: the chart draws the rows, as a chart of a table with the same columns', async function () {
     await render(
       <template>
         <LatticeGrid
@@ -316,18 +312,15 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
     )
     const fromTable = ChartHarness.named(ember(), 'Table')
     const fromRows = ChartHarness.named(ember(), 'Rows')
-    assert.deepEqual(await fromRows.series(), ['Sales', 'Cost'])
-    assert.deepEqual(await fromRows.categories(), await fromTable.categories())
-    assert.deepEqual(await fromRows.values(), await fromTable.values())
-    assert.deepEqual(await fromRows.seriesColors(), await fromTable.seriesColors())
-    assert.strictEqual(
-      await fromRows.description(),
-      'Bar chart of Sales and Cost by Month, 4 points.',
-    )
+    await fromRows.series().should.eql(['Sales', 'Cost'])
+    await fromRows.categories().should.eql(await fromTable.categories())
+    await fromRows.values().should.eql(await fromTable.values())
+    await fromRows.seriesColors().should.eql(await fromTable.seriesColors())
+    await fromRows.description().should.equal('Bar chart of Sales and Cost by Month, 4 points.')
     await a11yAuditChecked()
   })
 
-  test('@data: with no <c.Category>, the category is the first other key of a row', async function (assert) {
+  test('@data: with no <c.Category>, the category is the first other key of a row', async function () {
     await render(
       <template>
         <div class="solid">
@@ -338,12 +331,12 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
       </template>,
     )
     const chart = ChartHarness.named(ember(), 'Sales')
-    assert.deepEqual(await chart.categories(), ['Jan', 'Feb', 'Mar', 'Apr'])
-    assert.strictEqual(await chart.description(), 'Line chart of Sales by month, 4 points.')
+    await chart.categories().should.eql(['Jan', 'Feb', 'Mar', 'Apr'])
+    await chart.description().should.equal('Line chart of Sales by month, 4 points.')
     await a11yAuditChecked()
   })
 
-  test('@data: a new array shows', async function (assert) {
+  test('@data: a new array shows', async function () {
     class Model {
       @tracked rows = SALES.slice(0, 2)
     }
@@ -359,10 +352,10 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
       </template>,
     )
     const chart = ChartHarness.named(ember(), 'Sales')
-    assert.deepEqual(await chart.categories(), ['Jan', 'Feb'])
+    await chart.categories().should.eql(['Jan', 'Feb'])
     model.rows = SALES
     await settled()
-    assert.deepEqual(await chart.categories(), ['Jan', 'Feb', 'Mar', 'Apr'])
+    await chart.categories().should.eql(['Jan', 'Feb', 'Mar', 'Apr'])
     await a11yAuditChecked()
   })
 

@@ -2,7 +2,7 @@
 
 The Lattice engine: columns, rows, state atoms, features and the row model pipeline, in Ember-native code.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## How to extend ColumnMeta / TableMeta / FilterFns / SortFns / AggregationFns / FilterMeta
 

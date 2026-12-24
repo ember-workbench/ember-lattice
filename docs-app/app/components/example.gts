@@ -6,6 +6,7 @@ import { htmlSafe } from '@ember/template'
 import { waitForPromise } from '@ember/test-waiters'
 import { loadExample, type LoadedExample } from '../examples/index.ts'
 import { highlight } from '../highlight.ts'
+import { Button, NativeSelect, Toggle } from '@ember-joinery/ember'
 import {
   BASE_COLORS,
   DEFAULT_THEME,
@@ -66,6 +67,8 @@ export class Example extends Component<ExampleSignature> {
   @tracked baseColor = DEFAULT_THEME.baseColor
   @tracked radius = DEFAULT_THEME.radius
   @tracked dark = pageIsDark()
+  /** The guide chrome (tabs, switchers, copy) uses Joinery's Nova style, in the page's mode. */
+  chromeDark = pageIsDark()
   @tracked rtl = this.args.dir === 'rtl'
   /** The preview's viewport width, or `undefined` to fit the frame. */
   @tracked width: number | undefined
@@ -146,18 +149,19 @@ export class Example extends Component<ExampleSignature> {
     return this.width !== undefined
   }
 
-  isStyle = (name: string) => name === this.styleName
-  isBaseColor = (name: string) => name === this.baseColor
-  isRadius = (value: number) => value === this.radius
+  get radiusValue() {
+    return String(this.radius)
+  }
+  asText = (value: number) => String(value)
   isWidth = (value: number | undefined) => value === this.width
   radiusLabel = (value: number) =>
     value === DEFAULT_THEME.radius ? `${value} (default)` : `${value}`
 
-  pickStyle = (event: Event) => (this.styleName = (event.target as HTMLSelectElement).value)
-  pickBaseColor = (event: Event) => (this.baseColor = (event.target as HTMLSelectElement).value)
-  pickRadius = (event: Event) => (this.radius = Number((event.target as HTMLSelectElement).value))
-  toggleDark = () => (this.dark = !this.dark)
-  toggleRtl = () => (this.rtl = this.dir !== 'rtl')
+  pickStyle = (value: string) => (this.styleName = value)
+  pickBaseColor = (value: string) => (this.baseColor = value)
+  pickRadius = (value: string) => (this.radius = Number(value))
+  setDark = (pressed: boolean) => (this.dark = pressed)
+  setRtl = (pressed: boolean) => (this.rtl = pressed)
   pickWidth = (value: number | undefined) => (this.width = value)
 
   label = (tab: Tab) => ({ preview: 'Preview', template: 'Template', test: 'Test' })[tab]
@@ -214,12 +218,13 @@ export class Example extends Component<ExampleSignature> {
       data-overflow={{@overflow}}
       ...attributes
     >
-      <figcaption class='example-bar'>
+      <figcaption class='example-bar {{if this.chromeDark "dark"}}' data-style='nova'>
         <span class='example-title'>{{if @title @title @name}}</span>
         <div class='example-tabs' role='tablist' aria-label='Example views'>
           {{#each this.tabs as |tab|}}
-            <button
-              type='button'
+            <Button
+              @variant='ghost'
+              @size='sm'
               role='tab'
               id={{this.tabId tab}}
               aria-selected={{if (this.isTab tab) 'true' 'false'}}
@@ -228,67 +233,89 @@ export class Example extends Component<ExampleSignature> {
               data-test-example-tab={{tab}}
               {{on 'click' (fn this.select tab)}}
               {{on 'keydown' this.onTabKeydown}}
-            >{{this.label tab}}</button>
+            >{{this.label tab}}</Button>
           {{/each}}
         </div>
       </figcaption>
 
       {{#if (this.isTab 'preview')}}
-        <div class='example-tools' data-test-example-tools>
+        <div
+          class='example-tools {{if this.chromeDark "dark"}}'
+          data-style='nova'
+          data-test-example-tools
+        >
           <label>
             <span>Style</span>
-            <select data-test-example-style {{on 'change' this.pickStyle}}>
+            <NativeSelect
+              @size='sm'
+              @value={{this.styleName}}
+              @onValueChange={{this.pickStyle}}
+              data-test-example-style
+              as |s|
+            >
               {{#each this.styles as |name|}}
-                <option value={{name}} selected={{this.isStyle name}}>{{this.titleOf name}}</option>
+                <s.Option @value={{name}}>{{this.titleOf name}}</s.Option>
               {{/each}}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             <span>Base colour</span>
-            <select data-test-example-base-color {{on 'change' this.pickBaseColor}}>
+            <NativeSelect
+              @size='sm'
+              @value={{this.baseColor}}
+              @onValueChange={{this.pickBaseColor}}
+              data-test-example-base-color
+              as |s|
+            >
               {{#each this.baseColors as |name|}}
-                <option value={{name}} selected={{this.isBaseColor name}}>{{this.titleOf
-                    name
-                  }}</option>
+                <s.Option @value={{name}}>{{this.titleOf name}}</s.Option>
               {{/each}}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             <span>Radius</span>
-            <select data-test-example-radius {{on 'change' this.pickRadius}}>
+            <NativeSelect
+              @size='sm'
+              @value={{this.radiusValue}}
+              @onValueChange={{this.pickRadius}}
+              data-test-example-radius
+              as |s|
+            >
               {{#each this.radii as |value|}}
-                <option value={{value}} selected={{this.isRadius value}}>{{this.radiusLabel
-                    value
-                  }}</option>
+                <s.Option @value={{this.asText value}}>{{this.radiusLabel value}}</s.Option>
               {{/each}}
-            </select>
+            </NativeSelect>
           </label>
-          <button
-            type='button'
-            aria-pressed={{if this.dark 'true' 'false'}}
+          <Toggle
+            @variant='outline'
+            @size='sm'
+            @pressed={{this.dark}}
+            @onPressedChange={{this.setDark}}
             data-test-example-dark
-            {{on 'click' this.toggleDark}}
-          >Dark</button>
-          <button
-            type='button'
-            aria-pressed={{if (eqDir this.dir 'rtl') 'true' 'false'}}
+          >Dark</Toggle>
+          <Toggle
+            @variant='outline'
+            @size='sm'
+            @pressed={{eqDir this.dir 'rtl'}}
+            @onPressedChange={{this.setRtl}}
             data-test-example-rtl
-            {{on 'click' this.toggleRtl}}
-          >RTL</button>
+          >RTL</Toggle>
           <div class='example-widths' role='group' aria-label='Width'>
-            <button
-              type='button'
-              aria-pressed={{if (this.isWidth undefined) 'true' 'false'}}
+            <Toggle
+              @variant='outline'
+              @size='sm'
+              @pressed={{this.isWidth undefined}}
+              @onPressedChange={{fn this.pickWidth undefined}}
               data-test-example-width='fit'
-              {{on 'click' (fn this.pickWidth undefined)}}
-            >Fit</button>
+            >Fit</Toggle>
             {{#each this.widths as |value|}}
-              <button
-                type='button'
-                aria-pressed={{if (this.isWidth value) 'true' 'false'}}
+              <Toggle
+                @variant='outline'
+                @size='sm'
+                @pressed={{this.isWidth value}}
+                @onPressedChange={{fn this.pickWidth value}}
                 data-test-example-width={{value}}
-                {{on 'click' (fn this.pickWidth value)}}
-              >{{value}}</button>
+              >{{value}}</Toggle>
             {{/each}}
           </div>
         </div>
@@ -341,9 +368,13 @@ export class Example extends Component<ExampleSignature> {
             {{/if}}
           {{else}}
             <div class='example-code'>
-              <button type='button' class='example-copy' {{on 'click' this.copy}}>
-                {{if this.copied 'Copied' 'Copy'}}
-              </button>
+              <Button
+                @variant='outline'
+                @size='sm'
+                class='example-copy {{if this.chromeDark "dark"}}'
+                data-style='nova'
+                {{on 'click' this.copy}}
+              >{{if this.copied 'Copied' 'Copy'}}</Button>
               <span class='example-copied' role='status'>{{if this.copied 'Copied'}}</span>
               {{#if (this.isTab 'template')}}
                 {{this.html this.sourceHtml}}

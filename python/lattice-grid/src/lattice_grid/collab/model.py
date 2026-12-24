@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,6 +21,35 @@ from lattice_grid.collab.wire import Json
 _UNSET: Any = object()
 
 Cell = dict[str, Any]
+
+# The limits of a column width and a row height in px: `SIZE_LIMITS` of `@ember-lattice/sheet`.
+# Keep them in step with the TypeScript and Ruby servers.
+SIZE_LIMITS = {"col": (20, 2000), "row": (16, 400)}
+
+
+def fit_size(axis: str, size: float) -> int:
+    """Clamps and rounds a size as JS `Math.round` does: a half goes up, not to the even int."""
+    lo, hi = SIZE_LIMITS[axis]
+    return math.floor(min(hi, max(lo, size)) + 0.5)
+
+
+def _fit_sizes(axis: str, sizes: Json, live: Axis) -> Json | None:
+    """The sizes for live IDs only, clamped and rounded; None when no live ID is left."""
+    out = {
+        id_: None if size is None else fit_size(axis, size)
+        for id_, size in sizes.items()
+        if live.has(id_)
+    }
+    return out or None
+
+
+def _apply_sizes(old: dict[str, int], sizes: Json) -> None:
+    """A number sets the size, None removes it."""
+    for id_, size in sizes.items():
+        if size is None:
+            old.pop(id_, None)
+        else:
+            old[id_] = size
 
 
 class Axis:
@@ -65,6 +95,8 @@ class ModelSheet:
     cells: dict[str, dict[str, Cell]] = field(default_factory=dict)
     merges: list[Json] = field(default_factory=list)
     frozen: Json = field(default_factory=lambda: {"rows": 0, "cols": 0})
+    col_sizes: dict[str, int] = field(default_factory=dict)
+    row_sizes: dict[str, int] = field(default_factory=dict)
 
     def axis(self, key: str) -> Axis:
         return self.rows if key == "row" else self.cols
@@ -94,6 +126,12 @@ class DocModel:
                 cols=Axis(s["cols"], full.get("cols")),
                 merges=copy.deepcopy(s.get("merges") or []),
                 frozen={k: (s.get("frozen") or {}).get(k, 0) for k in ("rows", "cols")},
+            )
+            _apply_sizes(
+                sheet.col_sizes, _fit_sizes("col", s.get("colSizes") or {}, sheet.cols) or {}
+            )
+            _apply_sizes(
+                sheet.row_sizes, _fit_sizes("row", s.get("rowSizes") or {}, sheet.rows) or {}
             )
             for c in s["cells"]:
                 cell = {k: v for k, v in c.items() if k not in ("row", "col", "style")}
@@ -182,6 +220,13 @@ class DocModel:
             return op if live else None
         if kind == "freeze":
             return op if self.sheet(op["sheet"]) else None
+        if kind in ("resizeCols", "resizeRows"):
+            sheet = self.sheet(op["sheet"])
+            is_cols = kind == "resizeCols"
+            sizes = sheet and _fit_sizes(
+                "col" if is_cols else "row", op["sizes"], sheet.cols if is_cols else sheet.rows
+            )
+            return {**op, "sizes": sizes} if sizes else None
         if kind == "setCell":
             sheet = self.sheet(op["sheet"])
             if not sheet or not sheet.rows.has(op["row"]) or not sheet.cols.has(op["col"]):
@@ -245,6 +290,10 @@ class DocModel:
             self._update(self._sheet(op["sheet"]), op["row"], op["col"], {"note": note})
         elif kind == "freeze":
             self._sheet(op["sheet"]).frozen = {"rows": op["rows"], "cols": op["cols"]}
+        elif kind == "resizeCols":
+            _apply_sizes(self._sheet(op["sheet"]).col_sizes, op["sizes"])
+        elif kind == "resizeRows":
+            _apply_sizes(self._sheet(op["sheet"]).row_sizes, op["sizes"])
         elif kind == "setCell":
             sheet = self._sheet(op["sheet"])
             at = _key(op["sheet"], op["row"], op["col"])
@@ -346,6 +395,8 @@ class DocModel:
                     }
                 )
         sheet.merges = merges
+        for id_ in gone:
+            (sheet.row_sizes if is_rows else sheet.col_sizes).pop(id_, None)
         if is_rows:
             for id_ in gone:
                 sheet.cells.pop(id_, None)
@@ -411,6 +462,10 @@ class DocModel:
             # Only when set, so a doc without panes keeps the form of wire version 1.
             if s.frozen["rows"] or s.frozen["cols"]:
                 sheet["frozen"] = dict(s.frozen)
+            if s.col_sizes:
+                sheet["colSizes"] = dict(s.col_sizes)
+            if s.row_sizes:
+                sheet["rowSizes"] = dict(s.row_sizes)
             sheets.append(sheet)
         names = [{"name": n, "ref": r} for n, r in self.names.items()]
         return {"sheets": sheets, "names": names, "styles": styles}

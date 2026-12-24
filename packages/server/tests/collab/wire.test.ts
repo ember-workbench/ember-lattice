@@ -53,6 +53,8 @@ describe('parseClientMessage', () => {
       { type: 'setNote', sheet: 's1', row: 'r1', col: 'c1', note: 'Check this' },
       { type: 'setNote', sheet: 's1', row: 'r1', col: 'c1', note: null },
       { type: 'freeze', sheet: 's1', rows: 1, cols: 2 },
+      { type: 'resizeCols', sheet: 's1', sizes: { c1: 150.5, c2: null } },
+      { type: 'resizeRows', sheet: 's1', sizes: { r1: 40 } },
     ]
     expect(parseClientMessage(submit(ops))).toEqual({ ok: true, message: submit(ops) })
   })
@@ -108,6 +110,28 @@ describe('parseClientMessage', () => {
       ]),
     ],
     ['a deep style', submit([{ type: 'setStyle', range: {}, style: { border: { top: {} } } }])],
+    ['no sizes', submit([{ type: 'resizeCols', sheet: 's1', sizes: {} }])],
+    ['sizes that are a list', submit([{ type: 'resizeCols', sheet: 's1', sizes: [100] }])],
+    ['a size on a bad ID', submit([{ type: 'resizeRows', sheet: 's1', sizes: { 'r 1': 40 } }])],
+    ['a string size', submit([{ type: 'resizeCols', sheet: 's1', sizes: { c1: '100' } }])],
+    ['a bool size', submit([{ type: 'resizeCols', sheet: 's1', sizes: { c1: true } }])],
+    [
+      'a size that is not finite',
+      submit([{ type: 'resizeRows', sheet: 's1', sizes: { r1: Infinity } }]),
+    ],
+    ['a resize without sizes', submit([{ type: 'resizeCols', sheet: 's1' }])],
+    [
+      'too many sizes',
+      submit([
+        {
+          type: 'resizeCols',
+          sheet: 's1',
+          sizes: Object.fromEntries(
+            Array.from({ length: COLLAB_LIMITS.maxIds + 1 }, (_, i) => [`c${i}`, 100]),
+          ),
+        },
+      ]),
+    ],
   ])('rejects %s and never throws', (_name, input) => {
     const out = parseClientMessage(input)
     expect(out.ok).toBe(false)

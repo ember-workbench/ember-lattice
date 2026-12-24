@@ -44,6 +44,11 @@ const Fixture: TOC<{ Args: { log: Log; open: boolean } }> = <template>
           />
           <button type="button" aria-label="December 24" {{on "click" (@log.pick "24")}}>24</button>
           <button type="button" aria-label="December 25" {{on "click" (@log.pick "25")}}>25</button>
+          <select aria-label="Status">
+            <option></option>
+            <option>open</option>
+            <option> held </option>
+          </select>
           <div class="lt-editor-error" role="alert">A title is required</div>
         </div>
       {{/if}}
@@ -86,6 +91,15 @@ module('test-support | GridEditHarness editor', function (hooks) {
     } catch (error) {
       assert.true(String(error).includes('found 2'), 'two matches throw')
     }
+    await a11yAuditChecked()
+  })
+
+  test('it reads the option texts of the editor, and the editor is not in the grid', async function () {
+    const events = new Log()
+    const editor = GridEditHarness.named(ember(), 'Tasks')
+    await render(<template><Fixture @log={{events}} @open={{true}} /></template>)
+    await editor.editorOptions().should.eql(['', 'open', 'held'])
+    await editor.isEditorInGrid().should.be.false()
     await a11yAuditChecked()
   })
 

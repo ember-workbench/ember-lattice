@@ -10,7 +10,8 @@ module Lattice
           "deleteRows" => :apply_delete, "deleteCols" => :apply_delete, "setFormat" => :apply_format,
           "setStyle" => :apply_format, "merge" => :apply_merge, "unmerge" => :apply_unmerge,
           "setName" => :apply_name, "addSheet" => :apply_add_sheet, "removeSheet" => :apply_remove_sheet,
-          "renameSheet" => :apply_rename_sheet, "setNote" => :apply_note, "freeze" => :apply_freeze
+          "renameSheet" => :apply_rename_sheet, "setNote" => :apply_note, "freeze" => :apply_freeze,
+          "resizeCols" => :apply_sizes, "resizeRows" => :apply_sizes
         }.freeze
 
         # Give one `read` Hash to all the ops of a batch. It keeps the computed value of each cell
@@ -66,7 +67,7 @@ module Lattice
 
         def apply_add_sheet(operation, _read)
           rows, cols = operation.values_at("rows", "cols").map { |ids| Axis.new(ids) }
-          @sheets << Sheet.new(operation["id"], operation["name"], rows, cols, {}, [], NO_PANES)
+          @sheets << Sheet.new(operation["id"], operation["name"], rows, cols, {}, [], NO_PANES, {}, {})
         end
 
         def apply_remove_sheet(operation, _read)

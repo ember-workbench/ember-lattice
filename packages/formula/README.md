@@ -8,7 +8,7 @@ The Lattice formula seam. No framework.
 - The stored ID form of a formula. Refs stay valid when rows and columns move.
 - A shared conformance suite that each engine adapter runs.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## The stored form
 

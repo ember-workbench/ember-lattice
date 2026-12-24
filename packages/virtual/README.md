@@ -2,7 +2,7 @@
 
 Row and column virtualization for Lattice, ported from TanStack Virtual to Ember-native code.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Use
 
@@ -28,6 +28,6 @@ export default class Rows extends Component {
 `VirtualScroll` modifier attaches the scroll element and detaches it when the element goes.
 
 Lists that are taller than 10M px use scaled scroll. See
-[ADR 0003](https://joegaudet.com/ember-lattice/docs/adr/0003-scaled-scroll/index.html).
+[ADR 0003](https://ember-workbench.dev/lattice/docs/adr/0003-scaled-scroll/index.html).
 
 The port from TanStack Virtual is in [PORT_MAP.md](PORT_MAP.md).

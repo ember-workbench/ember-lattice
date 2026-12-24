@@ -42,6 +42,8 @@ export { rowNumberColumn } from './grid/row-number.ts'
 export type { RowNumberColumnDef } from './grid/row-number.ts'
 export { default as LatticeList } from './list/lattice-list.gts'
 export type { LatticeListSignature, ListRole, ListTable } from './list/lattice-list.gts'
+export { ListHandle } from './list/list-handle.ts'
+export type { ListScrollAlign, ListScrollOptions, ListUserScroll } from './list/list-handle.ts'
 export { default as LatticeBoard } from './board/lattice-board.gts'
 export type { LatticeBoardBlock, LatticeBoardSignature } from './board/lattice-board.gts'
 export type {
@@ -50,6 +52,15 @@ export type {
   LatticeBoardCardSignature,
   LatticeBoardLaneSignature,
 } from './board/declarations.gts'
+export { default as LatticeTimeline, tickStep } from './timeline/lattice-timeline.gts'
+export type {
+  LatticeTimelineSignature,
+  TimelineBand,
+  TimelineItem,
+  TimelineMark,
+  TimelineMarkShape,
+  TimelineRange,
+} from './timeline/lattice-timeline.gts'
 export { ColumnRegistry as DeclarationRegistry } from './grid/columns/registry.ts'
 export type { Registered } from './grid/columns/registry.ts'
 export { autoColumns } from './grid/auto-columns.ts'

@@ -3,7 +3,7 @@
 Export Lattice grids to CSV, XLSX and PDF. This package is plain TypeScript. It does not import
 Ember or `@ember-lattice/core`.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## The model
 

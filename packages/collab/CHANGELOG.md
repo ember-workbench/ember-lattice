@@ -1,5 +1,65 @@
 # @ember-lattice/collab
 
+## 1.6.0
+
+### Patch Changes
+
+- @ember-lattice/sheet@1.6.0
+  - @ember-lattice/formula@1.6.0
+
+## 1.5.0
+
+### Patch Changes
+
+- @ember-lattice/formula@1.5.0
+  - @ember-lattice/sheet@1.5.0
+
+## 1.4.1
+
+### Patch Changes
+
+- @ember-lattice/formula@1.4.1
+  - @ember-lattice/sheet@1.4.1
+
+## 1.4.0
+
+### Minor Changes
+
+- 9e2eb2b: Add live, collaborative column resize to the sheet (ADR 0035).
+
+  - `@ember-lattice/sheet`: the `resizeCols` and `resizeRows` ops, `Sheet.colSizes` and `Sheet.rowSizes`, the optional `colSizes` and `rowSizes` of the sheet data of a `WorkbookDoc`, and `SIZE_LIMITS`, `fitSize` and `applySizes`. `LatticeSheet` has a separator on each column header. A drag sends a `resizeCols` op about 10 times each second and one final op. `SheetCollab.apply` gets an optional second argument `{ group }`.
+  - `@ember-lattice/collab`: the wire ops, and `CollabSession.apply(ops, { group })`: applies in a row with the same group are one undo step.
+  - `@ember-lattice/server`: the collab server accepts, clamps and stores the two ops.
+  - `@ember-lattice/ember`: `LatticeGrid` gets `@onColumnResize(columnId, size, phase)`.
+  - `@ember-lattice/test-support`: `HeaderCellHarness.resizeTo`, `SheetHarness.resizeColumn` and `SheetHarness.columnWidth`.
+
+### Patch Changes
+
+- Updated dependencies [9e2eb2b]
+- Updated dependencies [d12b5da]
+  - @ember-lattice/sheet@1.4.0
+  - @ember-lattice/formula@1.4.0
+
+## 1.3.0
+
+### Patch Changes
+
+- 686c75a: `CollabSession.receive` ignores a presence message with no `clientId` or with the `clientId` of
+  the session, and a snapshot with a seq below the seq that the view holds. After a reconnect, a
+  replay can give the session its own presence message. Before this fix, that message made
+  `receive` throw, and the other messages of the batch were lost (ADR 0031, WI-1).
+- @ember-lattice/formula@1.3.0
+  - @ember-lattice/sheet@1.3.0
+
+## 1.2.0
+
+### Patch Changes
+
+- 5794e50: The homepage and the docs links are now on https://ember-workbench.dev/.
+- Updated dependencies [5794e50]
+  - @ember-lattice/formula@1.2.0
+  - @ember-lattice/sheet@1.2.0
+
 ## 1.1.1
 
 ### Patch Changes

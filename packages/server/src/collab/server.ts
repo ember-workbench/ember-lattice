@@ -51,6 +51,9 @@ export interface DocServer {
   docAt(docId: string, seq: number): Promise<CollabDoc>
 }
 
+/** The ops of the model only: the engine does not get them. */
+const MODEL_OPS = new Set(['setNote', 'freeze', 'resizeCols', 'resizeRows'])
+
 const key = (clientId: string, opId: string) => `${clientId} ${opId}`
 
 /**
@@ -157,8 +160,8 @@ export function createDocServer(options: DocServerOptions): DocServer {
     }
     let changes
     try {
-      // Notes and panes are model ops only: the engine does not know them.
-      const engineOps = ops.filter((o): o is SheetOp => o.type !== 'setNote' && o.type !== 'freeze')
+      // Notes, panes and sizes are model ops only: the engine does not know them.
+      const engineOps = ops.filter((o): o is SheetOp => !MODEL_OPS.has(o.type))
       changes = engineOps.length ? await doc.engine.apply(engineOps) : []
     } catch {
       // The engine refused an op. Go back to the state of the log, and reject the submit.

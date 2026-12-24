@@ -1,30 +1,13 @@
 #!/usr/bin/env node
-//
-// The Lattice CLI. `ember-lattice add <preset>` copies a Lattice preset into an Ember app.
-// The presets come with Lattice 0.2 (milestone M2). Until then, the list is empty.
+// The Lattice CLI. `ember-lattice add <component>` copies the source of a Lattice component into
+// an Ember app, as the `add` command of shadcn/ui does. `ember-lattice list` shows the
+// components. The copy engine is lib/copy.mjs, and the registry that it reads is built from
+// copy.config.json by lib/build-registry.mjs.
+import { run } from '../lib/copy.mjs'
 
-/** The presets that `add` can copy. Each preset is added at the milestone that builds it. */
-export const PRESETS = []
-
-const USAGE = `Usage: ember-lattice add <preset>
-
-Copies a Lattice preset (a Grid, List, Board or Sheet setup) into your Ember app.
-Known presets: ${PRESETS.length ? PRESETS.join(', ') : 'none yet (they come with Lattice 0.2)'}
-`
-
-const [command, name] = process.argv.slice(2)
-
-if (command === '--help' || command === '-h') {
-  process.stdout.write(USAGE)
-  process.exit(0)
+try {
+  process.exitCode = await run(process.argv.slice(2))
+} catch (error) {
+  process.stderr.write(`${error.message}\n`)
+  process.exitCode = 1
 }
-
-if (command === 'add' && name) {
-  if (!PRESETS.includes(name)) {
-    process.stderr.write(`Unknown preset "${name}".\n\n${USAGE}`)
-    process.exit(1)
-  }
-}
-
-process.stderr.write(USAGE)
-process.exit(2)

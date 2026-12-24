@@ -1,6 +1,9 @@
 import { module, test } from 'qunit'
 import { setupApplicationTest } from 'docs-app/tests/helpers'
-import { visit, waitFor, waitUntil, find } from '@ember/test-helpers'
+import { visit, waitFor } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GuidePageHarness } from 'docs-app/tests/helpers/guide-harness'
+import { until } from 'docs-app/tests/helpers/until'
 import { a11yAudit } from 'ember-a11y-testing/test-support'
 
 /**
@@ -34,55 +37,48 @@ module('Acceptance | guide pages', function (hooks) {
   })
 
   for (const page of PAGES) {
-    test(`${page} renders`, async function (assert) {
+    test(`${page} renders`, async function () {
       await visit(`/${page}`)
       await waitFor('.guide-prose h1, .guide-error', { timeout: 15000 })
-      const error = find('.guide-error')?.textContent?.trim()
-      assert.notOk(error, `page error: ${error}`)
-      assert
-        .dom('.guide-prose h1')
-        .exists(
-          (document.querySelector('.guide-main')?.textContent ?? '')
-            .replace(/\s+/g, ' ')
-            .slice(0, 600),
-        )
+      const guide = new GuidePageHarness(ember())
+      await guide.error().should.be.null()
+      await guide.title().should.not.be.null()
       // Every section heading links to itself, so it can be shared.
-      for (const heading of document.querySelectorAll('.guide-prose h2[id]:not(.example h2)')) {
-        assert.dom(heading.querySelector('a.heading-anchor')).hasAttribute('href', `#${heading.id}`)
-      }
+      await guide.headingsWithoutAnchor().should.eql([])
       // Every <Example> on the page found its file and rendered it.
-      for (const example of document.querySelectorAll('[data-test-example]')) {
-        const name = example.getAttribute('data-test-example')!
-        await waitUntil(() => !example.querySelector('.example-loading'), { timeout: 15000 })
-        await waitUntil(() => example.querySelector('.example-preview'), { timeout: 15000 })
-        assert.dom(example.querySelector('.example-preview')).exists(`example ${name} rendered`)
-      }
+      await until(async () => (await guide.examplesWithoutPreview()).length === 0, {
+        timeout: 30000,
+        message: 'every example rendered',
+      })
+      await guide.examplesWithoutPreview().should.eql([])
       await a11yAudit()
     })
   }
 
-  test('the sidebar lists the sections and pages in order', async function (assert) {
+  test('the sidebar lists the sections and pages in order', async function () {
     await visit('/start/introduction.md')
     await waitFor('.guide-prose h1', { timeout: 15000 })
-    // A section's own label: its text, without the list of its pages.
-    const sections = [...document.querySelectorAll('.guide-sidebar nav > ul > li')].map(li =>
-      [...li.childNodes]
-        .filter(node => !(node instanceof HTMLUListElement))
-        .map(node => node.textContent)
-        .join('')
-        .trim(),
-    )
-    assert.deepEqual(
-      sections,
-      ['Start', 'Demos', 'Surfaces', 'Features', 'Data', 'Design', 'Migrate', 'Reference'],
-      'the sections, in the order of the plan',
-    )
-    assert.dom('.guide-sidebar a.active').hasText('Introduction')
+    const guide = new GuidePageHarness(ember())
+    // The sections, in the order of the plan. A section's label is its own text, without the
+    // list of its pages.
+    await guide
+      .sections()
+      .should.eql([
+        'Start',
+        'Demos',
+        'Surfaces',
+        'Features',
+        'Data',
+        'Design',
+        'Migrate',
+        'Reference',
+      ])
+    await guide.activeLink().should.equal('Introduction')
   })
 
-  test('the guide starts at the landing page', async function (assert) {
+  test('the guide starts at the landing page', async function () {
     await visit('/')
     await waitFor('.guide-prose h1', { timeout: 15000 })
-    assert.dom('.guide-prose h1').hasText('One grid for every collection')
+    await new GuidePageHarness(ember()).title().should.equal('One grid for every collection')
   })
 })

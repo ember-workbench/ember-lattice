@@ -5,15 +5,7 @@ import { module, test } from 'qunit'
 import * as QUnit from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
-import {
-  find,
-  findAll,
-  render,
-  resetOnerror,
-  settled,
-  setupOnerror,
-  triggerEvent,
-} from '@ember/test-helpers'
+import { render, resetOnerror, settled, setupOnerror } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { install } from '@harnessed-ts/qunit'
 import { LatticeBoard } from '@ember-lattice/ember'
@@ -40,19 +32,12 @@ function watchErrors() {
   return { errors, stop: () => window.removeEventListener('error', onError) }
 }
 
-/** The markup of a board, with no comments, no space between tags and no generated IDs. */
-const markup = (selector: string) =>
-  find(selector)!
-    .innerHTML.replace(/<!--.*?-->/g, '')
-    .replace(/>\s+</g, '><')
-    .replace(/ember\d+/g, 'ember')
-
 module('Board | template form', function (hooks) {
   setupRenderingTest(hooks)
 
   hooks.afterEach(() => resetOnerror())
 
-  test('the declarations make the same DOM as @lanes and @laneLabel', async function (assert) {
+  test('the declarations make the same DOM as @lanes and @laneLabel', async function () {
     const engine = new IssueBoard(makeIssues(2))
     const declared = new IssueBoard(makeIssues(2))
     await render(
@@ -63,13 +48,11 @@ module('Board | template form', function (hooks) {
         <div class="declared"><DeclaredIssueBoard @data={{declared}} @label="Declared" /></div>
       </template>,
     )
-    assert.strictEqual(
-      find('.declared')!.firstElementChild?.className,
-      'lt-board',
-      'the declarations render no element',
-    )
-    assert.strictEqual(findAll('.declared .lt-board-lane').length, 3)
-    assert.strictEqual(markup('.declared .lt-board'), markup('.engine .lt-board'))
+    const declaredBoard = BoardHarness.named(ember(), 'Declared')
+    // The declarations render no element.
+    await declaredBoard.isFirstInParent().should.be.true()
+    await declaredBoard.lanes().should.have.lengthOf(3)
+    await declaredBoard.markup().should.equal(await BoardHarness.named(ember(), 'Engine').markup())
     await a11yAuditChecked()
   })
 
@@ -83,11 +66,11 @@ module('Board | template form', function (hooks) {
       </template>,
     )
     const board = BoardHarness.named(ember(), 'Issues')
-    assert.deepEqual(await board.lanes(), ['todo', 'doing', 'done'])
+    await board.lanes().should.eql(['todo', 'doing', 'done'])
     for (const label of ['To do', 'Doing', 'Done']) {
       await assert.harness(ListHarness.named(ember(), label, 'listbox')).isPresent()
     }
-    assert.strictEqual(await board.laneTitle('done'), 'Done 2')
+    await board.laneTitle('done').should.equal('Done 2')
 
     await board.keyboardMove('todo-0', [' ', 'ArrowRight', 'ArrowRight', ' '])
     assert.deepEqual(data.calls.at(-1), {
@@ -96,8 +79,8 @@ module('Board | template form', function (hooks) {
       toIndex: 0,
       fromLane: 'todo',
     })
-    assert.strictEqual(await board.announcement(), 'Dropped To do 0 in Done, position 1 of 3.')
-    assert.deepEqual(await board.cardsIn('done'), ['todo-0', 'done-0', 'done-1'])
+    await board.announcement().should.equal('Dropped To do 0 in Done, position 1 of 3.')
+    await board.cardsIn('done').should.eql(['todo-0', 'done-0', 'done-1'])
     await a11yAuditChecked()
   })
 
@@ -126,21 +109,16 @@ module('Board | template form', function (hooks) {
       </template>,
     )
     const board = BoardHarness.named(ember(), 'Issues')
-    assert.strictEqual(await board.laneTitle('done'), 'Done (2, done)')
-    assert.strictEqual(await board.laneTitle('todo'), 'To do 2', 'a lane with no block')
-    const title = find('.lt-board-lane[data-lane="done"] .lt-board-lane-title')!
-    assert.strictEqual(title.getAttribute('role'), 'heading', 'the title stays a heading')
-    assert.strictEqual(
-      find('.lt-board-lane[data-lane="done"]')!.getAttribute('aria-labelledby'),
-      title.id,
-    )
-    assert.dom('.custom-title', title).exists({ count: 1 })
-    assert.dom('.lt-board-lane-count', title).doesNotExist()
+    await board.laneTitle('done').should.equal('Done (2, done)')
+    // A lane with no block.
+    await board.laneTitle('todo').should.equal('To do 2')
+    // The title stays a heading and labels the lane.
+    await board.laneHeading('done').should.eql({ role: 'heading', labelsLane: true })
+    // The title text is the block only, with no count; the To do title above has no block.
     await assert.harness(ListHarness.named(ember(), 'Done', 'listbox')).isPresent()
-    assert.dom('.custom-title').exists({ count: 1 }, 'the block renders only in its lane')
 
     await board.keyboardMove('todo-0', [' ', 'ArrowRight', ' '])
-    assert.strictEqual(await board.laneTitle('done'), 'Done (3, done)')
+    await board.laneTitle('done').should.equal('Done (3, done)')
     assert.true((await board.announcement()).startsWith('Dropped To do 0 in Done'))
     await a11yAuditChecked()
   })
@@ -174,18 +152,16 @@ module('Board | template form', function (hooks) {
         </template>,
       )
       const board = BoardHarness.named(ember(), 'Issues')
-      assert.deepEqual(await board.lanes(), ['todo', 'done'])
+      await board.lanes().should.eql(['todo', 'done'])
       model.showDoing = true
       await settled()
-      assert.deepEqual(await board.lanes(), ['todo', 'doing', 'done'], 'the template order')
-      assert.deepEqual(await board.cardsIn('doing'), ['doing-0'])
+      // The template order.
+      await board.lanes().should.eql(['todo', 'doing', 'done'])
+      await board.cardsIn('doing').should.eql(['doing-0'])
       model.showDoing = false
       await settled()
-      assert.deepEqual(
-        await board.lanes(),
-        ['todo', 'done'],
-        'a removed declaration removes its lane',
-      )
+      // A removed declaration removes its lane.
+      await board.lanes().should.eql(['todo', 'done'])
     } finally {
       watch.stop()
     }
@@ -193,7 +169,7 @@ module('Board | template form', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('the drag preview shows the <b.Card> block of the dragged item', async function (assert) {
+  test('the drag preview shows the <b.Card> block of the dragged item', async function () {
     const data = new IssueBoard(makeIssues(2))
     await render(
       <template>
@@ -202,14 +178,11 @@ module('Board | template form', function (hooks) {
         <DeclaredIssueBoard @data={{data}} @label="Issues" />
       </template>,
     )
-    const card = '.lt-list-item[data-item-id="todo-1"]'
-    const box = find(card)!.getBoundingClientRect()
-    const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }
-    await triggerEvent(card, 'pointerdown', { pointerId: 1, button: 0, ...at })
-    await triggerEvent(document, 'pointermove', { pointerId: 1, ...at, clientY: at.clientY + 10 })
-    assert.dom('.lt-board-drag-preview').hasText('To do 1')
-    await triggerEvent(document, 'pointerup', { pointerId: 1, ...at })
-    assert.dom('.lt-board-drag-preview').doesNotExist()
+    const board = BoardHarness.named(ember(), 'Issues')
+    await board.startDrag('todo-1')
+    await board.dragPreview().should.equal('To do 1')
+    await board.endDrag()
+    await board.dragPreview().should.be.null()
     await a11yAuditChecked()
   })
 

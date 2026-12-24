@@ -29,7 +29,7 @@
     "site:css": "node scripts/site-css.mjs",
     "site:build": "pnpm site:css && pnpm stories:build && rm -rf docs/site/stories && cp -R test-app/dist-jig docs/site/stories && pnpm site:docs",
     "site:highlight": "node scripts/site-highlight.mjs",
-    "site:docs": "rm -rf docs/site/docs && mkdir -p docs/site/docs && cp -R docs/adr docs/prd docs/index.html docs/site/docs/",
+    "site:docs": "npx -y @skillsaw/cli@0.6 publish tree --assets files --out docs/site/docs",
     "site:check": "node scripts/site-links.mjs",
     "site:serve": "node scripts/site-links.mjs --serve"
   },

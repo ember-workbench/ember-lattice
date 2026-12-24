@@ -2,10 +2,11 @@
 // the status bar, the side bar and the context menu get it from the grid API of their block.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, findAll, render, triggerEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { SideBar, StatusBar, Toolbar } from '@ember-lattice/ui'
-import { StatusBarHarness } from '@ember-lattice/test-support'
+import { GridHarness, StatusBarHarness } from '@ember-lattice/test-support'
+import { createQuery, testId } from '@harnessed-ts/core'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 
@@ -27,7 +28,7 @@ const columnCount = (table: { getAllLeafColumns(): ReadonlyArray<unknown> }) =>
 module('UI | template form chrome', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('the status bar block gets the table of the grid', async function (assert) {
+  test('the status bar block gets the table of the grid', async function () {
     await render(
       <template>
         <LatticeGrid @data={{orders}} @label="Orders" @rowHeight={{32}}>
@@ -40,14 +41,15 @@ module('UI | template form chrome', function (hooks) {
       </template>,
     )
     const statusBar = new StatusBarHarness(ember())
-    const boxes = findAll('.lt-body [role="checkbox"]')
-    for (const box of boxes.slice(0, 3)) await click(box)
-    assert.strictEqual(await statusBar.selected(), 'Selected: 3')
-    assert.dom('.lt-status-bar-region').exists('the block renders after the grid root')
+    const grid = GridHarness.named(ember(), 'Orders')
+    for (const row of [0, 1, 2]) await grid.toggleRowSelection(row)
+    await statusBar.selected().should.equal('Selected: 3')
+    // The block renders after the grid root.
+    await grid.regions().should.eql(['grid', 'status-bar'])
     await a11yAuditChecked()
   })
 
-  test('the toolbar, side bar and context menu blocks get the grid API', async function (assert) {
+  test('the toolbar, side bar and context menu blocks get the grid API', async function () {
     await render(
       <template>
         <LatticeGrid @data={{orders}} @label="Orders" @rowHeight={{32}}>
@@ -58,19 +60,17 @@ module('UI | template form chrome', function (hooks) {
           <:toolbar as |grid|><Toolbar @table={{grid.table}} @grid={{grid.root}} /></:toolbar>
           <:sideBar as |grid|><SideBar @table={{grid.table}} /></:sideBar>
           <:contextMenu as |menu|>
-            {{#if menu.target}}<p class="menu-columns">{{columnCount menu.table}}</p>{{/if}}
+            {{#if menu.target}}<p data-testid="menu-columns">{{columnCount menu.table}}</p>{{/if}}
           </:contextMenu>
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-toolbar-region').exists('the toolbar renders before the grid root')
-    assert.dom('.lt-toolbar-region + .lt-grid-root').exists()
-    assert.dom('.lt-grid-root .lt-side-bar-region').exists()
-    await triggerEvent(
-      '.lt-body .lt-row[aria-rowindex="2"] [data-column-id="total"]',
-      'contextmenu',
-    )
-    assert.dom('.menu-columns').hasText('2', 'the context menu API has the table')
+    const grid = GridHarness.named(ember(), 'Orders')
+    // The toolbar renders before the grid root, the side bar in it.
+    await grid.regions().should.eql(['toolbar', 'grid', 'side-bar'])
+    await grid.cell(0, 'total').dispatch('contextmenu')
+    // The context menu API has the table.
+    await createQuery(ember(), [], testId('menu-columns')).should.readAs('2')
     await a11yAuditChecked()
   })
 })

@@ -152,3 +152,96 @@ describe('contrast (axe color-contrast)', () => {
     }
   }
 })
+
+describe("the gap (@dropPlace='gap')", () => {
+  test("with @dropPlace='gap', the slot is at the place that the board sets, and takes no pointer", async () => {
+    const page = await open('board', 'gap')
+    const lane = await rect(page, '.lt-board-lane[data-lane="doing"]')
+    const border = await page.evaluate(() => {
+      const el = document.querySelector('[data-lane="doing"]')
+      return { top: el.clientTop, left: el.clientLeft }
+    })
+    const slot = await rect(page, '.lt-board-drop-slot')
+    near(slot.top, lane.top + border.top + 80, 'top')
+    near(slot.left, lane.left + border.left, 'left')
+    near(slot.width, 200, 'width')
+    near(slot.height, 44, 'height')
+    const s = await style(page, '.lt-board-drop-slot')
+    assert.equal(s.position, 'absolute')
+    assert.equal(s['pointer-events'], 'none')
+    assert.equal(s['box-sizing'], 'border-box')
+    assert.ok(!transparent(s['background-color']), 'the slot shows')
+    await page.close()
+  })
+
+  test("with @dropPlace='gap', the source card is out of the flow, and the lanes get the room of the gap", async () => {
+    const page = await open('board', 'gap')
+    const source = await style(page, '[data-drag-source]')
+    assert.equal(source.visibility, 'hidden')
+    const other = await style(page, '[data-item-id="todo-2"] .lt-board-card')
+    assert.equal(other.visibility, 'visible')
+    const room = await page.evaluate(() =>
+      ['todo', 'doing'].map(
+        key =>
+          getComputedStyle(document.querySelector(`[data-lane="${key}"] .lt-list-sizer`))
+            .marginBlockEnd,
+      ),
+    )
+    assert.deepEqual(room, ['0px', '44px'])
+    await page.close()
+  })
+
+  test('a list in a card gets no room of the gap during a drag', async () => {
+    const page = await open('board', 'gap&nested')
+    const r = await page.evaluate(() => {
+      const lane = document.querySelector('[data-lane="doing"]')
+      const card = lane.querySelector('.lt-board-card')
+      const inner = card.querySelector('.lt-list-sizer')
+      const margin = () => getComputedStyle(inner).marginBlockEnd
+      const result = {
+        lane: getComputedStyle(lane.querySelector('.lt-list-sizer')).marginBlockEnd,
+        inherited: getComputedStyle(card).getPropertyValue('--lt-board-gap').trim(),
+        inner: margin(),
+      }
+      // Also with a value on the inner list: the rule is only for the list of the lane.
+      card.querySelector('.nested').style.setProperty('--lt-board-gap', '10px')
+      result.own = margin()
+      return result
+    })
+    assert.equal(r.lane, '44px', 'the list of the lane gets the room')
+    assert.equal(r.inherited, '', 'the card does not inherit --lt-board-gap')
+    assert.equal(r.inner, '0px', 'the sizer of the list in the card has no margin')
+    assert.equal(r.own, '0px', 'the rule does not match the list in the card')
+    await page.close()
+  })
+
+  test('the theme has no motion for the gap: no transition and no animation', async () => {
+    const page = await open('board', 'gap')
+    for (const sel of [
+      '.lt-board-drop-slot',
+      '.lt-board-card',
+      '.lt-board-drag-preview',
+      '.lt-board-lane[data-drop-target]',
+    ]) {
+      const s = await style(page, sel)
+      assert.equal(s['transition-duration'], '0s', sel)
+      assert.equal(s['animation-name'], 'none', sel)
+    }
+    await page.close()
+  })
+
+  test('with the default drop place, the gap rules do nothing', async () => {
+    const page = await open('board')
+    assert.equal(await page.locator('.lt-board-drop-slot').count(), 0)
+    const sizer = await style(page, '[data-lane="doing"] .lt-list-sizer')
+    assert.equal(sizer['margin-bottom'], '0px')
+    await page.close()
+  })
+
+  test('forced colors keeps the slot visible', async () => {
+    const page = await open('board', 'gap', { forcedColors: 'active' })
+    const slot = await style(page, '.lt-board-drop-slot')
+    assert.equal(slot['outline-style'], 'dashed')
+    await page.close()
+  })
+})

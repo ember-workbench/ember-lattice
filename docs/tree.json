@@ -25,7 +25,55 @@
       "order": 3
     }
   },
-  "published": {},
+  "published": {
+    "tree": {
+      "url": "https://claude.ai/artifact/EDRywz2jSg1NmPxtGQGaXT",
+      "hash": "680510d0cad52580ac2fa858548bd97b36c88a4f9e5d02879a8e41b117ac0859",
+      "pages": {
+        "adr/0001-reactivity-atoms": "3c45f4baf37812980a34dbe7a79c79cd4faf70f42f7024536b6ecb85179666bb",
+        "adr/0002-row-recycling": "911b3616d451a5210ce3bb75a20c4d8a6660250384ebb8ef2061669fe2b7a3a7",
+        "adr/0003-scaled-scroll": "d2affa77ae356ff9994d9c81636ea2a73c4dbf771b890ddfb369da6978d17be6",
+        "adr/0004-pinned-columns-rtl": "03730d0255cc996632fedb46eb2083cb1de385dafb1379df8db82d5398597ac3",
+        "adr/0005-wire-protocol": "9d4f2794208d9fb095b25770674ad78b47d333427f470db7f294aaff09aafba4",
+        "adr/0006-formula-engine-ironcalc": "161f61ac7699a9967d7509801f1d7ea24be7f1a50680d1d71af6902c6e91e7c5",
+        "adr/0007-server-formula-runtime": "1f411dfef47f73069f3bfce24c4f5e0a3775c21c2324497b26ca139783eabc6a",
+        "adr/0008-bench-harness": "520ce470bb9ba91e6bcf5347bdc8e21078cf915cd5eafcdff824f8ab63563343",
+        "adr/0009-upstream-diff": "99fd5db8d4a2e31ced8b0c91d5dac0d87e391d5ed228ca13b07be1e81b0cc13c",
+        "adr/0010-row-models": "a3bb062307c905f339936ef1573d88187bd7f36a53b79cc6fc73b2c47f17fab2",
+        "adr/0011-state-and-views": "5e4de43e665ef1f2aa3b2d15285e5b023b131760ef38c914dbe0efa9bed6bdec",
+        "adr/0012-editing": "f5b17fbc0171916c9af0506c35a9609f5ecf4372a54b9431645b59a9cdbbe49f",
+        "adr/0013-grid-ui": "9fef4a8719e078d5e0184cd6b27d30c948d0d0ab633d9fb2201871963a147a7c",
+        "adr/0014-export-and-charts": "7c7280f9b025423d4d34324025589dff3f08fe6f1454685e977d3b6ce53e4806",
+        "adr/0015-sheet-model": "9e3568bc5b07359b2433b361901f3d9f4412c6eb14dd01ee620bcf385e7a69f9",
+        "adr/0016-collaboration": "bef9acd38f55594201de3e1881c2239b7fdeed36ed323f477e758fcb4e9849a6",
+        "adr/0017-sheet-surface": "90ccf8abee516d10fce954f4e9d0f56388319dc391b316ed2a0842d360bb21a6",
+        "adr/0018-grid-row-features": "31c656750494523076cba4a1f522832df2cddfb2458e266a6672d60b3be79c82",
+        "adr/0019-engine-parity": "b0fa0939b61883309a5bbe5948b868aad646439dac78c8abf002851b49055fc5",
+        "adr/0020-ironcalc-wasi-module": "d7700a60637865c01f0d0f5b05e0d5aec75742503a5d10c09c95e371d11c5076",
+        "adr/0021-marquetry-catalog": "580a9590b6b9b0c5462eb316568f0e48d2d5db60bf40d2a9678ef041c19991bc",
+        "adr/0022-server-tree-data": "8a929d1613b2c9f715de4f78fdb86bc158deb37beb7569b46ee7ca78f17129fe",
+        "adr/0023-grid-columns-and-hooks": "df2ca8f7d2eb05b95dafca9628253df471555e5ba3c347d581c1b28f94404bc6",
+        "adr/0024-locale-text": "274b2591e58b62f17d73ce6af849a0d2ec93965219a438321011987e3a2dfa39",
+        "adr/0025-demos-in-the-browser": "02f30d6e308b0d496b54d9fcb5ac2f6a1c193607805c8aca5c7409978170dbe4",
+        "adr/0026-grid-hooks-round-2": "eacc7a25560d8f7c953527fb2798c0bde28ac73eceeb8416cd629c6344e9fb59",
+        "adr/0027-column-def-any-value": "d0c066ab9f44fd338adffdc073efe55d83078889c0a057237f583288df536f50",
+        "adr/index": "d9c19c788096f98a97e3ed1766b58362ec8d4c50fe8e3e02246cc9052b03833c",
+        "prd/2026-12-01-lattice-plan": "c9da706ca63cb2e1995e82e635e8e41d3f0634a04e95cfdc397d620c40bdee71",
+        "prd/2026-12-01-m2-grid-contract": "a7a396ac0a236e538eab2e42317f8d782edb2fd392e066584de210841b0b3466",
+        "prd/2026-12-01-m3-list-board-contract": "132e7c930919fce8719b43fb4045f0d2c71019d2168164d47ce942a4571d7d1a",
+        "prd/index": "e1e787997f65e4a849b7b268d7fef6918db363819e93c93c903a7767b81edb2c",
+        "tree": "ba7798fe51320358635c7abb566881a6f141407e2facd8283d192cf9843d071c"
+      },
+      "assets": [
+        "28bbc47c7758.css",
+        "a4ed87ac7f9f.js",
+        "c283cf60b06a-mermaid.LICENSE.txt"
+      ],
+      "root": "dbe113082b971a319e5f9427b912c6ad778d3f619bebd56b4693e279e16c3030",
+      "cli": "0.5.0",
+      "mode": "cdn"
+    }
+  },
   "up": {
     "title": "Ember Workbench",
     "url": "https://ember-workbench.dev/knowledge-base/"

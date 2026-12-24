@@ -3,15 +3,15 @@
 // the declared columns, and a declaration that an if adds later keeps them.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, render, settled, waitUntil } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { tracked } from '@glimmer/tracking'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { ServerRowModel } from '@ember-lattice/data'
 import { peopleSource, serverFeatures, type Person } from 'test-app/data/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
-
-const leafIds = () =>
-  findAll('.lt-header-row:last-child .lt-header-cell').map(e => e.getAttribute('data-column-id'))
+import { until } from '../helpers/until.ts'
 
 class Shown {
   @tracked double = false
@@ -58,7 +58,8 @@ module('Data | server row model in the template form', function (hooks) {
         </div>
       </template>,
     )
-    await waitUntil(() => findAll('.lt-header-row').length === 2)
+    const grid = GridHarness.named(ember(), 'People', [], 'treegrid')
+    await until(async () => (await grid.headerRowCount()) === 2)
     const options = Reflect.get(host.table ?? {}, 'options') as Record<string, unknown>
     assert.deepEqual(
       [options['manualSorting'], options['manualFiltering'], options['manualGrouping']],
@@ -66,19 +67,18 @@ module('Data | server row model in the template form', function (hooks) {
       'with a @rowModel, the server sorts, filters and groups',
     )
     const pivot = (team: string) => JSON.stringify([team, 'sum(salary)'])
-    assert.dom('.lt-grid').hasAria('colcount', '6', 'three declared columns, three pivot columns')
-    assert.deepEqual(
-      findAll('.lt-group-header .lt-header-label').map(e => e.textContent?.trim()),
-      ['blue', 'green', 'red'],
-      'a header group for each pivot key',
-    )
-    await waitUntil(() => find(`.lt-body [data-column-id="${CSS.escape(pivot('blue'))}"]`))
+    // Three declared columns, three pivot columns.
+    await grid.columnCount().should.equal(6)
+    // A header group for each pivot key.
+    await grid.groupHeaderLabels().should.eql(['blue', 'green', 'red'])
+    await until(async () => (await grid.columnTexts(pivot('blue'))).length > 0)
 
     shown.double = true
     await settled()
-    assert.dom('.lt-grid').hasAria('colcount', '7', 'the new declaration and the pivot columns')
+    // The new declaration and the pivot columns.
+    await grid.columnCount().should.equal(7)
     assert.deepEqual(
-      leafIds().slice(0, 4),
+      (await grid.columnIds()).slice(0, 4),
       ['team', 'name', 'double', 'salary'],
       'the grouped column first (the engine default), then the template order, then the pivot',
     )

@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/test-support",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Test harnesses for Lattice surfaces (Grid, List, Board, Sheet), built on harnessed. They run under QUnit, Vitest, Playwright and the other harnessed drivers.",
   "keywords": [
     "ember-addon",
@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/test-support"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "exports": {
     ".": {
       "types": "./declarations/index.d.ts",
@@ -49,8 +49,8 @@
   },
   "dependencies": {
     "@embroider/addon-shim": "^1.10.3",
-    "@harnessed-ts/core": "^0.10.0",
-    "@harnessed-ts/dom": "^0.10.0",
+    "@harnessed-ts/core": "^0.10.0 || ^0.11.0",
+    "@harnessed-ts/dom": "^0.10.0 || ^0.11.0",
     "decorator-transforms": "^2.4.0"
   },
   "peerDependencies": {

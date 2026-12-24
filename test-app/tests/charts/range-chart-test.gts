@@ -1,7 +1,7 @@
 // Chart a range: a "Chart range" item in the cell context menu opens a chart of the selected cells.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, triggerEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
 import { createQuery, role } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { tracked } from '@glimmer/tracking'
@@ -16,7 +16,7 @@ import { LatticeGrid } from '@ember-lattice/ember'
 import { GridContextMenu } from '@ember-lattice/ui'
 import { RangeChart, rangeChartArgs } from '@ember-lattice/charts'
 import type { ChartRangeTable } from '@ember-lattice/charts'
-import { ChartHarness } from '@ember-lattice/test-support'
+import { ChartHarness, ContextMenuHarness, GridHarness } from '@ember-lattice/test-support'
 import { SALES, salesId } from 'test-app/charts/fixtures'
 import type { Sales } from 'test-app/charts/fixtures'
 import { keepRanges, rangeFeatures } from 'test-app/editing/fixtures'
@@ -64,7 +64,7 @@ module('Charts | chart a range', function (hooks) {
     })
   })
 
-  test('the context menu item opens a chart of the selected range', async function (assert) {
+  test('the context menu item opens a chart of the selected range', async function () {
     const host = LatticeGrid.stateHost()
     class Open {
       @tracked value = false
@@ -108,15 +108,15 @@ module('Charts | chart a range', function (hooks) {
       focusRowId: 'mar',
       focusColumnId: 'sales',
     })
-    await triggerEvent('.lt-body [data-row-id="feb"] > [data-column-id="sales"]', 'contextmenu', {
-      clientX: 40,
-      clientY: 60,
-    })
+    await new ContextMenuHarness(ember()).openOn(
+      GridHarness.named(ember(), 'Sales').cell(1, 'sales'),
+    )
     await createQuery(ember(), [], role('menuitem', { name: 'Chart range' })).click()
     const chart = ChartHarness.named(ember(), 'Chart of the range')
-    assert.strictEqual(await chart.caption(), 'Chart of the range')
-    assert.deepEqual(await chart.xTicks(), ['Jan', 'Feb', 'Mar'])
-    assert.strictEqual(await chart.barCount(), 3, 'one bar for each row, Sales only')
+    await chart.caption().should.equal('Chart of the range')
+    await chart.xTicks().should.eql(['Jan', 'Feb', 'Mar'])
+    // One bar for each row, Sales only.
+    await chart.barCount().should.equal(3)
     await a11yAuditChecked()
   })
 })

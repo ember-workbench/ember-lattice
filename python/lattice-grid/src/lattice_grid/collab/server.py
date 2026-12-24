@@ -17,6 +17,9 @@ from lattice_grid.collab.model import DocModel
 from lattice_grid.collab.store import CollabStore, LogEntry
 from lattice_grid.collab.wire import Json, parse_client_message
 
+# The ops of the model only: the engine does not get them.
+_MODEL_OPS = frozenset({"setNote", "freeze", "resizeCols", "resizeRows"})
+
 T = TypeVar("T")
 Send = Callable[[Json], None]
 
@@ -244,8 +247,8 @@ class DocServer:
             )
             return
         try:
-            # Notes and panes are model ops only: the engine does not know them.
-            engine_ops = [o for o in ops if o["type"] not in ("setNote", "freeze")]
+            # Notes, panes and sizes are model ops only: the engine does not know them.
+            engine_ops = [o for o in ops if o["type"] not in _MODEL_OPS]
             changes = doc.engine.apply(engine_ops) if engine_ops else []
         except Exception:
             # The engine refused an op. Go back to the state of the log, and reject the submit.

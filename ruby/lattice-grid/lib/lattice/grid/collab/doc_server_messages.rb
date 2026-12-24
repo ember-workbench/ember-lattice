@@ -7,7 +7,7 @@ module Lattice
       # the lock of the doc held.
       class DocServer
         # The ops that change only the model. The engine does not get them.
-        MODEL_OPS = %w[setNote freeze].freeze
+        MODEL_OPS = %w[setNote freeze resizeCols resizeRows].freeze
 
         def join(conn, doc, message)
           conn.attach(doc, message["clientId"], message["name"] || message["clientId"])
@@ -103,7 +103,7 @@ module Lattice
           nil
         end
 
-        # Notes and panes are model ops only: the engine does not know them.
+        # Notes, panes and sizes are model ops only: the engine does not know them.
         def engine_changes(doc, ops)
           engine_ops = ops.reject { |o| MODEL_OPS.include?(o["type"]) }
           engine_ops.empty? ? [] : doc.engine.apply(engine_ops)

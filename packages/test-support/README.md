@@ -1,8 +1,8 @@
 # @ember-lattice/test-support
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
-Test harnesses for the Lattice grid, built on [harnessed](https://joegaudet.com/harnessed/).
+Test harnesses for the Lattice grid, built on [harnessed](https://ember-workbench.dev/harnessed/).
 A test uses the harness to drive the grid as a person does. The harness reads only the grid DOM
 and the ARIA attributes, not Lattice internals.
 
@@ -58,7 +58,7 @@ The package is compiled. Your app does not need a decorator plugin for it.
 | `press(key, modifiers?)`        | Presses a key on the active cell. `modifiers` is `{ ctrlKey, shiftKey, altKey, metaKey }`.   |
 
 `HeaderCellHarness`: `text()`, `sort()`, `toggleSort()`, `width()`, `resizeBy(dx)`,
-`isPinned()`.
+`resizeTo(width, steps?)`, `isPinned()`.
 
 `CellHarness`: `text()`, `focus()`, `isActive()`, `isSelected()`, `click()`, `doubleClick()`.
 
@@ -68,13 +68,15 @@ recycles its rows. When the row of a cell is not rendered, the cell is absent:
 
 ## Limits
 
-- `scrollToRow`, `resizeBy`, `doubleClick` and `press` with modifiers need an in-page driver
+- `scrollToRow`, `resizeBy`, `resizeTo`, `doubleClick` and `press` with modifiers need an in-page driver
   (`@harnessed-ts/ember` or `@harnessed-ts/dom`). The harnessed `Query` API has no scroll,
   pointer drag, double click or modifier keys. All other members work with every driver.
 - `width()` reads the `inline-size` of the inline style. The test container scale does not
   change it.
 - `resizeBy(dx)` sends `pointerdown`, `pointermove` and `pointerup` on the resize handle.
   `dx` is in CSS px of the viewport.
+- `resizeTo(width, steps)` drags the resize handle until the column is `width` CSS px wide, in
+  `steps` pointer moves. It reads the scale of the page and the text direction.
 
 ## The grid UI harnesses
 
@@ -152,6 +154,9 @@ A cell is an A1 ref: `B3` is the cell under the header `B` in the row number 3.
 | `peerAt(ref)`, `otherUsers()`, `message()`                 | The cursor, selection and lock of other users, and the live region text. |
 | `fill(from, to)`, `paste(ref, text)`, `undo()`, `redo()`   | The fill handle, a paste, Ctrl+Z and Ctrl+Y.                             |
 | `scrollTo({ left, top })`                                  | Scrolls the grid, then waits for the render.                             |
+| `columnWidth(col)`, `resizeColumn(col, width, steps?)`     | The width of a column (`B`), and a drag of its edge to a width.          |
+| `rowHeight(row)`, `cellHeight(ref)`                        | The height of a row (by its number), and of a cell or a merge.           |
+| `resizeRow(row, height, steps?)`                           | A drag of the separator on the row header to a height.                   |
 
 ## Editing
 

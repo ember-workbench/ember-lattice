@@ -1,0 +1,502 @@
+{
+  "issues": {},
+  "items": {
+    "prd/2026-12-04-template-configuration#WI-1": {
+      "adrs": [
+        "adr/0028-template-is-the-configuration"
+      ],
+      "decisions": [
+        "DEC-1",
+        "DEC-6",
+        "DEC-2"
+      ],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-3",
+        "NFR-1"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Column registry and g.Column"
+    },
+    "prd/2026-12-04-template-configuration#WI-10": {
+      "adrs": [
+        "adr/0028-template-is-the-configuration",
+        "adr/0029-cell-blocks-render-into-anchors"
+      ],
+      "decisions": [
+        "DEC-1",
+        "DEC-2",
+        "DEC-3"
+      ],
+      "depends": [
+        "WI-5",
+        "WI-6",
+        "WI-7"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
+      "reqs": [
+        "NFR-1",
+        "NFR-5",
+        "FR-6"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Test fixtures in the template form"
+    },
+    "prd/2026-12-04-template-configuration#WI-11": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-8",
+        "WI-9",
+        "WI-10"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
+      "reqs": [
+        "FR-13"
+      ],
+      "state": null,
+      "team": "Docs",
+      "title": "Guide, site, llms.txt, READMEs and stories"
+    },
+    "prd/2026-12-04-template-configuration#WI-2": {
+      "adrs": [
+        "adr/0028-template-is-the-configuration"
+      ],
+      "decisions": [
+        "DEC-1"
+      ],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
+      "reqs": [
+        "FR-6",
+        "NFR-4"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Column args, the equivalence suite and Glint types"
+    },
+    "prd/2026-12-04-template-configuration#WI-3": {
+      "adrs": [
+        "adr/0029-cell-blocks-render-into-anchors"
+      ],
+      "decisions": [
+        "DEC-6",
+        "DEC-3"
+      ],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 8,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "NFR-2",
+        "NFR-5"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Cell and header blocks"
+    },
+    "prd/2026-12-04-template-configuration#WI-4": {
+      "adrs": [],
+      "decisions": [
+        "DEC-4"
+      ],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-3"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Engine options and features as grid args"
+    },
+    "prd/2026-12-04-template-configuration#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
+      "reqs": [
+        "FR-4",
+        "FR-7"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Column groups and built-in columns"
+    },
+    "prd/2026-12-04-template-configuration#WI-6": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2",
+        "WI-3"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
+      "reqs": [
+        "FR-8"
+      ],
+      "state": null,
+      "team": "Editing and UI",
+      "title": "Column args of editing, ui, column types and charts"
+    },
+    "prd/2026-12-04-template-configuration#WI-7": {
+      "adrs": [
+        "adr/0028-template-is-the-configuration"
+      ],
+      "decisions": [
+        "DEC-1",
+        "DEC-5"
+      ],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 5,
+      "min": null,
+      "reqs": [
+        "FR-9",
+        "FR-6"
+      ],
+      "state": null,
+      "team": "Data and UI",
+      "title": "Grid API for the chrome, the state host and the server row model"
+    },
+    "prd/2026-12-04-template-configuration#WI-8": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 3,
+      "min": null,
+      "reqs": [
+        "FR-10"
+      ],
+      "state": null,
+      "team": "Render",
+      "title": "Board lanes in the template"
+    },
+    "prd/2026-12-04-template-configuration#WI-9": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-7"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 2,
+      "min": null,
+      "reqs": [
+        "FR-11"
+      ],
+      "state": null,
+      "team": "UI",
+      "title": "Chart series in the template"
+    }
+  },
+  "pages": {
+    "adr/0001-reactivity-atoms": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0001-reactivity-atoms/index.html",
+      "title": "Reactivity atoms (spike S1)",
+      "tracker": null
+    },
+    "adr/0002-row-recycling": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0002-row-recycling/index.html",
+      "title": "Row recycling (spike S2)",
+      "tracker": null
+    },
+    "adr/0003-scaled-scroll": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0003-scaled-scroll/index.html",
+      "title": "Scaled scroll (spike S3)",
+      "tracker": null
+    },
+    "adr/0004-pinned-columns-rtl": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0004-pinned-columns-rtl/index.html",
+      "title": "Pinned columns, column virtualization, RTL and sticky group rows (spike S4)",
+      "tracker": null
+    },
+    "adr/0005-wire-protocol": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0005-wire-protocol/index.html",
+      "title": "The Lattice wire protocol, version 1",
+      "tracker": null
+    },
+    "adr/0006-formula-engine-ironcalc": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0006-formula-engine-ironcalc/index.html",
+      "title": "Client formula engine: IronCalc (spike S5)",
+      "tracker": null
+    },
+    "adr/0007-server-formula-runtime": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0007-server-formula-runtime/index.html",
+      "title": "Server formula runtime: one IronCalc WASI module (spike S6)",
+      "tracker": null
+    },
+    "adr/0008-bench-harness": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0008-bench-harness/index.html",
+      "title": "The bench harness (spike S11)",
+      "tracker": null
+    },
+    "adr/0009-upstream-diff": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0009-upstream-diff/index.html",
+      "title": "The upstream diff (spike S12)",
+      "tracker": null
+    },
+    "adr/0010-row-models": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0010-row-models/index.html",
+      "title": "Row models and block loading",
+      "tracker": null
+    },
+    "adr/0011-state-and-views": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0011-state-and-views/index.html",
+      "title": "State and views (milestone M5)",
+      "tracker": null
+    },
+    "adr/0012-editing": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0012-editing/index.html",
+      "title": "Editing (milestone M6)",
+      "tracker": null
+    },
+    "adr/0013-grid-ui": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0013-grid-ui/index.html",
+      "title": "Grid UI (milestone M7, part 1)",
+      "tracker": null
+    },
+    "adr/0014-export-and-charts": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0014-export-and-charts/index.html",
+      "title": "Export and charts (milestone M8)",
+      "tracker": null
+    },
+    "adr/0015-sheet-model": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0015-sheet-model/index.html",
+      "title": "Sheet model, ID references and the IronCalc adapter (milestone M10, part 1)",
+      "tracker": null
+    },
+    "adr/0016-collaboration": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0016-collaboration/index.html",
+      "title": "Collaboration: the op log server and the client session (milestone M11, part 1)",
+      "tracker": null
+    },
+    "adr/0017-sheet-surface": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0017-sheet-surface/index.html",
+      "title": "The Sheet surface (milestone M10, part 2)",
+      "tracker": null
+    },
+    "adr/0018-grid-row-features": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0018-grid-row-features/index.html",
+      "title": "Grid row features",
+      "tracker": null
+    },
+    "adr/0019-engine-parity": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0019-engine-parity/index.html",
+      "title": "Engine parity: column types, flex, auto-size, BigInt, group filter, pivot, calculated columns and the value cache",
+      "tracker": null
+    },
+    "adr/0020-ironcalc-wasi-module": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0020-ironcalc-wasi-module/index.html",
+      "title": "The IronCalc WASI module: a CI artifact with a batch call",
+      "tracker": null
+    },
+    "adr/0021-marquetry-catalog": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0021-marquetry-catalog/index.html",
+      "title": "The Marquetry catalog entries (@ember-lattice/marquetry)",
+      "tracker": null
+    },
+    "adr/0022-server-tree-data": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0022-server-tree-data/index.html",
+      "title": "Server-side tree data in the wire protocol",
+      "tracker": null
+    },
+    "adr/0023-grid-columns-and-hooks": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0023-grid-columns-and-hooks/index.html",
+      "title": "Grid column sizing, aligned grids, external filter, notes and hooks",
+      "tracker": null
+    },
+    "adr/0024-locale-text": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0024-locale-text/index.html",
+      "title": "Locale text",
+      "tracker": null
+    },
+    "adr/0025-demos-in-the-browser": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0025-demos-in-the-browser/index.html",
+      "title": "The live demos run in the browser",
+      "tracker": null
+    },
+    "adr/0026-grid-hooks-round-2": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0026-grid-hooks-round-2/index.html",
+      "title": "Grid hooks, round 2",
+      "tracker": null
+    },
+    "adr/0027-column-def-any-value": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0027-column-def-any-value/index.html",
+      "title": "Column defs of any value type (AnyValue)",
+      "tracker": null
+    },
+    "adr/0028-template-is-the-configuration": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0028-template-is-the-configuration/index.html",
+      "title": "The template is the configuration",
+      "tracker": null
+    },
+    "adr/0029-cell-blocks-render-into-anchors": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0029-cell-blocks-render-into-anchors/index.html",
+      "title": "Cell blocks render into anchors with in-element",
+      "tracker": null
+    },
+    "adr/0030-list-scroll-calls": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0030-list-scroll-calls/index.html",
+      "title": "Size estimates, stable views and a scroll handle for LatticeList",
+      "tracker": null
+    },
+    "adr/0031-timeline-view": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0031-timeline-view/index.html",
+      "title": "LatticeTimeline: bars on a number axis",
+      "tracker": null
+    },
+    "adr/0034-board-swimlanes": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0034-board-swimlanes/index.html",
+      "title": "Swimlanes on the board",
+      "tracker": null
+    },
+    "adr/0035-sheet-resize-ops": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0035-sheet-resize-ops/index.html",
+      "title": "Column and row sizes as collab ops",
+      "tracker": null
+    },
+    "adr/0036-board-drop-gap": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0036-board-drop-gap/index.html",
+      "title": "The board shows the drop place as a gap, and gives state hooks for motion",
+      "tracker": null
+    },
+    "prd/2026-12-01-lattice-plan": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-01-lattice-plan/index.html",
+      "title": "Lattice: plan",
+      "tracker": null
+    },
+    "prd/2026-12-01-m2-grid-contract": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-01-m2-grid-contract/index.html",
+      "title": "M2 contract: the Grid surface",
+      "tracker": null
+    },
+    "prd/2026-12-01-m3-list-board-contract": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-01-m3-list-board-contract/index.html",
+      "title": "M3 contract: the List and Board surfaces",
+      "tracker": null
+    },
+    "prd/2026-12-04-template-configuration": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-04-template-configuration/index.html",
+      "title": "The template is the configuration",
+      "tracker": null
+    }
+  },
+  "tracker": null,
+  "version": 2
+}

@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/data",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Row models for Lattice: client, infinite, server and viewport, over one DataSource interface, with block caches, transactions and live updates.",
   "keywords": [
     "ember-addon",
@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/data"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "exports": {
     ".": {
       "types": "./declarations/index.d.ts",

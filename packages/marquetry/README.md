@@ -1,9 +1,9 @@
 # @ember-lattice/marquetry
 
-The [Marquetry](https://joegaudet.com/ember-marquetry/) catalog entry for Lattice. A model
+The [Marquetry](https://ember-workbench.dev/ember-marquetry/) catalog entry for Lattice. A model
 streams a spec, and Marquetry renders it as a Lattice grid.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/).
+Part of [Lattice](https://ember-workbench.dev/lattice/).
 
 ## Use
 

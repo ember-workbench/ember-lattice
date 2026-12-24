@@ -59,6 +59,34 @@ class Axis {
   }
 }
 
+/**
+ * The limits of a column width and a row height in px: `SIZE_LIMITS` of `@ember-lattice/sheet`.
+ * Keep them in step, and in step with the Python and Ruby servers.
+ */
+const SIZE_LIMITS = { col: { min: 20, max: 2000 }, row: { min: 16, max: 400 } } as const
+
+type Sizes = Record<string, number | null>
+
+/** Clamps and rounds a size, as `fitSize` of `@ember-lattice/sheet` does. */
+const fitSize = (axis: 'col' | 'row', size: number) =>
+  Math.round(Math.min(SIZE_LIMITS[axis].max, Math.max(SIZE_LIMITS[axis].min, size)))
+
+/** The sizes for live IDs only, clamped and rounded; null when no live ID is left. */
+function fitSizes(axis: 'col' | 'row', sizes: Sizes, live: Axis): Sizes | null {
+  const out = Object.entries(sizes)
+    .filter(([id]) => live.has(id))
+    .map(([id, size]) => [id, size === null ? null : fitSize(axis, size)] as const)
+  return out.length ? Object.fromEntries(out) : null
+}
+
+/** Applies fitted sizes to a size map: a number sets the size, null removes it. */
+function applySizes(old: Map<string, number>, sizes: Sizes) {
+  for (const [id, size] of Object.entries(sizes)) {
+    if (size === null) old.delete(id)
+    else old.set(id, size)
+  }
+}
+
 interface ModelSheet {
   id: string
   name: string
@@ -67,6 +95,8 @@ interface ModelSheet {
   cells: Map<string, Map<string, CellState>>
   merges: CollabArea[]
   frozen: { rows: number; cols: number }
+  colSizes: Map<string, number>
+  rowSizes: Map<string, number>
 }
 
 /** The full row and column order of each sheet, with the deleted IDs. */
@@ -95,7 +125,11 @@ export class DocModel {
         cells: new Map(),
         merges: (s.merges ?? []).map(m => structuredClone(m)),
         frozen: { rows: s.frozen?.rows ?? 0, cols: s.frozen?.cols ?? 0 },
+        colSizes: new Map(),
+        rowSizes: new Map(),
       }
+      applySizes(sheet.colSizes, fitSizes('col', s.colSizes ?? {}, sheet.cols) ?? {})
+      applySizes(sheet.rowSizes, fitSizes('row', s.rowSizes ?? {}, sheet.rows) ?? {})
       for (const { row, col, style, ...rest } of s.cells) {
         // As `Workbook.load`: a plain value is its own computed value.
         const cell: CellState = { ...rest }
@@ -196,6 +230,14 @@ export class DocModel {
       }
       case 'freeze':
         return this.sheet(op.sheet) ? op : null
+      case 'resizeCols':
+      case 'resizeRows': {
+        const sheet = this.sheet(op.sheet)
+        const cols = op.type === 'resizeCols'
+        const sizes =
+          sheet && fitSizes(cols ? 'col' : 'row', op.sizes, cols ? sheet.cols : sheet.rows)
+        return sizes ? { ...op, sizes } : null
+      }
       case 'setCell': {
         const sheet = this.sheet(op.sheet)
         if (!sheet?.rows.has(op.row) || !sheet.cols.has(op.col)) return null
@@ -256,6 +298,12 @@ export class DocModel {
       case 'freeze':
         this.sheet(op.sheet)!.frozen = { rows: op.rows, cols: op.cols }
         return
+      case 'resizeCols':
+        applySizes(this.sheet(op.sheet)!.colSizes, op.sizes)
+        return
+      case 'resizeRows':
+        applySizes(this.sheet(op.sheet)!.rowSizes, op.sizes)
+        return
       case 'setCell': {
         const sheet = this.sheet(op.sheet)!
         const at = `${op.sheet} ${op.row} ${op.col}`
@@ -311,6 +359,8 @@ export class DocModel {
           cells: new Map(),
           merges: [],
           frozen: { rows: 0, cols: 0 },
+          colSizes: new Map(),
+          rowSizes: new Map(),
         })
         return
       case 'removeSheet':
@@ -365,6 +415,7 @@ export class DocModel {
         },
       ]
     })
+    for (const id of gone) (rows ? sheet.rowSizes : sheet.colSizes).delete(id)
     if (rows) for (const id of gone) sheet.cells.delete(id)
     else for (const cols of sheet.cells.values()) for (const id of gone) cols.delete(id)
     ;(rows ? sheet.rows : sheet.cols).remove(gone)
@@ -432,6 +483,8 @@ export class DocModel {
       }
       // Only when set, so a doc without panes keeps the form of wire version 1.
       if (s.frozen.rows || s.frozen.cols) sheet.frozen = { ...s.frozen }
+      if (s.colSizes.size) sheet.colSizes = Object.fromEntries(s.colSizes)
+      if (s.rowSizes.size) sheet.rowSizes = Object.fromEntries(s.rowSizes)
       return sheet
     })
     const names = [...this.names].map(([name, ref]) => ({ name, ref }))

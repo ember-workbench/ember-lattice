@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/theme",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Lattice styles on Joinery tokens: grid presets for density, borders, zebra rows, sheet, list and board, in light, dark and high contrast.",
   "keywords": [
     "ember",
@@ -13,11 +13,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/theme"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "exports": {
     "./lattice.css": "./dist/lattice.css",

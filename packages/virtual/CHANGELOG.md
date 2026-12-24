@@ -1,5 +1,38 @@
 # @ember-lattice/virtual
 
+## 1.6.0
+
+No changes in this release.
+
+## 1.5.0
+
+No changes in this release.
+
+## 1.4.1
+
+No changes in this release.
+
+## 1.4.0
+
+No changes in this release.
+
+## 1.3.0
+
+No changes in this release.
+
+## 1.2.0
+
+### Minor Changes
+
+- ab999fe: The `Virtualizer` marks a scroll of the user (ADR 0030). `isUserScrolling` is true from a scroll
+  event that the virtualizer did not cause until the scroll ends. The new option
+  `onUserScrollChange` gets a call when it changes, and does not call `onChange`.
+  `hasScrollCommand` is true while a `scrollToIndex` or a `scrollToOffset` has not landed.
+
+### Patch Changes
+
+- 5794e50: The homepage and the docs links are now on https://ember-workbench.dev/.
+
 ## 1.1.1
 
 ### Patch Changes

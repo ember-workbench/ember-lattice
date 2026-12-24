@@ -5,6 +5,7 @@ import { a11yAuditChecked } from 'docs-app/tests/helpers/a11y-audit-checked'
 import { ember } from '@harnessed-ts/ember'
 import { SheetHarness } from '@ember-lattice/test-support'
 import SurfacesSheet from 'docs-app/examples/surfaces-sheet'
+import { until } from 'docs-app/tests/helpers/until'
 
 module('Example | surfaces-sheet', function (hooks) {
   setupRenderingTest(hooks)
@@ -26,7 +27,7 @@ module('Example | surfaces-sheet', function (hooks) {
 
     // Ada orders 5, not 3: D2 and the sum change.
     await sheet.edit('C2', '5')
-    await waitUntil(async () => (await sheet.text('D7')) === '890.75', { timeout: 10000 })
+    await until(async () => (await sheet.text('D7')) === '890.75', { timeout: 10000 })
     assert.strictEqual(await sheet.text('D2'), '200.00')
     await a11yAuditChecked()
   })

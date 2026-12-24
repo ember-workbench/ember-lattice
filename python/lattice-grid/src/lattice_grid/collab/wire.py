@@ -219,6 +219,26 @@ def _count(data: object, path: str) -> int:
     _fail(f"{path} must be an integer from 0 to {COLLAB_LIMITS['maxIds']}")
 
 
+def _sizes(data: object, path: str) -> Json:
+    """ID to a size in px, or None. The model clamps and rounds the size."""
+    if type(data) is not dict:
+        _fail(f"{path} must be an object")
+    if len(data) == 0 or len(data) > COLLAB_LIMITS["maxIds"]:
+        _fail(f"{path} must have 1 to {COLLAB_LIMITS['maxIds']} sizes")
+    for key, size in data.items():
+        _id(key, f"{path} key")
+        if size is None:
+            continue
+        # A huge int does not fit a float: in JS it is Infinity.
+        try:
+            finite = _is_number(size) and math.isfinite(float(size))
+        except OverflowError:
+            finite = False
+        if not finite:
+            _fail(f"{path}.{key} must be a finite number or null")
+    return dict(data)
+
+
 def _op(data: object, path: str) -> Json:
     if type(data) is not dict:
         _fail(f"{path} must be an object")
@@ -301,6 +321,13 @@ def _op(data: object, path: str) -> Json:
             "sheet": _id(o["sheet"], f"{path}.sheet"),
             "rows": _count(o["rows"], f"{path}.rows"),
             "cols": _count(o["cols"], f"{path}.cols"),
+        }
+    if kind in ("resizeCols", "resizeRows"):
+        o = _obj(data, path, ["type", "sheet", "sizes"])
+        return {
+            "type": kind,
+            "sheet": _id(o["sheet"], f"{path}.sheet"),
+            "sizes": _sizes(o["sizes"], f"{path}.sizes"),
         }
     _fail(f"{path}.type is not a known op")
 

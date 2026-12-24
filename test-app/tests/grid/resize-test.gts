@@ -96,6 +96,45 @@ module('Grid | column resize', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('@onColumnResize gets each step of a drag, the end, a key resize and an auto-size', async function (assert) {
+    const data = demoRows(10)
+    const host = LatticeGrid.stateHost()
+    const calls: string[] = []
+    const onResize = (columnId: string, size: number, phase: string) =>
+      calls.push(`${columnId} ${size} ${phase}`)
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{data}}
+          @getRowId={{demoRowId}}
+          @stateHost={{host}}
+          @label="Orders"
+          @rowHeight={{32}}
+          @onColumnResize={{onResize}}
+          as |g|
+        >
+          <DemoColumns @g={{g}} @count={{3}} />
+        </LatticeGrid>
+      </template>,
+    )
+    const ratio = find(HEADER)!.getBoundingClientRect().width / 100
+    const x = find(HANDLE)!.getBoundingClientRect().left
+    await triggerEvent(HANDLE, 'pointerdown', { pointerId: 1, button: 0, clientX: x })
+    await triggerEvent(document, 'pointermove', { pointerId: 1, clientX: x + 10 * ratio })
+    await triggerEvent(document, 'pointermove', { pointerId: 1, clientX: x + 30 * ratio })
+    await triggerEvent(document, 'pointerup', { pointerId: 1, clientX: x + 30 * ratio })
+    assert.deepEqual(calls, ['c1 110 move', 'c1 130 move', 'c1 130 end'])
+    calls.length = 0
+    await focus(HANDLE)
+    await triggerKeyEvent(HANDLE, 'keydown', 'ArrowLeft')
+    assert.deepEqual(calls, ['c1 120 end'], 'a key resize is a full change')
+    calls.length = 0
+    await triggerEvent(HANDLE, 'dblclick')
+    assert.strictEqual(calls.length, 1, 'an auto-size is a full change')
+    assert.true(calls[0]!.startsWith('c1 ') && calls[0]!.endsWith(' end'), calls[0])
+    await a11yAuditChecked()
+  })
+
   test('a column with enableResizing: false has no separator', async function (assert) {
     const data = demoRows(10)
     await render(

@@ -9,7 +9,7 @@
     "./*": "./app/*"
   },
   "scripts": {
-    "build": "LATTICE_GUIDE=1 vite build --outDir ../docs/site/guide --emptyOutDir && cp ../docs/site/guide/index.html ../docs/site/404.html",
+    "build": "LATTICE_GUIDE=1 vite build --outDir ../docs/site/guide --emptyOutDir && cp ../docs/site/guide/index.html ../docs/site/404.html && node scripts/page-files.mjs ../docs/site/guide",
     "start": "vite",
     "typecheck": "ember-tsc --noEmit",
     "test": "NODE_ENV=development vite build --mode development && testem ci --port 0"
@@ -57,10 +57,15 @@
     "@glimmer/tracking": "^1.1.2",
     "@glint/ember-tsc": "^1.14.2",
     "@glint/template": "^1.9.0",
-    "@harnessed-ts/core": "^0.10.0",
-    "@harnessed-ts/ember": "^0.10.0",
-    "@harnessed-ts/qunit": "^0.10.0",
+    "@harnessed-ts/core": "^0.11.0",
+    "@harnessed-ts/ember": "^0.11.0",
+    "@harnessed-ts/qunit": "^0.11.0",
+    "@harnessed-ts/should": "^0.11.0",
     "@rollup/plugin-babel": "^7.1.0",
+    "@scribe-ts/core": "1.0.0",
+    "@scribe-ts/local": "1.0.0",
+    "@scribe-ts/palette": "1.0.0",
+    "@scribe-ts/test-support": "1.0.0",
     "@shikijs/rehype": "^3.20.0",
     "@types/qunit": "^2.19.14",
     "axe-core": "^4.14.0",

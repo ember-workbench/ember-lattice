@@ -26,15 +26,34 @@ export function highlighter(): Promise<HighlighterCore> {
       import('shiki/langs/html.mjs'),
       import('shiki/langs/bash.mjs'),
       import('shiki/langs/json.mjs'),
+      import('shiki/langs/ruby.mjs'),
+      import('shiki/langs/python.mjs'),
     ],
     engine: createOnigurumaEngine(() => import('shiki/wasm')),
   }))
 }
 
-export async function highlight(code: string, lang = 'glimmer-ts'): Promise<string> {
+/**
+ * Highlights the code as `lang`, and gives the HTML of a `<pre>`. Give `preClass` to add a class
+ * to that `<pre>`.
+ */
+export async function highlight(
+  code: string,
+  lang = 'glimmer-ts',
+  preClass?: string,
+): Promise<string> {
   return (await highlighter()).codeToHtml(code.trimEnd(), {
     lang,
     themes: THEMES,
     defaultColor: 'light-dark()',
+    transformers: preClass
+      ? [
+          {
+            pre(node) {
+              this.addClassToHast(node, preClass)
+            },
+          },
+        ]
+      : [],
   })
 }

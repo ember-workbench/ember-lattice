@@ -1,7 +1,9 @@
 // The `LatticeBoard` catalog entry: lanes and cards from the spec. A move writes the bound cards.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { findAll, focus, render, triggerKeyEvent } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { BoardHarness } from '@ember-lattice/test-support'
 import { Render } from '@ember-marquetry/ember'
 import type { Spec } from '@ember-marquetry/core'
 
@@ -33,11 +35,7 @@ const spec = (): Spec => ({
   },
 })
 
-const laneIds = (lane: string) =>
-  findAll(`.lt-board-lane[data-lane="${lane}"] .lt-list-item`)
-    .sort((a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index')))
-    .map(item => item.getAttribute('data-item-id'))
-const press = (key: string) => triggerKeyEvent(document.activeElement!, 'keydown', key)
+const board = () => BoardHarness.named(ember(), 'Issues by status')
 
 module('Marquetry | LatticeBoard', function (hooks) {
   setupRenderingTest(hooks)
@@ -66,17 +64,14 @@ module('Marquetry | LatticeBoard', function (hooks) {
         />
       </template>,
     )
-    assert.dom('.lt-board').hasAria('label', 'Issues by status')
-    assert.deepEqual(laneIds('todo'), ['a', 'b'])
-    assert.deepEqual(laneIds('done'), ['c'])
+    await board().should.not.be.absent()
+    await board().cardsIn('todo').should.eql(['a', 'b'])
+    await board().cardsIn('done').should.eql(['c'])
 
-    await focus('.lt-list-item[data-item-id="a"]')
-    await press(' ')
-    await press('ArrowRight')
-    await press(' ')
+    await board().keyboardMove('a', [' ', 'ArrowRight', ' '])
 
-    assert.deepEqual(laneIds('todo'), ['b'])
-    assert.deepEqual(laneIds('done'), ['a', 'c'])
+    await board().cardsIn('todo').should.eql(['b'])
+    await board().cardsIn('done').should.eql(['a', 'c'])
     assert.strictEqual(
       JSON.stringify(states.at(-1)),
       JSON.stringify({

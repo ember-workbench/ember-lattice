@@ -41,6 +41,11 @@ export class ChartHarness extends ComponentHarness {
     return chart
   }
 
+  /** True when the chart is the first element in its parent: no element renders before it. */
+  async isFirstInParent(): Promise<boolean> {
+    return this.#figure().previousElementSibling === null
+  }
+
   /** The caption text: the element that names the figure (`aria-labelledby`). */
   async caption(): Promise<string> {
     const id = this.#figure().getAttribute('aria-labelledby') ?? ''

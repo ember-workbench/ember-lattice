@@ -2,7 +2,10 @@
 // grand total row and transactions by route (plan 5.2).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, findAll, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { find, render, scrollTo, settled } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { tracked } from '@glimmer/tracking'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
@@ -15,11 +18,25 @@ import type { Person } from 'test-app/data/fixtures'
 import { renderedTable, serverTable } from 'test-app/grid/table-of'
 
 const ROW_H = 32
-const row = (ariaRow: number) => find(`.lt-body .lt-row[aria-rowindex="${ariaRow}"]`)
-const textIn = (ariaRow: number, column: string) =>
-  row(ariaRow)
-    ?.querySelector(`[data-column-id="${CSS.escape(column)}"]`)
-    ?.textContent?.trim()
+/** The People grid: a treegrid with groups, else a grid. */
+const people = (kind: 'grid' | 'treegrid' = 'treegrid') =>
+  GridHarness.named(ember(), 'People', [], kind)
+/** The text of a cell, or undefined when its row is not rendered yet. */
+const textAt = (grid: GridHarness, rowIndex: number, column: string) =>
+  grid
+    .cell(rowIndex, column)
+    .text()
+    .catch(() => undefined)
+/** Waits until the first group row is there. The group label is in the first column: Team. */
+const groupRows = (grid: GridHarness) =>
+  until(
+    () =>
+      grid
+        .cell(0, 'team')
+        .isExpandable()
+        .catch(() => false),
+    { message: 'a group row' },
+  )
 
 /** The server features and the expanding feature: the expanded groups are table state. */
 const expandingFeatures = tableFeatures({ ...serverFeatures, rowExpandingFeature })
@@ -53,25 +70,28 @@ module('Data | server row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => row(2)?.getAttribute('aria-expanded'))
-    assert
-      .dom('.lt-grid')
-      .hasAttribute('role', 'treegrid')
-      .hasAria('rowcount', '5', 'three groups, the header row and the total row')
-    assert.dom(row(2)).hasAria('level', '1').hasAria('expanded', 'false')
-    assert.dom(row(2)!.querySelector('.lt-group-label')).hasText('blue (10)')
+    const grid = people()
+    await groupRows(grid)
+    // Three groups; the header row and the total row are not data rows.
+    await grid.rowCount().should.equal(3)
+    await grid.totalRow().should.not.be.null()
+    await grid.cell(0, 'team').level().should.equal(1)
+    await grid.cell(0, 'team').isExpanded().should.be.false()
+    await grid.cell(0, 'team').groupLabel().should.equal('blue (10)')
     assert.deepEqual(source.requests[0]?.group, { by: ['team'], keys: [] })
     const blueSum = Array.from({ length: 10 }, (_, k) => 1000 + 3 * k + 2).reduce((a, b) => a + b)
-    assert.strictEqual(textIn(2, 'salary'), String(blueSum), 'the aggregate shows in its column')
+    // The aggregate shows in its column.
+    await grid.cell(0, 'salary').text().should.equal(String(blueSum))
     assert.strictEqual(model.grandTotal?.['salary'], 30 * 1000 + (29 * 30) / 2, 'the grand total')
 
-    await click(row(2)!.querySelector('.lt-group-toggle')!)
-    await waitUntil(() => textIn(3, 'name') === 'Person 2')
+    await grid.cell(0, 'team').toggleGroup()
+    await until(async () => (await textAt(grid, 1, 'name')) === 'Person 2')
     assert.deepEqual(source.requests.at(-1)?.group, { by: ['team'], keys: ['blue'] })
-    assert.dom(row(2)).hasAria('expanded', 'true')
-    assert.dom(row(3)).hasAria('level', '2').doesNotHaveAria('expanded')
-    assert.dom('.lt-grid').hasAria('rowcount', '15')
-    assert.dom(row(13)!.querySelector('.lt-group-label')).hasText('green (10)')
+    await grid.cell(0, 'team').isExpanded().should.be.true()
+    await grid.cell(1, 'team').level().should.equal(2)
+    await grid.cell(1, 'team').isExpandable().should.be.false()
+    await grid.rowCount().should.equal(13)
+    await grid.cell(11, 'team').groupLabel().should.equal('green (10)')
     await a11yAuditChecked()
 
     model.applyTransaction({
@@ -80,15 +100,16 @@ module('Data | server row model', function (hooks) {
       update: [{ id: 2, name: 'Ada', team: 'blue', salary: 1 }],
     })
     await settled()
-    assert.strictEqual(textIn(3, 'name'), 'Ada', 'a transaction by route updates the row in place')
+    // A transaction by route updates the row in place.
+    await grid.cell(1, 'name').text().should.equal('Ada')
 
-    await click(row(2)!.querySelector('.lt-group-toggle')!)
-    assert.dom('.lt-grid').hasAria('rowcount', '5')
-    assert.dom(row(3)).hasAria('level', '1')
+    await grid.cell(0, 'team').toggleGroup()
+    await grid.rowCount().should.equal(3)
+    await grid.cell(1, 'team').level().should.equal(1)
     await a11yAuditChecked()
   })
 
-  test('without grouping, it is a flat grid of leaf rows', async function (assert) {
+  test('without grouping, it is a flat grid of leaf rows', async function () {
     const source = peopleSource(30)
     source.auto = true
     const rows = ServerRowModel.forGrid({ source, blockSize: 20 })
@@ -105,9 +126,16 @@ module('Data | server row model', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await waitUntil(() => textIn(2, 'name') === 'Person 0')
-    assert.dom('.lt-grid').hasAttribute('role', 'grid').hasAria('rowcount', '31')
-    assert.strictEqual(findAll('.lt-group-toggle').length, 0)
+    const grid = people('grid')
+    await until(async () => (await textAt(grid, 0, 'name')) === 'Person 0')
+    await grid.rowCount().should.equal(30)
+    // No rendered row has a group toggle.
+    for (const ariaRow of await grid.renderedRowIndexes()) {
+      await grid
+        .cell(ariaRow - 2, 'name')
+        .toggleLabel()
+        .should.be.null()
+    }
     await a11yAuditChecked()
   })
 
@@ -131,9 +159,10 @@ module('Data | server row model', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await waitUntil(() => row(2)?.getAttribute('aria-expanded'))
-    await click(row(2)!.querySelector('.lt-group-toggle')!)
-    await waitUntil(() => textIn(3, 'name') === 'Person 2')
+    const grid = people()
+    await groupRows(grid)
+    await grid.cell(0, 'team').toggleGroup()
+    await until(async () => (await textAt(grid, 1, 'name')) === 'Person 2')
     const saved = gridState(renderedTable(host))
     assert.deepEqual(
       saved.expanded,
@@ -162,17 +191,17 @@ module('Data | server row model', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await waitUntil(() => textIn(3, 'name') === 'Person 2')
-    assert.dom(row(2)).hasAria('expanded', 'true')
-    assert.dom('.lt-grid').hasAria('rowcount', '14')
+    await until(async () => (await textAt(grid, 1, 'name')) === 'Person 2')
+    await grid.cell(0, 'team').isExpanded().should.be.true()
+    await grid.rowCount().should.equal(13)
 
-    await click(row(2)!.querySelector('.lt-group-toggle')!)
+    await grid.cell(0, 'team').toggleGroup()
     assert.deepEqual(
       gridState(renderedTable(restored)).expanded,
       {},
       'a collapse writes the table state',
     )
-    assert.dom('.lt-grid').hasAria('rowcount', '4')
+    await grid.rowCount().should.equal(3)
     await a11yAuditChecked()
   })
 
@@ -202,36 +231,39 @@ module('Data | server row model', function (hooks) {
         </div>
       </template>,
     )
-    await waitUntil(() => find('.lt-total-row') && findAll('.lt-header-row').length === 2)
+    const grid = people()
+    await until(
+      async () => (await grid.totalRow()) !== null && (await grid.headerRowCount()) === 2,
+      { message: 'the total row and the pivot headers' },
+    )
     const pivot = (team: string) => JSON.stringify([team, 'sum(salary)'])
 
-    assert.dom('.lt-grid').hasAria('colcount', '6', 'three columns and three pivot columns')
-    assert.deepEqual(
-      findAll('.lt-group-header .lt-header-label').map(e => e.textContent?.trim()),
-      ['blue', 'green', 'red'],
-      'a header group for each pivot key',
-    )
-    assert
-      .dom(`.lt-header-cell[data-column-id="${CSS.escape(pivot('blue'))}"]`)
-      .hasText('sum(salary)')
-    await waitUntil(() => textIn(3, pivot('blue')) !== undefined)
-    assert.strictEqual(textIn(3, pivot('blue')), '10155', 'the pivot cell of the blue group')
-    assert.strictEqual(textIn(3, pivot('green')), '', 'no green rows in the blue group')
+    // Three columns and three pivot columns.
+    await grid.columnCount().should.equal(6)
+    // A header group for each pivot key.
+    await grid.groupHeaderLabels().should.eql(['blue', 'green', 'red'])
+    await grid.header(pivot('blue')).labelText().should.equal('sum(salary)')
+    await until(async () => (await textAt(grid, 0, pivot('blue'))) !== undefined)
+    // The pivot cell of the blue group.
+    await grid.cell(0, pivot('blue')).text().should.equal('10155')
+    // No green rows in the blue group.
+    await grid.cell(0, pivot('green')).text().should.equal('')
 
-    assert.dom('.lt-grid').hasAria('rowcount', '6', 'three groups, two header rows, the total row')
-    assert.dom('.lt-footer').hasAttribute('role', 'rowgroup')
-    assert.dom('.lt-footer .lt-total-row').hasAria('rowindex', '6')
-    assert
-      .dom('.lt-total-row [aria-colindex="1"]')
-      .hasText('Total', 'the label is in the first column')
-    assert.dom('.lt-total-row [data-column-id="salary"]').hasText('30435')
+    // Three groups; two header rows and the total row are not data rows.
+    await grid.rowCount().should.equal(3)
+    // The total row is in the footer row group, after the three groups.
+    const total = await grid.totalRow()
+    assert.strictEqual(total?.rowIndex, 6)
+    // The label is in the first column.
+    assert.strictEqual(total?.cells[(await grid.columnIds())[0]!], 'Total')
+    assert.strictEqual(total?.cells['salary'], '30435')
     const footer = find('.lt-footer')!.getBoundingClientRect()
     const scroller = find('.lt-scroller')!.getBoundingClientRect()
     assert.true(footer.bottom <= scroller.bottom + 0.5, 'the total row is in view')
     await a11yAuditChecked()
   })
 
-  test('a pivot change keeps a column that the app added after the model', async function (assert) {
+  test('a pivot change keeps a column that the app added after the model', async function () {
     const source = peopleSource(30)
     source.auto = true
     const sum = { column: 'salary', fn: 'sum' } as const
@@ -267,19 +299,23 @@ module('Data | server row model', function (hooks) {
         </div>
       </template>,
     )
-    await waitUntil(() => findAll('.lt-header-row').length === 2)
-    assert.dom('.lt-grid').hasAria('colcount', '6')
+    const grid = people()
+    await until(async () => (await grid.headerRowCount()) === 2, { message: 'the pivot headers' })
+    await grid.columnCount().should.equal(6)
 
     // The app adds a column after the row model: the model must not keep a copy of the columns.
     app.double = true
     await settled()
-    assert.dom('.lt-grid').hasAria('colcount', '7', 'the new column and the three pivot columns')
+    // The new column and the three pivot columns.
+    await grid.columnCount().should.equal(7)
 
     // A filter changes the pivot columns: one team is left.
     serverTable(host).setColumnFilters([{ id: 'team', value: ['blue'] }])
-    await waitUntil(() => find('.lt-grid')?.getAttribute('aria-colcount') !== '7')
-    assert.dom('.lt-grid').hasAria('colcount', '5', 'four columns and one pivot column')
-    assert.dom('.lt-header-cell[data-column-id="double"]').exists('the column of the app stays')
+    await until(async () => (await grid.columnCount()) !== 7, { message: 'the new pivot columns' })
+    // Four columns and one pivot column.
+    await grid.columnCount().should.equal(5)
+    // The column of the app stays.
+    await grid.columnIds().should.include('double')
     await a11yAuditChecked()
   })
 
@@ -306,7 +342,12 @@ module('Data | server row model', function (hooks) {
         </div>
       </template>,
     )
-    await waitUntil(() => find('.lt-total-row') && textIn(2, 'name') === 'Person 0')
+    const grid = people('grid')
+    await until(
+      async () =>
+        (await grid.totalRow()) !== null && (await textAt(grid, 0, 'name')) === 'Person 0',
+      { message: 'the first rows and the total row' },
+    )
     const scroller = find('.lt-scroller') as HTMLElement
     // The footer end in the scroller's own px (the test container is scaled).
     const footerEnd = () => {
@@ -323,7 +364,8 @@ module('Data | server row model', function (hooks) {
       Math.abs(footerEnd() - scroller.clientHeight) <= 1,
       'after a scroll, it is still there',
     )
-    assert.dom('.lt-grid').hasAria('rowcount', '302', '300 rows, the header row, the total row')
+    // 300 rows; the header row and the total row are not data rows.
+    await grid.rowCount().should.equal(300)
     await a11yAuditChecked()
   })
 })

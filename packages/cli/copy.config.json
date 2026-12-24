@@ -1,0 +1,39 @@
+{
+  "command": "ember-lattice",
+  "config": "lattice.json",
+  "path": "app/lattice",
+  "noun": "component",
+  "sources": [
+    {
+      "package": "packages/ember",
+      "as": "",
+      "items": {
+        "grid": "grid/lattice-grid.gts",
+        "list": "list/lattice-list.gts",
+        "board": "board/lattice-board.gts",
+        "timeline": "timeline/lattice-timeline.gts"
+      }
+    },
+    { "package": "packages/sheet", "items": { "sheet": "surface/lattice-sheet.gts" } },
+    { "package": "packages/ui", "include": ["*.gts", "filter/*.gts", "find/*.gts"] },
+    {
+      "package": "packages/editing",
+      "items": { "editing": "index.ts", "rich-select": "rich-select.gts" }
+    },
+    {
+      "package": "packages/charts",
+      "items": {
+        "chart": "lattice-chart.gts",
+        "range-chart": "range-chart.gts",
+        "sparkline": "sparkline.gts"
+      }
+    },
+    { "package": "packages/column-types", "items": { "column-types": "index.ts" } }
+  ],
+  "notes": [
+    {
+      "unless": "@ember-lattice/theme",
+      "text": "The copies use the CSS classes of Lattice. Install @ember-lattice/theme and import its lattice.css (https://ember-workbench.dev/lattice/guide/start/installation.md)."
+    }
+  ]
+}

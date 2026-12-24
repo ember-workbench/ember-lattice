@@ -1,36 +1,17 @@
 // LatticeGrid: one tab stop and the APG grid keys (docs/prd/2026-12-01-m2-grid-contract/index.html, section 3).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import {
-  doubleClick,
-  find,
-  findAll,
-  focus,
-  render,
-  triggerKeyEvent,
-  waitUntil,
-} from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridColumn, GridRow } from '@ember-lattice/ember'
 import { makeTable } from 'test-app/grid/fixtures'
 
 const ROW_H = 32
-type Mods = { ctrlKey?: boolean; shiftKey?: boolean }
-
-/** The active cell, as [aria-rowindex, aria-colindex], from DOM focus. */
-const activeCell = () => {
-  const el = document.activeElement
-  return [
-    Number(el?.closest('[role="row"]')?.getAttribute('aria-rowindex')),
-    Number(el?.getAttribute('aria-colindex')),
-  ]
-}
-const press = async (key: string, mods: Mods = {}) => {
-  await triggerKeyEvent(document.activeElement!, 'keydown', key, mods)
-}
-const cellAt = (row: number, col: number) =>
-  find(`.lt-row[aria-rowindex="${row}"] > [aria-colindex="${col}"]`)!
+const orders = () => GridHarness.named(ember(), 'Orders')
 
 module('Grid | keyboard', function (hooks) {
   setupRenderingTest(hooks)
@@ -40,25 +21,26 @@ module('Grid | keyboard', function (hooks) {
     await render(
       <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{ROW_H}} /></template>,
     )
-    await focus(cellAt(2, 1))
-    await press('ArrowDown')
-    assert.deepEqual(activeCell(), [3, 1], 'ArrowDown')
-    await press('ArrowRight')
-    assert.deepEqual(activeCell(), [3, 2], 'ArrowRight')
-    await press('ArrowLeft')
-    await press('ArrowLeft')
-    assert.deepEqual(activeCell(), [3, 1], 'ArrowLeft stops at the first column')
-    await press('End')
-    assert.deepEqual(activeCell(), [3, 4], 'End')
-    await press('Home')
-    assert.deepEqual(activeCell(), [3, 1], 'Home')
-    await press('ArrowUp')
-    await press('ArrowUp')
-    assert.deepEqual(activeCell(), [1, 1], 'ArrowUp goes to the header row')
-    assert.dom(document.activeElement).hasAttribute('role', 'columnheader')
-    await press('ArrowUp')
-    assert.deepEqual(activeCell(), [1, 1], 'and stops there')
-    assert.strictEqual(findAll('[tabindex="0"]').length, 1, 'one tab stop')
+    const grid = orders()
+    await grid.cell(0, 'c0').focus()
+    await grid.pressFocused('ArrowDown')
+    assert.strictEqual(await grid.focusedPart(), 'cell 1 c0', 'ArrowDown')
+    await grid.pressFocused('ArrowRight')
+    assert.strictEqual(await grid.focusedPart(), 'cell 1 c1', 'ArrowRight')
+    await grid.pressFocused('ArrowLeft')
+    await grid.pressFocused('ArrowLeft')
+    assert.strictEqual(await grid.focusedPart(), 'cell 1 c0', 'ArrowLeft stops at the first column')
+    await grid.pressFocused('End')
+    assert.strictEqual(await grid.focusedPart(), 'cell 1 c3', 'End')
+    await grid.pressFocused('Home')
+    assert.strictEqual(await grid.focusedPart(), 'cell 1 c0', 'Home')
+    await grid.pressFocused('ArrowUp')
+    await grid.pressFocused('ArrowUp')
+    assert.strictEqual(await grid.focusedPart(), 'header c0', 'ArrowUp goes to the header row')
+    await grid.pressFocused('ArrowUp')
+    assert.strictEqual(await grid.focusedPart(), 'header c0', 'and stops there')
+    // One tab stop.
+    await grid.tabStopCount().should.equal(1)
     await a11yAuditChecked()
   })
 
@@ -67,17 +49,22 @@ module('Grid | keyboard', function (hooks) {
     await render(
       <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{ROW_H}} /></template>,
     )
-    await focus(cellAt(2, 1))
-    await press('End', { ctrlKey: true })
-    assert.deepEqual(activeCell(), [10_001, 4], 'Ctrl+End')
-    assert.dom(document.activeElement).hasText('9999:3')
-    await waitUntil(() => find('.lt-scroller')!.scrollTop > 0)
-    const scroller = find('.lt-scroller')!.getBoundingClientRect()
-    const cell = document.activeElement!.getBoundingClientRect()
-    assert.true(cell.bottom <= scroller.bottom + 1, 'the last row is in view')
-    await press('Home', { ctrlKey: true })
-    assert.deepEqual(activeCell(), [1, 1], 'Ctrl+Home')
-    assert.strictEqual(findAll('[tabindex="0"]').length, 1, 'one tab stop')
+    const grid = orders()
+    await grid.cell(0, 'c0').focus()
+    await grid.pressFocused('End', { ctrlKey: true })
+    assert.strictEqual(await grid.focusedPart(), 'cell 9999 c3', 'Ctrl+End')
+    await grid.cell(9999, 'c3').text().should.equal('9999:3')
+    const inView = async () => {
+      const view = await grid.viewBounds()
+      const cell = await grid.cell(9999, 'c3').self.boundingBox()
+      return cell.y + cell.height <= view.y + view.height + 1
+    }
+    // The last row is in view.
+    await until(inView, { message: 'the last row in view' })
+    await grid.pressFocused('Home', { ctrlKey: true })
+    assert.strictEqual(await grid.focusedPart(), 'header c0', 'Ctrl+Home')
+    // One tab stop.
+    await grid.tabStopCount().should.equal(1)
     await a11yAuditChecked()
   })
 
@@ -87,11 +74,12 @@ module('Grid | keyboard', function (hooks) {
       <template><LatticeGrid @table={{table}} @label="Orders" @rowHeight={{ROW_H}} /></template>,
     )
     // 400 px of grid, 32 px of header: 11 whole rows in view.
-    await focus(cellAt(2, 1))
-    await press('PageDown')
-    assert.deepEqual(activeCell(), [13, 1], 'PageDown')
-    await press('PageUp')
-    assert.deepEqual(activeCell(), [2, 1], 'PageUp')
+    const grid = orders()
+    await grid.cell(0, 'c0').focus()
+    await grid.pressFocused('PageDown')
+    assert.strictEqual(await grid.focusedPart(), 'cell 11 c0', 'PageDown')
+    await grid.pressFocused('PageUp')
+    assert.strictEqual(await grid.focusedPart(), 'cell 0 c0', 'PageUp')
     await a11yAuditChecked()
   })
 
@@ -102,11 +90,12 @@ module('Grid | keyboard', function (hooks) {
         <LatticeGrid @table={{table}} @label="Orders" @rowHeight={{ROW_H}} dir="rtl" />
       </template>,
     )
-    await focus(cellAt(2, 1))
-    await press('ArrowLeft')
-    assert.deepEqual(activeCell(), [2, 2], 'ArrowLeft goes to the inline end')
-    await press('ArrowRight')
-    assert.deepEqual(activeCell(), [2, 1], 'ArrowRight goes to the inline start')
+    const grid = orders()
+    await grid.cell(0, 'c0').focus()
+    await grid.pressFocused('ArrowLeft')
+    assert.strictEqual(await grid.focusedPart(), 'cell 0 c1', 'ArrowLeft goes to the inline end')
+    await grid.pressFocused('ArrowRight')
+    assert.strictEqual(await grid.focusedPart(), 'cell 0 c0', 'ArrowRight goes to the inline start')
     await a11yAuditChecked()
   })
 
@@ -125,9 +114,10 @@ module('Grid | keyboard', function (hooks) {
         />
       </template>,
     )
-    await focus(cellAt(3, 2))
-    await press('Enter')
-    await doubleClick(cellAt(4, 3))
+    const grid = orders()
+    await grid.cell(1, 'c1').focus()
+    await grid.pressFocused('Enter')
+    await grid.cell(2, 'c2').doubleClick()
     assert.deepEqual(calls, ['r1/c1', 'r2/c2'])
     await a11yAuditChecked()
   })

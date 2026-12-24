@@ -2,7 +2,10 @@
 // and transactions in place (plan 5.2).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { render, scrollTo, settled, waitUntil } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { InfiniteRowModel } from '@ember-lattice/data'
@@ -12,8 +15,9 @@ import { serverTable } from 'test-app/grid/table-of'
 
 const ROW_H = 32
 const SCROLLER = '.lt-scroller'
-const nameIn = (ariaRow: number) =>
-  find(`.lt-row[aria-rowindex="${ariaRow}"] [data-column-id="name"]`)?.textContent?.trim()
+const grid = () => GridHarness.named(ember(), 'People')
+/** The name in a body row (0-based), or null when the row is not rendered. */
+const nameIn = (rowIndex: number) => grid().cellText(rowIndex, 'name')
 
 function setup(count: number, options: { blockSize?: number; maxBlocks?: number } = {}) {
   const source = peopleSource(count)
@@ -40,21 +44,19 @@ module('Data | infinite row model', function (hooks) {
       </template>,
     )
     await waitUntil(() => source.pending.length > 0)
-    assert.dom('.lt-grid').hasAria('rowcount', '-1', 'the count is not known yet')
-    const busy = find('.lt-body .lt-row[aria-rowindex="2"]')
-    assert.dom(busy).hasAria('busy', 'true')
-    assert
-      .dom(busy!.querySelector('.lt-cell'))
-      .hasAttribute('data-loading')
-      .hasAttribute('role', 'gridcell')
+    // The count is not known yet.
+    await grid().ariaRowCount().should.equal(-1)
+    await grid().busyRows().should.include(0)
+    await grid().cell(0, 'name').isLoading().should.be.true()
+    await grid().cell(0, 'name').role().should.equal('gridcell')
     assert.deepEqual(source.requests[0]?.range, { start: 0, end: 50 })
     assert.true(source.requests[0]?.count, 'the first block asks for the count')
 
     source.resolveAll()
-    await waitUntil(() => nameIn(2) === 'Person 0')
-    assert.dom('.lt-grid').hasAria('rowcount', '1001')
-    assert.dom('.lt-body .lt-row[aria-rowindex="2"]').doesNotHaveAria('busy')
-    assert.strictEqual(nameIn(3), 'Person 1')
+    await until(async () => (await nameIn(0)) === 'Person 0')
+    await grid().ariaRowCount().should.equal(1001)
+    await grid().busyRows().should.not.include(0)
+    await nameIn(1).should.equal('Person 1')
     await a11yAuditChecked()
   })
 
@@ -75,10 +77,10 @@ module('Data | infinite row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(2) === 'Person 0')
+    await until(async () => (await nameIn(0)) === 'Person 0')
     for (const row of [300, 600, 900]) {
       await scrollTo(SCROLLER, 0, row * ROW_H)
-      await waitUntil(() => nameIn(row + 2) === `Person ${row}`)
+      await until(async () => (await nameIn(row)) === `Person ${row}`)
     }
     await waitUntil(() => model.idle)
     assert.true(model.cache.blocks.size <= 2, `the cache has ${model.cache.blocks.size} blocks`)
@@ -103,19 +105,20 @@ module('Data | infinite row model', function (hooks) {
     )
     await waitUntil(() => source.pending.length > 0)
     source.resolveAll()
-    await waitUntil(() => nameIn(2) === 'Person 0')
+    await until(async () => (await nameIn(0)) === 'Person 0')
     for (const row of [1000, 2000, 3000, 4000]) {
       await scrollTo(SCROLLER, 0, row * ROW_H)
       await waitUntil(() => source.requests.some(r => 'start' in r.range && r.range.start >= row))
     }
     assert.true(source.aborted >= 3, `${source.aborted} requests were aborted`)
     source.resolveAll()
-    await waitUntil(() => nameIn(4002) === 'Person 4000')
-    assert.dom('.lt-body .lt-row[aria-busy]').doesNotExist('no skeleton rows stay in view')
+    await until(async () => (await nameIn(4000)) === 'Person 4000')
+    // No skeleton rows stay in view.
+    await grid().busyRows().should.eql([])
     await a11yAuditChecked()
   })
 
-  test('a failed block shows failed rows, and retryFailed loads it again', async function (assert) {
+  test('a failed block shows failed rows, and retryFailed loads it again', async function () {
     const { source, kept } = setup(200)
     source.auto = true
     source.failures = 1
@@ -133,14 +136,12 @@ module('Data | infinite row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => find('.lt-body .lt-row[data-failed]'))
-    assert
-      .dom('.lt-body .lt-row[aria-rowindex="2"]')
-      .hasAttribute('data-failed')
-      .doesNotHaveAria('busy')
+    await until(async () => (await grid().failedRows()).length > 0)
+    await grid().failedRows().should.include(0)
+    await grid().busyRows().should.not.include(0)
     model.retryFailed()
-    await waitUntil(() => nameIn(2) === 'Person 0')
-    assert.dom('.lt-body .lt-row[data-failed]').doesNotExist()
+    await until(async () => (await nameIn(0)) === 'Person 0')
+    await grid().failedRows().should.eql([])
     await a11yAuditChecked()
   })
 
@@ -162,9 +163,9 @@ module('Data | infinite row model', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await waitUntil(() => nameIn(2) === 'Person 0')
+    await until(async () => (await nameIn(0)) === 'Person 0')
     serverTable(host).setSorting([{ id: 'salary', desc: true }])
-    await waitUntil(() => nameIn(2) === 'Person 299')
+    await until(async () => (await nameIn(0)) === 'Person 299')
     assert.deepEqual(source.requests.at(-1)?.sort, [{ column: 'salary', dir: 'desc' }])
     await a11yAuditChecked()
   })
@@ -186,12 +187,14 @@ module('Data | infinite row model', function (hooks) {
       </template>,
     )
     const model = kept.model
-    await waitUntil(() => nameIn(3) === 'Person 1')
-    const row = find('.lt-body .lt-row[aria-rowindex="3"]')
+    await until(async () => (await nameIn(1)) === 'Person 1')
+    // shortcut: a harness reads ARIA and text, not element identity, so this check reads the DOM.
+    const row = document.querySelector('.lt-body .lt-row[aria-rowindex="3"]')
     model.applyTransaction({ v: 1, update: [{ id: 1, name: 'Ada', team: 'red', salary: 1 }] })
     await settled()
-    assert.strictEqual(nameIn(3), 'Ada')
-    assert.strictEqual(find('.lt-body .lt-row[aria-rowindex="3"]'), row, 'the same row element')
+    await nameIn(1).should.equal('Ada')
+    const same = document.querySelector('.lt-body .lt-row[aria-rowindex="3"]')
+    assert.strictEqual(same, row, 'the same row element')
 
     const a = model.applyTransactionAsync({
       v: 1,
@@ -201,11 +204,13 @@ module('Data | infinite row model', function (hooks) {
       v: 1,
       update: [{ id: 3, name: 'Cy', team: 'red', salary: 1 }],
     })
-    assert.strictEqual(nameIn(4), 'Person 2', 'async transactions wait for the frame')
+    // Async transactions wait for the frame.
+    await nameIn(2).should.equal('Person 2')
     await Promise.all([a, b])
     await settled()
-    assert.deepEqual([nameIn(4), nameIn(5)], ['Bo', 'Cy'])
-    assert.strictEqual(findAll('.lt-body .lt-row[aria-busy]').length, 0)
+    await nameIn(2).should.equal('Bo')
+    await nameIn(3).should.equal('Cy')
+    await grid().busyRows().should.eql([])
     await a11yAuditChecked()
   })
 })

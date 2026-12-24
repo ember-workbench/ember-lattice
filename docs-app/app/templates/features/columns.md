@@ -79,8 +79,8 @@ header to resize its column. You can also focus the separator and press ArrowLef
 - Sizes: give `@size`, `@minSize` and `@maxSize` in px.
 - Resize: give `@resizable={{true}}`. The grid shows a resize handle only on these columns.
 - Flex: give a column `@flex` (a share, for example `1` or `2`). The flex columns share the width
-  that the other columns leave. The grid sets their sizes again when its width changes. A resize
-  of a flex column takes it out of flex.
+  that the other columns leave. The grid sets their sizes again when its width changes, and when
+  it gets a new `@table`. A resize of a flex column takes it out of flex only in its own table.
 - Auto-size: double-click the separator to size a column to its content.
   `handle.autoSizeColumns()` (from `LatticeGrid.stateHost()`, given to `@stateHost`) sizes all
   columns. Only the rendered rows and columns count.

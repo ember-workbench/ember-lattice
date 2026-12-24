@@ -2,14 +2,15 @@
 // and bottom rows stay at the end of the view while the other rows scroll.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, focus, render, scrollTo, triggerKeyEvent } from '@ember/test-helpers'
+import { find, findAll, render, scrollTo } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import SaleColumns from 'test-app/grid/sale-columns'
 import { manySales, rowFeatures, saleId } from 'test-app/grid/row-fixtures'
 
 const row = (ariaRow: number) => `.lt-row[aria-rowindex="${ariaRow}"]`
-const cell = (ariaRow: number, col: number) => `${row(ariaRow)} > [aria-colindex="${col}"]`
 
 module('Grid | pinned rows', function (hooks) {
   setupRenderingTest(hooks)
@@ -32,12 +33,16 @@ module('Grid | pinned rows', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAria('rowcount', '51')
-    assert.dom(row(2)).hasAttribute('data-row-pinned', 'top')
-    assert.dom(cell(2, 2)).hasText('City 3', 'the top row comes first')
-    assert.dom(cell(3, 2)).hasText('City 0')
-    assert.dom(row(51)).hasAttribute('data-row-pinned', 'bottom')
-    assert.dom(cell(51, 2)).hasText('City 7', 'the bottom row comes last')
+    // The row features make the grid a treegrid.
+    const grid = GridHarness.named(ember(), 'Sales', [], 'treegrid')
+    await grid.rowCount().should.equal(50)
+    await grid.rowInfo(0).should.deep.include({ pinned: 'top' })
+    // The top row comes first.
+    await grid.cell(0, 'city').text().should.equal('City 3')
+    await grid.cell(1, 'city').text().should.equal('City 0')
+    await grid.rowInfo(49).should.deep.include({ pinned: 'bottom' })
+    // The bottom row comes last.
+    await grid.cell(49, 'city').text().should.equal('City 7')
 
     const scroller = find('.lt-scroller') as HTMLElement
     const scale = scroller.getBoundingClientRect().height / scroller.offsetHeight
@@ -58,9 +63,9 @@ module('Grid | pinned rows', function (hooks) {
     assert.strictEqual(findAll(row(2)).length, 1)
 
     // The keys move through the pinned rows in their order.
-    await focus(cell(2, 1))
-    await triggerKeyEvent(cell(2, 1), 'keydown', 'ArrowDown')
-    assert.dom(cell(3, 1)).isFocused()
+    await grid.cell(0, 'region').focus()
+    await grid.cell(0, 'region').press('ArrowDown')
+    await grid.cell(1, 'region').isFocused().should.be.true()
     await a11yAuditChecked()
   })
 })

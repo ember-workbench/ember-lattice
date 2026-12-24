@@ -5,7 +5,7 @@
 // Pages build makes (guide/, stories/, joinery/) must be there too.
 //
 //   pnpm site:check          after `pnpm site:build`; pages.yml runs it before the upload
-//   pnpm site:serve          serves docs/site at http://127.0.0.1:4173/ember-lattice/
+//   pnpm site:serve          serves docs/site at http://127.0.0.1:4173/lattice/
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
@@ -79,11 +79,11 @@ const TYPES = {
 }
 
 /**
- * Serves `dir` at /ember-lattice/, as Pages does. `mounts` serves a folder from elsewhere (for
+ * Serves `dir` at /lattice/, as Pages does. `mounts` serves a folder from elsewhere (for
  * `joinery/` before `pnpm site:css`). A path that is not a file gets 404.html when it is there.
  */
 export function serve(dir, { port = 0, mounts = {} } = {}) {
-  const base = '/ember-lattice/'
+  const base = '/lattice/'
   const server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname))
     const send = (file, status = 200) => {
@@ -126,7 +126,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const site = join(repoRoot, 'docs', 'site')
   if (process.argv.includes('--serve')) {
     const { url } = await serve(site, { port: 4173 })
-    console.log(`${url}ember-lattice/`)
+    console.log(`${url}lattice/`)
   } else {
     const problems = checkSite(site, guidePages(join(repoRoot, 'docs-app', 'app', 'templates')))
     for (const problem of problems) console.error(`site-links: ${problem}`)

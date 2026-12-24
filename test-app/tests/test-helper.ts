@@ -4,6 +4,7 @@ import * as QUnit from 'qunit'
 import { setApplication } from '@ember/test-helpers'
 import { setup } from 'qunit-dom'
 import { install } from '@harnessed-ts/qunit'
+import '@harnessed-ts/should/register'
 import './helpers/grid-size.css'
 import { start as qunitStart, setupEmberOnerrorValidation } from 'ember-qunit'
 

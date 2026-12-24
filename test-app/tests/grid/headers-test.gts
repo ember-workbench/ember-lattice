@@ -1,15 +1,16 @@
 // LatticeGrid: column visibility and header groups.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, render, rerender } from '@ember/test-helpers'
+import { render, rerender } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import DemoColumns from 'test-app/grid/demo-columns'
 import { demoRowId, demoRows } from 'test-app/grid/fixtures'
 import { demoTable } from 'test-app/grid/table-of'
 
-const headerIds = (row = '.lt-header-row:last-child') =>
-  findAll(`${row} .lt-header-cell`).map(h => h.getAttribute('data-column-id'))
+const orders = () => GridHarness.named(ember(), 'Orders')
 
 module('Grid | headers', function (hooks) {
   setupRenderingTest(hooks)
@@ -34,13 +35,16 @@ module('Grid | headers', function (hooks) {
     const table = demoTable(host)
     table.setColumnVisibility({ c1: false })
     await rerender()
-    assert.deepEqual(headerIds(), ['c0', 'c2'])
-    assert.dom('.lt-grid').hasAria('colcount', '2')
-    assert.dom('.lt-row[aria-rowindex="2"] [data-column-id="c1"]').doesNotExist()
-    assert.dom('.lt-row[aria-rowindex="2"] [data-column-id="c2"]').hasAria('colindex', '2')
+    const grid = orders()
+    await grid.columnIds().should.eql(['c0', 'c2'])
+    await grid.columnCount().should.equal(2)
+    assert.strictEqual(await grid.cell(0, 'c1').self.count(), 0, 'no cell of c1')
+    await grid.renderedColumnIndexes(0).should.eql([1, 2])
+    await grid.cell(0, 'c2').text().should.equal('0:2')
     table.setColumnVisibility({})
     await rerender()
-    assert.deepEqual(headerIds(), ['c0', 'c1', 'c2'], 'the column comes back')
+    // The column comes back.
+    await grid.columnIds().should.eql(['c0', 'c1', 'c2'])
     await a11yAuditChecked()
   })
 
@@ -60,31 +64,23 @@ module('Grid | headers', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    const rows = findAll('.lt-header .lt-header-row')
-    assert.strictEqual(rows.length, 2, 'two header rows')
-    assert.dom(rows[0]).hasAria('rowindex', '1')
-    assert.dom(rows[1]).hasAria('rowindex', '2')
-    assert.dom('.lt-grid').hasAria('rowcount', '7', 'five rows and two header rows')
-    const group = find('.lt-header-row[aria-rowindex="1"] .lt-header-cell')!
-    assert
-      .dom(group)
-      .hasText('Group A')
-      .hasAria('colspan', '2')
-      .hasAria('colindex', '1')
-      .hasStyle({ width: '200px' })
-    assert.strictEqual(
-      findAll('.lt-header-row[aria-rowindex="1"] .lt-header-cell').length,
-      1,
-      'the columns with no group have a spacer, not an empty header',
-    )
-    assert.deepEqual(headerIds('.lt-header-row[aria-rowindex="2"]'), ['c0', 'c1', 'c2', 'c3'])
-    assert.dom('.lt-body .lt-row[aria-rowindex="3"]').hasAttribute('data-row-id', 'r0')
-    const groupRect = group.getBoundingClientRect()
-    const leaf = find(
-      '.lt-header-row[aria-rowindex="2"] [data-column-id="c0"]',
-    )!.getBoundingClientRect()
+    const grid = orders()
+    // Two header rows; the data rows come after them.
+    await grid.headerRowCount().should.equal(2)
+    await grid.rowCount().should.equal(5)
+    // The columns with no group have a spacer, not an empty header.
+    await grid.groupHeaderLabels().should.eql(['Group A'])
+    const group = grid.header('Group A')
+    await group.colSpan().should.equal(2)
+    await group.colIndex().should.equal(1)
+    await group.width().should.equal(200)
+    await grid.columnIds().should.eql(['c0', 'c1', 'c2', 'c3'])
+    await grid.renderedRowIds().should.include('r0')
+    await grid.renderedRowIndexes().should.include(3)
+    const groupBox = await group.self.boundingBox()
+    const leafBox = await grid.header('c0').self.boundingBox()
     assert.true(
-      Math.abs(groupRect.bottom - leaf.top) < 1,
+      Math.abs(groupBox.y + groupBox.height - leafBox.y) < 1,
       'the leaf header row is under the group row',
     )
     await a11yAuditChecked()

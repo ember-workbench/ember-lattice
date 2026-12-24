@@ -1,6 +1,6 @@
 [project]
 name = "lattice-grid"
-version = "0.1.0"
+version = "0.2.0"
 description = "The Lattice grid wire protocol for Python servers: a parser, a SQLAlchemy query layer and the collab op log server."
 readme = "README.md"
 license = "MIT"
@@ -19,9 +19,9 @@ postgres = ["sqlalchemy>=2.0", "psycopg[binary]>=3.1"]
 collab = ["wasmtime>=51"]
 
 [project.urls]
-Homepage = "https://joegaudet.com/ember-lattice/"
-Source = "https://github.com/joegaudet/ember-lattice/tree/main/python/lattice-grid"
-Issues = "https://github.com/joegaudet/ember-lattice/issues"
+Homepage = "https://ember-workbench.dev/lattice/"
+Source = "https://github.com/ember-workbench/ember-lattice/tree/main/python/lattice-grid"
+Issues = "https://github.com/ember-workbench/ember-lattice/issues"
 
 [build-system]
 requires = ["hatchling>=1.27"]

@@ -3,7 +3,7 @@
 import { module, test } from 'qunit'
 import * as QUnit from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, waitUntil } from '@ember/test-helpers'
+import { render, settled, waitUntil } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { install } from '@harnessed-ts/qunit'
@@ -12,6 +12,7 @@ import { ListHarness } from '@ember-lattice/test-support'
 import ListStyles from 'test-app/list/list-styles'
 import { MessageCard, MessageText, makeMessages, messageId } from 'test-app/list/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from 'test-app/tests/helpers/until'
 
 install(QUnit)
 
@@ -83,10 +84,75 @@ module('Test support | ListHarness', function (hooks) {
     assert.deepEqual(await list.selectedIds(), ['m1', 'm3'])
     await list.scrollToEnd()
     await waitUntil(() => source.resolve !== null)
-    assert.true(await list.isBusy())
+    await list.isBusy.should.be.true()
+    await list.loadingText.should.equal('Loading…')
+    await list.loadingEdge.should.equal('end')
     source.resolve?.()
-    await waitUntil(async () => !(await list.isBusy()))
-    assert.false(await list.isBusy())
+    await until(async () => !(await list.isBusy()))
+    await list.isBusy.should.be.false()
+    await list.loadingText.should.be.null()
+    await list.loadingEdge.should.be.null()
+    await a11yAuditChecked()
+  })
+
+  test('press, focusedItemId, tabStops, heldItemIds and scrollTo drive a listbox', async function () {
+    const items = makeMessages(200)
+    await render(
+      <template>
+        <ListStyles />
+        <LatticeList
+          @items={{items}}
+          @label="Pick"
+          @role="listbox"
+          @multiselect={{true}}
+          @getItemId={{messageId}}
+          @estimateSize={{50}}
+          as |item|
+        >
+          <MessageText @message={{item}} />
+        </LatticeList>
+      </template>,
+    )
+    const list = ListHarness.named(ember(), 'Pick', 'listbox')
+    await list.isMultiselectable.should.be.true()
+    await list.tabStops.should.eql(['m0'])
+    await list.focusedItemId.should.be.null()
+    await list.item('m0').focus()
+    await list.press('m0', 'ArrowDown')
+    await list.focusedItemId.should.equal('m1')
+    await list.tabStops.should.eql(['m1'])
+    await list.heldItemIds.should.eql([])
+    await list.scrollTo(6000)
+    await list.heldItemIds.should.eql(['m1'])
+    await list.item('m0').should.be.absent()
+    await a11yAuditChecked()
+  })
+
+  test('reads the first item in the view, after a scroll of the user and of a handle', async function (assert) {
+    const items = makeMessages(500)
+    const handle = LatticeList.handle()
+    await render(
+      <template>
+        <ListStyles />
+        <LatticeList
+          @items={{items}}
+          @label="Messages"
+          @getItemId={{messageId}}
+          @estimateSize={{50}}
+          @handle={{handle}}
+          as |item|
+        >
+          <MessageCard @message={{item}} />
+        </LatticeList>
+      </template>,
+    )
+    const list = ListHarness.named(ember(), 'Messages')
+    assert.strictEqual(await list.firstVisibleItemId(), 'm0')
+    await list.scrollToItem('m120')
+    assert.strictEqual(await list.firstVisibleItemId(), 'm120', 'after a scroll of the user')
+    handle.scrollToItem('m300')
+    await settled()
+    assert.strictEqual(await list.firstVisibleItemId(), 'm300', 'after a scroll of the handle')
     await a11yAuditChecked()
   })
 })

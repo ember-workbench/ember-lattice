@@ -3,7 +3,7 @@
 Grid state that lasts. This package keeps the state of a Lattice grid in the URL, in
 localStorage and in saved views on a server. All stores use one `StateStore` interface.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## The state
 

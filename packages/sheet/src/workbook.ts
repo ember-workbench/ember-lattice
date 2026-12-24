@@ -23,6 +23,7 @@ import type {
 import { formatValue } from './format/index.ts'
 import type { Formatted } from './format/index.ts'
 import { Sheet } from './sheet.ts'
+import { applySizes } from './sizes.ts'
 import type {
   Area,
   ConditionalResult,
@@ -140,6 +141,8 @@ export class Workbook {
         sheet.setCell(row, col, { ...cell, computed: cell.formula ? undefined : cell.value })
       }
       if (data.frozen) sheet.frozen = data.frozen
+      sheet.colSizes = applySizes('col', {}, data.colSizes ?? {})
+      sheet.rowSizes = applySizes('row', {}, data.rowSizes ?? {})
       sheet.merges = data.merges ?? []
       sheet.rules = data.rules ?? []
       sheet.validations = data.validations ?? []
@@ -252,6 +255,16 @@ export class Workbook {
       case 'freeze':
         this.sheet(op.sheet).frozen = { rows: op.rows, cols: op.cols }
         return
+      case 'resizeCols': {
+        const sheet = this.sheet(op.sheet)
+        sheet.colSizes = applySizes('col', sheet.colSizes, op.sizes)
+        return
+      }
+      case 'resizeRows': {
+        const sheet = this.sheet(op.sheet)
+        sheet.rowSizes = applySizes('row', sheet.rowSizes, op.sizes)
+        return
+      }
       case 'addRule': {
         const sheet = this.sheet(op.sheet)
         sheet.rules = [...sheet.rules, op.rule]
@@ -315,6 +328,9 @@ export class Workbook {
     sheet.rules = shrinkAll(sheet.rules)
     sheet.validations = shrinkAll(sheet.validations)
     sheet.dropCells(rows ? gone : new Set(), rows ? new Set() : gone)
+    const drop = Object.fromEntries(op.ids.map(id => [id, null]))
+    if (rows) sheet.rowSizes = applySizes('row', sheet.rowSizes, drop)
+    else sheet.colSizes = applySizes('col', sheet.colSizes, drop)
     if (rows) sheet.rows = sheet.rows.filter(id => !gone.has(id))
     else sheet.cols = sheet.cols.filter(id => !gone.has(id))
   }

@@ -2,7 +2,10 @@
 // the row expands. Each level has its own block cache.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, render, waitUntil } from '@ember/test-helpers'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
+import { until } from '../helpers/until.ts'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { arrayDataSource, ServerRowModel } from '@ember-lattice/data'
@@ -18,11 +21,20 @@ interface Folder {
 }
 
 const ROW_H = 32
-const row = (ariaRow: number) => find(`.lt-body .lt-row[aria-rowindex="${ariaRow}"]`)
-const labelIn = (ariaRow: number) =>
-  row(ariaRow)?.querySelector('.lt-group-label')?.textContent?.trim()
-const textIn = (ariaRow: number, column: string) =>
-  row(ariaRow)?.querySelector(`[data-column-id="${column}"]`)?.textContent?.trim()
+/** The name cell of a 0-based data row of the Folders treegrid. */
+const nameCell = (rowIndex: number) =>
+  GridHarness.named(ember(), 'Folders', [], 'treegrid').cell(rowIndex, 'name')
+/** Waits until a read of the name cell is the value (the row can still be absent). */
+const nameReads = (rowIndex: number, read: 'text' | 'groupLabel', value: string) =>
+  until(
+    async () =>
+      (await nameCell(rowIndex)
+        [read]()
+        .catch(() => undefined)) === value,
+    {
+      message: `row ${rowIndex} ${read} ${value}`,
+    },
+  )
 
 const allow: AllowList = [
   { name: 'id', type: 'number', key: true, sort: true },
@@ -76,39 +88,51 @@ module('Data | server row model | tree data', function (hooks) {
         <LatticeGrid @table={{table}} @rowModel={{model}} @label="Folders" @rowHeight={{ROW_H}} />
       </template>,
     )
-    await waitUntil(() => row(2)?.getAttribute('aria-expanded'))
-    assert
-      .dom('.lt-grid')
-      .hasAttribute('role', 'treegrid')
-      .hasAria('rowcount', '4', 'three roots and the header row')
+    const grid = GridHarness.named(ember(), 'Folders', [], 'treegrid')
+    await until(
+      () =>
+        nameCell(0)
+          .isExpandable()
+          .catch(() => false),
+      { message: 'the roots' },
+    )
+    // Three roots; the header row is not a data row.
+    await grid.rowCount().should.equal(3)
     assert.deepEqual(requests.length, 1, 'one request for the roots')
     assert.deepEqual(requests[0]?.tree, { keys: [] })
-    assert.dom(row(2)).hasAria('level', '1').hasAria('expanded', 'false')
-    assert.strictEqual(labelIn(2), 'docs (1)', 'a tree row with children shows its child count')
-    assert.strictEqual(labelIn(3), 'src (2)')
-    assert.dom(row(4)).hasAria('level', '1').doesNotHaveAria('expanded', 'a row with no children')
-    assert.strictEqual(textIn(4, 'name'), 'empty')
+    await nameCell(0).level().should.equal(1)
+    await nameCell(0).isExpanded().should.be.false()
+    // A tree row with children shows its child count.
+    await nameCell(0).groupLabel().should.equal('docs (1)')
+    await nameCell(1).groupLabel().should.equal('src (2)')
+    await nameCell(2).level().should.equal(1)
+    // A row with no children is not expandable.
+    await nameCell(2).isExpandable().should.be.false()
+    await nameCell(2).text().should.equal('empty')
 
-    await click(row(3)!.querySelector('.lt-group-toggle')!)
-    await waitUntil(() => labelIn(4) === 'api (2)')
+    await nameCell(1).toggleGroup()
+    await nameReads(2, 'groupLabel', 'api (2)')
     assert.deepEqual(requests.at(-1)?.tree, { keys: [2] }, 'the children load on expand')
-    assert.dom(row(3)).hasAria('expanded', 'true')
-    assert.dom(row(4)).hasAria('level', '2').hasAria('expanded', 'false')
-    assert.dom(row(5)).hasAria('level', '2').doesNotHaveAria('expanded')
-    assert.strictEqual(textIn(5, 'name'), 'ui')
-    assert.dom('.lt-grid').hasAria('rowcount', '6')
+    await nameCell(1).isExpanded().should.be.true()
+    await nameCell(2).level().should.equal(2)
+    await nameCell(2).isExpanded().should.be.false()
+    await nameCell(3).level().should.equal(2)
+    await nameCell(3).isExpandable().should.be.false()
+    await nameCell(3).text().should.equal('ui')
+    await grid.rowCount().should.equal(5)
 
-    await click(row(4)!.querySelector('.lt-group-toggle')!)
-    await waitUntil(() => textIn(5, 'name') === 'v1')
+    await nameCell(2).toggleGroup()
+    await nameReads(3, 'text', 'v1')
     assert.deepEqual(requests.at(-1)?.tree, { keys: [2, 4] }, 'the path of keys to the parent')
-    assert.dom(row(5)).hasAria('level', '3')
-    assert.strictEqual(textIn(6, 'name'), 'v2')
-    assert.strictEqual(textIn(7, 'name'), 'ui')
+    await nameCell(3).level().should.equal(3)
+    await nameCell(4).text().should.equal('v2')
+    await nameCell(5).text().should.equal('ui')
     await a11yAuditChecked()
 
-    await click(row(3)!.querySelector('.lt-group-toggle')!)
-    await waitUntil(() => textIn(4, 'name') === 'empty')
-    assert.dom('.lt-grid').hasAria('rowcount', '4', 'a collapse hides the levels below')
+    await nameCell(1).toggleGroup()
+    await nameReads(2, 'text', 'empty')
+    // A collapse hides the levels below.
+    await grid.rowCount().should.equal(3)
     await a11yAuditChecked()
   })
 })

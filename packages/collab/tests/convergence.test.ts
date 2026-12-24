@@ -46,7 +46,7 @@ function randomOp(link: Link, x: number, y: number, z: number): CollabOp | undef
   const other = rows[(y + 1 + (z % 3)) % rows.length]!
   const [lo, hi] = rows.indexOf(row) <= rows.indexOf(other) ? [row, other] : [other, row]
   const id = () => String(++fresh)
-  switch (x % 11) {
+  switch (x % 13) {
     case 0:
     case 1:
       return { type: 'setCell', sheet: 's1', row, col, value: z % 50 }
@@ -81,6 +81,14 @@ function randomOp(link: Link, x: number, y: number, z: number): CollabOp | undef
       return { type: 'setNote', sheet: 's1', row, col, note: z % 3 ? `n${z % 7}` : null }
     case 9:
       return { type: 'freeze', sheet: 's1', rows: y % 3, cols: z % 2 }
+    case 10:
+      return {
+        type: 'resizeCols',
+        sheet: 's1',
+        sizes: { [col]: z % 4 ? 10 + (z % 300) + 0.5 : null },
+      }
+    case 11:
+      return { type: 'resizeRows', sheet: 's1', sizes: { [row]: y % 4 ? (y % 500) - 20.5 : null } }
     default: {
       const merge = sheet.merges[z % Math.max(sheet.merges.length, 1)]
       return merge ? { type: 'unmerge', range: { sheet: 's1', ...merge } } : undefined

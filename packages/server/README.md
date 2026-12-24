@@ -4,7 +4,7 @@ Serve the Lattice wire protocol from Node. The package changes each request into
 [Kysely](https://kysely.dev), and gives the same response as the reference evaluator of
 `@ember-lattice/protocol`. It supports Postgres, SQLite and MySQL.
 
-Part of [Lattice](https://joegaudet.com/ember-lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
 
 ## Install
 

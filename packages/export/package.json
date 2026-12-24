@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/export",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "Export Lattice grids to CSV, XLSX and PDF.",
   "keywords": [
     "data-grid",
@@ -11,11 +11,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/export"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {

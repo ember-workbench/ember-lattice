@@ -303,6 +303,21 @@
   font-size: 0.85rem;
 }
 
+.install + .install {
+  margin-top: 0.5rem;
+}
+
+.install-note {
+  max-width: 36rem;
+  margin: 0.75rem 0 0;
+  color: var(--site-ink-muted);
+  font-size: 0.875rem;
+}
+
+.install-note a {
+  color: var(--site-ink-accent);
+}
+
 .install .prompt {
   color: #b79fbc;
   user-select: none;

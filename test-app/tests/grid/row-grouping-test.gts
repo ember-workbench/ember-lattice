@@ -2,7 +2,9 @@
 // with the same group DOM as server groups (contract section 7).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, findAll, focus, render, scrollTo, triggerKeyEvent } from '@ember/test-helpers'
+import { find, findAll, render, scrollTo } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import SaleColumns from 'test-app/grid/sale-columns'
@@ -16,12 +18,13 @@ import {
 } from 'test-app/grid/row-fixtures'
 
 const row = (ariaRow: number) => `.lt-row[aria-rowindex="${ariaRow}"]`
-const cell = (ariaRow: number, col: number) => `${row(ariaRow)} > [aria-colindex="${col}"]`
+/** The grid is a treegrid: the harness finds it by that role. */
+const treegrid = (label: string) => GridHarness.named(ember(), label, [], 'treegrid')
 
 module('Grid | client row groups', function (hooks) {
   setupRenderingTest(hooks)
 
-  test('group rows have a level, a toggle, a label and the aggregates', async function (assert) {
+  test('group rows have a level, a toggle, a label and the aggregates', async function () {
     const byRegion = { grouping: ['region'] }
     await render(
       <template>
@@ -38,24 +41,29 @@ module('Grid | client row groups', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAttribute('role', 'treegrid').hasAria('rowcount', '3')
-    assert.dom(row(2)).hasAria('level', '1').hasAria('expanded', 'false')
-    assert.dom(`${cell(2, 1)} .lt-group-toggle`).hasAria('label', 'Expand')
-    assert.dom(`${cell(2, 1)} .lt-group-label`).hasText('East (3)')
-    assert.dom(cell(2, 3)).hasText('60', 'the group row shows the sum')
-    assert.dom(`${cell(3, 1)} .lt-group-label`).hasText('West (3)')
-    assert.dom(cell(3, 3)).hasText('150')
+    const grid = treegrid('Sales')
+    await grid.rowCount().should.equal(2)
+    await grid.cell(0, 'region').level().should.equal(1)
+    await grid.cell(0, 'region').isExpandable().should.be.true()
+    await grid.cell(0, 'region').isExpanded().should.be.false()
+    await grid.cell(0, 'region').toggleLabel().should.equal('Expand')
+    await grid.cell(0, 'region').groupLabel().should.equal('East (3)')
+    // The group row shows the sum.
+    await grid.cell(0, 'amount').text().should.equal('60')
+    await grid.cell(1, 'region').groupLabel().should.equal('West (3)')
+    await grid.cell(1, 'amount').text().should.equal('150')
 
-    await click(`${cell(2, 1)} .lt-group-toggle`)
-    assert.dom('.lt-grid').hasAria('rowcount', '6')
-    assert.dom(row(2)).hasAria('expanded', 'true')
-    assert.dom(row(3)).hasAria('level', '2').doesNotHaveAria('expanded')
-    assert.dom(cell(3, 2)).hasText('Boston')
-    assert.dom(`${cell(6, 1)} .lt-group-label`).hasText('West (3)')
+    await grid.cell(0, 'region').toggleGroup()
+    await grid.rowCount().should.equal(5)
+    await grid.cell(0, 'region').isExpanded().should.be.true()
+    await grid.cell(1, 'region').level().should.equal(2)
+    await grid.cell(1, 'region').isExpandable().should.be.false()
+    await grid.cell(1, 'city').text().should.equal('Boston')
+    await grid.cell(4, 'region').groupLabel().should.equal('West (3)')
     await a11yAuditChecked()
   })
 
-  test('Enter on a group row toggles it', async function (assert) {
+  test('Enter on a group row toggles it', async function () {
     const byRegion = { grouping: ['region'] }
     await render(
       <template>
@@ -72,16 +80,19 @@ module('Grid | client row groups', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    await focus(cell(3, 2))
-    await triggerKeyEvent(cell(3, 2), 'keydown', 'Enter')
-    assert.dom(row(3)).hasAria('expanded', 'true', 'West opens')
-    assert.dom('.lt-grid').hasAria('rowcount', '6')
-    await triggerKeyEvent(cell(3, 2), 'keydown', 'Enter')
-    assert.dom(row(3)).hasAria('expanded', 'false', 'West closes')
+    const grid = treegrid('Sales')
+    await grid.cell(1, 'city').focus()
+    await grid.cell(1, 'city').press('Enter')
+    // West opens.
+    await grid.cell(1, 'city').isExpanded().should.be.true()
+    await grid.rowCount().should.equal(5)
+    await grid.cell(1, 'city').press('Enter')
+    // West closes.
+    await grid.cell(1, 'city').isExpanded().should.be.false()
     await a11yAuditChecked()
   })
 
-  test('tree data: parent rows have a toggle and the value, leaf rows a level only', async function (assert) {
+  test('tree data: parent rows have a toggle and the value, leaf rows a level only', async function () {
     await render(
       <template>
         <LatticeGrid
@@ -97,22 +108,29 @@ module('Grid | client row groups', function (hooks) {
         </LatticeGrid>
       </template>,
     )
-    assert.dom('.lt-grid').hasAttribute('role', 'treegrid').hasAria('rowcount', '3')
-    assert.dom(row(2)).hasAria('level', '1').hasAria('expanded', 'false')
-    assert.dom(`${cell(2, 1)} .lt-group-toggle`).exists()
-    assert.dom(cell(2, 1)).hasText('Root A', 'a tree row shows its value, not a group label')
-    assert.dom(row(3)).hasAria('level', '1').doesNotHaveAria('expanded')
-    assert.dom(`${cell(3, 1)} .lt-group-toggle`).doesNotExist()
+    const grid = treegrid('Folders')
+    await grid.rowCount().should.equal(2)
+    await grid.cell(0, 'region').level().should.equal(1)
+    await grid.cell(0, 'region').isExpanded().should.be.false()
+    await grid.cell(0, 'region').toggleLabel().should.not.be.null()
+    // A tree row shows its value, not a group label.
+    await grid.cell(0, 'region').text().should.equal('Root A')
+    await grid.cell(1, 'region').level().should.equal(1)
+    await grid.cell(1, 'region').isExpandable().should.be.false()
+    await grid.cell(1, 'region').toggleLabel().should.be.null()
 
-    await click(`${cell(2, 1)} .lt-group-toggle`)
-    assert.dom(row(3)).hasAria('level', '2').hasAria('expanded', 'false')
-    assert.dom(cell(3, 1)).hasText('Child A1')
-    await focus(cell(3, 1))
-    await triggerKeyEvent(cell(3, 1), 'keydown', 'Enter')
-    assert.dom(row(4)).hasAria('level', '3')
-    assert.dom(cell(4, 1)).hasText('Leaf')
-    assert.strictEqual(findAll('.lt-body .lt-row').length, 5)
-    assert.strictEqual(find(cell(3, 3))?.textContent?.trim(), '2', 'a tree row is not aggregated')
+    await grid.cell(0, 'region').toggleGroup()
+    await grid.cell(1, 'region').level().should.equal(2)
+    await grid.cell(1, 'region').isExpandable().should.be.true()
+    await grid.cell(1, 'region').isExpanded().should.be.false()
+    await grid.cell(1, 'region').text().should.equal('Child A1')
+    await grid.cell(1, 'region').focus()
+    await grid.cell(1, 'region').press('Enter')
+    await grid.cell(2, 'region').level().should.equal(3)
+    await grid.cell(2, 'region').text().should.equal('Leaf')
+    await grid.renderedRowIndexes().should.have.length(5)
+    // A tree row is not aggregated.
+    await grid.cell(1, 'amount').text().should.equal('2')
     await a11yAuditChecked()
   })
 
@@ -143,7 +161,7 @@ module('Grid | client row groups', function (hooks) {
 
     await scrollTo(scroller, 0, 25 * 32)
     assert.strictEqual(findAll(row(23)).length, 1, 'one element for the group row')
-    assert.dom(`${row(23)} .lt-group-label`).hasText('Region 1 (20)')
+    await treegrid('Sales').cell(21, 'region').groupLabel().should.equal('Region 1 (20)')
     assert.dom(row(23)).hasAttribute('data-sticky')
     assert.true(
       Math.abs(groupTop() - top()) < 1,

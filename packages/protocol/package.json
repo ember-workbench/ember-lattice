@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/protocol",
-  "version": "1.1.1",
+  "version": "1.6.0",
   "description": "The Lattice wire protocol: row requests and responses, the filter tree, JSON Schema and the AG Grid translator. No framework.",
   "keywords": [
     "data-grid",
@@ -11,11 +11,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/ember-lattice.git",
+    "url": "git+https://github.com/ember-workbench/ember-lattice.git",
     "directory": "packages/protocol"
   },
-  "homepage": "https://joegaudet.com/ember-lattice/",
-  "bugs": "https://github.com/joegaudet/ember-lattice/issues",
+  "homepage": "https://ember-workbench.dev/lattice/",
+  "bugs": "https://github.com/ember-workbench/ember-lattice/issues",
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {

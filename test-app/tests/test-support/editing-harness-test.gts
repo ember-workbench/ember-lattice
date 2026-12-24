@@ -136,6 +136,35 @@ module('Test support | GridEditHarness', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('dragRange selects the cells; pageSelectionText and editorControlStyle read the page', async function (assert) {
+    const items = new EditableItems(4)
+    const editing = new EditController({ onCellEdit: items.onCellEdit })
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{items.rows}}
+          @getRowId={{itemId}}
+          @features={{rangeFeatures}}
+          @tableOptions={{keepRanges}}
+          @label="Items"
+          @rowHeight={{32}}
+          @editing={{editing}}
+          as |g|
+        >
+          <ItemColumns @g={{g}} />
+        </LatticeGrid>
+      </template>,
+    )
+    const grid = GridEditHarness.named(ember(), 'Items')
+    await grid.dragRange(0, 'name', 1, 'qty')
+    assert.deepEqual(await grid.rangeCells(), ['0:name', '0:qty', '1:name', '1:qty'])
+    assert.strictEqual(typeof (await grid.pageSelectionText()), 'string')
+    await grid.openEditor(2, 'name')
+    assert.notStrictEqual((await grid.editorControlStyle()).display, 'none')
+    await grid.press('Escape')
+    await a11yAuditChecked()
+  })
+
   test('fillDown and fillRight press Ctrl+D and Ctrl+R on the active cell', async function (assert) {
     const items = new EditableItems(3)
     items.write('i0', 'qty', 5)

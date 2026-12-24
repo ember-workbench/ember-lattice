@@ -176,6 +176,8 @@
           width: `${cell.offsetWidth}px`,
           minHeight: `${cell.offsetHeight}px`,
         })
+        // As the Grid does: the control gets the cell height. WebKit ignores the `inherit` fallback.
+        editor.style.setProperty('--lt-editor-block-size', `${cell.offsetHeight}px`)
         const box = cell.getBoundingClientRect()
         const at = editor.getBoundingClientRect()
         editor.style.top = `${box.top - at.top}px`

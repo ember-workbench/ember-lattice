@@ -7,7 +7,7 @@ import { AGGREGATE_FNS } from './types'
  * keys, so a server must always call `parseRowsRequest`. The limits come from `LIMITS`.
  */
 const DRAFT = 'https://json-schema.org/draft/2020-12/schema'
-const ID = 'https://joegaudet.com/ember-lattice/schema/v1/'
+const ID = 'https://ember-workbench.dev/lattice/schema/v1/'
 
 /** No U+0000: Postgres cannot store it. */
 const NO_NUL = '^[^\\u0000]*$'
