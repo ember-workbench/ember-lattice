@@ -3,10 +3,12 @@
 // It shows the current column filter, when the filter is one condition. A column with
 // `meta.columnType` reads the value through the type `parse`.
 import Component from '@glimmer/component'
+import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { asInput } from '@ember-joinery/ember/components/input'
 import type { FilterNode } from '@ember-lattice/protocol'
 import { conditionNode, nodeCondition, valueParser } from './condition-filter.gts'
+import { LocalInput } from './local-input.ts'
 import { columnTypeOf, filterKind, headerText } from '../types.ts'
 import type { UiColumn } from '../types.ts'
 import { localeOf } from '../locale.ts'
@@ -61,12 +63,16 @@ export interface FloatingFilterSignature {
 }
 
 export class FloatingFilter extends Component<FloatingFilterSignature> {
+  @tracked private local: LocalInput<string> | undefined
+
   get l() {
     return localeOf(this, this.args.localeText, this.args.locale)
   }
 
   get text() {
-    return floatingText(this.args.column, this.args.column.getFilterValue?.())
+    const current = this.args.column.getFilterValue?.()
+    if (this.local && !this.local.isOver(current)) return this.local.input
+    return floatingText(this.args.column, current)
   }
 
   get label() {
@@ -75,7 +81,9 @@ export class FloatingFilter extends Component<FloatingFilterSignature> {
 
   onInput = (event: Event) => {
     const text = (event.target as HTMLInputElement).value
-    this.args.column.setFilterValue?.(parseFloating(this.args.column, text, this.l.locale))
+    const node = parseFloating(this.args.column, text, this.l.locale)
+    this.local = new LocalInput(text, node)
+    this.args.column.setFilterValue?.(node)
   }
 
   <template>

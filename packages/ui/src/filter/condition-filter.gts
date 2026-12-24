@@ -9,6 +9,7 @@ import { asInput } from '@ember-joinery/ember/components/input'
 import NativeSelect from '@ember-joinery/ember/components/native-select'
 import type { LatticeLocale, LatticeLocaleKey } from '@ember-lattice/core'
 import type { FilterNode, Scalar } from '@ember-lattice/protocol'
+import { LocalInput } from './local-input.ts'
 import { localeOf } from '../locale.ts'
 import type { LocaleArgs } from '../locale.ts'
 import { columnTypeOf, filterKind, headerText } from '../types.ts'
@@ -163,7 +164,7 @@ export interface KindFilterSignature {
 
 export class ConditionFilter extends Component<ConditionFilterSignature> {
   // The local condition keeps an incomplete input (for example a range with one end).
-  @tracked private local: Condition | undefined
+  @tracked private local: LocalInput<Condition> | undefined
 
   get l() {
     return localeOf(this, this.args.localeText, this.args.locale)
@@ -197,7 +198,9 @@ export class ConditionFilter extends Component<ConditionFilterSignature> {
   }
 
   get condition(): Condition {
-    return this.local ?? nodeCondition(this.current) ?? { op: this.ops[0]!, value: '', to: '' }
+    const current = this.current
+    if (this.local && !this.local.isOver(current)) return this.local.input
+    return nodeCondition(current) ?? { op: this.ops[0]!, value: '', to: '' }
   }
 
   get options() {
@@ -228,8 +231,8 @@ export class ConditionFilter extends Component<ConditionFilterSignature> {
   }
 
   private write(next: Condition) {
-    this.local = next
     const node = conditionNode(this.args.column.id, this.kind, next, this.parse)
+    this.local = new LocalInput(next, node)
     if (this.args.onChange) this.args.onChange(node)
     else this.args.column.setFilterValue?.(node)
   }
