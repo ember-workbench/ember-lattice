@@ -29,6 +29,8 @@ export type EngineResponse =
 /** The worker side: answers each request with the result or the error message. */
 export function serveEngine(port: PortLike, create: () => Promise<FormulaEngine>): void {
   const engine = create()
+  // Each request gets the error. With no handler here, an engine that cannot start ends a Node worker.
+  engine.catch(() => {})
   port.addEventListener('message', async event => {
     const request = event.data as EngineRequest
     try {
