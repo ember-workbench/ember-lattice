@@ -10,11 +10,13 @@ import {
 } from '@ember-lattice/formula'
 import type {
   CellChange,
+  CellData,
   Deletion,
   CellValue,
   FormulaEngine,
   FunctionInfo,
   RefContext,
+  SheetData,
   SheetDoc,
   SheetOp,
   WatchRange,
@@ -39,6 +41,11 @@ const TEXT = 2
 const BOOLEAN = 4
 const ERROR = 16
 
+/** A cell on a sheet, with its new value or its new stored formula. */
+interface CellInput extends CellData {
+  sheet: string
+}
+
 interface SheetState {
   id: string
   name: string
@@ -56,6 +63,32 @@ function gridSet<T>(grid: Grid<T>, sheet: string, row: string, col: string, valu
   let cols = rows.get(row)
   if (!cols) rows.set(row, (cols = new Map()))
   cols.set(col, value)
+}
+
+function eachCell<T>(
+  grid: Grid<T>,
+  fn: (sheet: string, row: string, col: string, value: T) => void,
+) {
+  for (const [sheet, rows] of grid) {
+    for (const [row, cols] of rows) {
+      for (const [col, value] of cols) fn(sheet, row, col, value)
+    }
+  }
+}
+
+function eachInRange(
+  { sheet, rows, cols }: WatchRange,
+  fn: (sheet: string, row: string, col: string) => void,
+) {
+  for (const row of rows) for (const col of cols) fn(sheet, row, col)
+}
+
+/** Removes rows or columns of one sheet from a grid. */
+function dropIds(grid: Grid<unknown>, sheet: string, axis: 'rows' | 'cols', ids: Set<string>) {
+  const rows = grid.get(sheet)
+  if (!rows) return
+  if (axis === 'rows') for (const id of ids) rows.delete(id)
+  else for (const cols of rows.values()) for (const id of ids) cols.delete(id)
 }
 
 const indexOf = (ids: string[]) => new Map(ids.map((id, i) => [id, i]))
@@ -122,13 +155,11 @@ export class IronCalcEngine implements FormulaEngine {
     this.#values = new Map()
     this.#ctx = undefined
     m.pauseEvaluation()
-    doc.sheets.forEach((sheet, i) =>
-      this.#addSheet(sheet.id, sheet.name, sheet.rows, sheet.cols, i),
-    )
+    doc.sheets.forEach((sheet, i) => this.#addSheet(sheet, i))
     for (const { name, ref } of doc.names ?? []) m.newDefinedName(name, null, this.#a1Name(ref))
     for (const sheet of doc.sheets) {
       for (const cell of sheet.cells) {
-        this.#setCell(sheet.id, cell.row, cell.col, cell.value, cell.formula)
+        this.#setCell({ sheet: sheet.id, ...cell })
       }
     }
     m.resumeEvaluation()
@@ -149,15 +180,11 @@ export class IronCalcEngine implements FormulaEngine {
     const changes = this.#diff(touched)
     // A cleared cell has no content after its change is out. A cell that a later op in the
     // batch deleted has no value here, so it is skipped.
-    for (const [sheet, rows] of touched) {
-      for (const [row, cols] of rows) {
-        for (const col of cols.keys()) {
-          if (this.#values.get(sheet)?.get(row)?.get(col) === null) {
-            this.#content.get(sheet)?.get(row)?.delete(col)
-          }
-        }
+    eachCell(touched, (sheet, row, col) => {
+      if (this.#values.get(sheet)?.get(row)?.get(col) === null) {
+        this.#content.get(sheet)?.get(row)?.delete(col)
       }
-    }
+    })
     return changes
   }
 
@@ -222,7 +249,7 @@ export class IronCalcEngine implements FormulaEngine {
     return toA1(ref, first, this.#refs())
   }
 
-  #addSheet(id: string, name: string, rows: string[], cols: string[], index: number) {
+  #addSheet({ id, name, rows, cols }: Omit<SheetData, 'cells'>, index: number) {
     const m = this.#m
     if (index > 0) m.newSheet()
     m.renameSheet(index, name)
@@ -251,7 +278,7 @@ export class IronCalcEngine implements FormulaEngine {
     return { sheet: this.#sheets.indexOf(sheet), row: r + 1, col: c + 1 }
   }
 
-  #setCell(sheet: string, row: string, col: string, value?: CellValue, formula?: string) {
+  #setCell({ sheet, row, col, value, formula }: CellInput) {
     const m = this.#m
     const at = this.#position(sheet, row, col)
     const input = formula ? toA1(formula, sheet, this.#refs()) : toInput(value)
@@ -268,73 +295,37 @@ export class IronCalcEngine implements FormulaEngine {
   }
 
   #apply(op: SheetOp, touched: Grid<true>) {
-    const m = this.#m
     switch (op.type) {
       case 'setCell':
-        this.#setCell(op.sheet, op.row, op.col, op.value, op.formula)
+        this.#setCell(op)
         gridSet(touched, op.sheet, op.row, op.col, true)
         return
       case 'insertRows':
-      case 'insertCols': {
-        const sheet = this.#sheetState(op.sheet)
-        const rows = op.type === 'insertRows'
-        const ids = rows ? sheet.rows : sheet.cols
-        const at =
-          op.before === null ? ids.length : (rows ? sheet.rowIndex : sheet.colIndex).get(op.before)
-        if (at === undefined) throw new Error(`Lattice: no row or column "${op.before}"`)
-        const index = this.#sheets.indexOf(sheet)
-        if (rows) m.insertRows(index, at + 1, op.ids.length)
-        else m.insertColumns(index, at + 1, op.ids.length)
-        ids.splice(at, 0, ...op.ids)
-        this.#reindex(sheet)
+      case 'insertCols':
+        this.#insert(op)
         return
-      }
       case 'deleteRows':
-      case 'deleteCols': {
-        const sheet = this.#sheetState(op.sheet)
-        const rows = op.type === 'deleteRows'
-        const map = rows ? sheet.rowIndex : sheet.colIndex
-        const index = this.#sheets.indexOf(sheet)
-        const positions = op.ids.map(id => map.get(id)).filter(i => i !== undefined)
-        const shrunk = this.#shrink({ sheet: op.sheet, [rows ? 'rows' : 'cols']: op.ids })
-        // Delete runs from the bottom, so the earlier positions stay correct.
-        for (const [start, count] of runs(positions)) {
-          if (rows) m.deleteRows(index, start + 1, count)
-          else m.deleteColumns(index, start + 1, count)
-        }
-        const gone = new Set(op.ids)
-        if (rows) sheet.rows = sheet.rows.filter(id => !gone.has(id))
-        else sheet.cols = sheet.cols.filter(id => !gone.has(id))
-        for (const grid of [this.#content, this.#ranges, this.#values]) {
-          const sheetRows = grid.get(op.sheet)
-          if (!sheetRows) continue
-          if (rows) for (const id of gone) sheetRows.delete(id)
-          else for (const cols of sheetRows.values()) for (const id of gone) cols.delete(id)
-        }
-        this.#reindex(sheet)
-        for (const cell of shrunk)
-          this.#setCell(cell.sheet, cell.row, cell.col, undefined, cell.formula)
+      case 'deleteCols':
+        this.#delete(op)
         return
-      }
-      case 'setName': {
-        const exists = m
-          .getDefinedNameList()
-          .some(n => n.name.toUpperCase() === op.name.toUpperCase())
-        if (op.ref === null) {
-          if (exists) m.deleteDefinedName(op.name, null)
-        } else if (exists) m.updateDefinedName(op.name, null, op.name, null, this.#a1Name(op.ref))
-        else m.newDefinedName(op.name, null, this.#a1Name(op.ref))
+      case 'setName':
+        this.#setName(op.name, op.ref)
         return
-      }
+      default:
+        this.#applyToSheets(op)
+    }
+  }
+
+  #applyToSheets(op: SheetOp) {
+    const m = this.#m
+    switch (op.type) {
       case 'addSheet':
-        this.#addSheet(op.id, op.name, op.rows, op.cols, this.#sheets.length)
+        this.#addSheet(op, this.#sheets.length)
         return
       case 'removeSheet': {
         m.deleteSheet(this.#sheetIndex(op.id))
         this.#sheets = this.#sheets.filter(s => s.id !== op.id)
-        this.#content.delete(op.id)
-        this.#ranges.delete(op.id)
-        this.#values.delete(op.id)
+        for (const grid of [this.#content, this.#ranges, this.#values]) grid.delete(op.id)
         this.#ctx = undefined
         return
       }
@@ -342,14 +333,54 @@ export class IronCalcEngine implements FormulaEngine {
         m.renameSheet(this.#sheetIndex(op.id), op.name)
         this.#sheetState(op.id).name = op.name
         this.#ctx = undefined
-        return
-      // Formats, styles and merges are Lattice state. They do not change a computed value.
-      case 'setFormat':
-      case 'setStyle':
-      case 'merge':
-      case 'unmerge':
-        return
     }
+    // Formats, styles and merges are Lattice state. They do not change a computed value.
+  }
+
+  #insert(op: Extract<SheetOp, { type: 'insertRows' | 'insertCols' }>) {
+    const m = this.#m
+    const sheet = this.#sheetState(op.sheet)
+    const rows = op.type === 'insertRows'
+    const ids = rows ? sheet.rows : sheet.cols
+    const at =
+      op.before === null ? ids.length : (rows ? sheet.rowIndex : sheet.colIndex).get(op.before)
+    if (at === undefined) throw new Error(`Lattice: no row or column "${op.before}"`)
+    const index = this.#sheets.indexOf(sheet)
+    if (rows) m.insertRows(index, at + 1, op.ids.length)
+    else m.insertColumns(index, at + 1, op.ids.length)
+    ids.splice(at, 0, ...op.ids)
+    this.#reindex(sheet)
+  }
+
+  #delete(op: Extract<SheetOp, { type: 'deleteRows' | 'deleteCols' }>) {
+    const m = this.#m
+    const sheet = this.#sheetState(op.sheet)
+    const axis = op.type === 'deleteRows' ? 'rows' : 'cols'
+    const map = axis === 'rows' ? sheet.rowIndex : sheet.colIndex
+    const index = this.#sheets.indexOf(sheet)
+    const positions = op.ids.map(id => map.get(id)).filter(i => i !== undefined)
+    const shrunk = this.#shrink({ sheet: op.sheet, [axis]: op.ids })
+    // Delete runs from the bottom, so the earlier positions stay correct.
+    for (const [start, count] of runs(positions)) {
+      if (axis === 'rows') m.deleteRows(index, start + 1, count)
+      else m.deleteColumns(index, start + 1, count)
+    }
+    const gone = new Set(op.ids)
+    sheet[axis] = sheet[axis].filter(id => !gone.has(id))
+    for (const grid of [this.#content, this.#ranges, this.#values]) {
+      dropIds(grid, op.sheet, axis, gone)
+    }
+    this.#reindex(sheet)
+    for (const cell of shrunk) this.#setCell(cell)
+  }
+
+  #setName(name: string, ref: string | null) {
+    const m = this.#m
+    const exists = m.getDefinedNameList().some(n => n.name.toUpperCase() === name.toUpperCase())
+    if (ref === null) {
+      if (exists) m.deleteDefinedName(name, null)
+    } else if (exists) m.updateDefinedName(name, null, name, null, this.#a1Name(ref))
+    else m.newDefinedName(name, null, this.#a1Name(ref))
   }
 
   /**
@@ -359,27 +390,20 @@ export class IronCalcEngine implements FormulaEngine {
    * load (IronCalc gives `#VALUE!` for it after its own delete).
    */
   #shrink(deletion: Deletion) {
-    const out: { sheet: string; row: string; col: string; formula: string }[] = []
+    const out: (CellInput & { formula: string })[] = []
     // Two sets: a row and a column can have the same ID.
     const goneRows = new Set(deletion.rows)
     const goneCols = new Set(deletion.cols)
-    for (const [sheet, rows] of this.#ranges) {
-      for (const [row, cols] of rows) {
-        if (sheet === deletion.sheet && goneRows.has(row)) continue
-        for (const [col, formula] of cols) {
-          if (sheet === deletion.sheet && goneCols.has(col)) continue
-          const next = shrinkDeleted(formula, sheet, this.#refs(), deletion)
-          const lost = storedRefs(next).some(
-            ref =>
-              (ref.sheet ?? sheet) === deletion.sheet &&
-              [ref.start, ref.end].some(
-                p => goneRows.has(p?.row ?? '') || goneCols.has(p?.col ?? ''),
-              ),
-          )
-          if (next !== formula || lost) out.push({ sheet, row, col, formula: next })
-        }
-      }
-    }
+    eachCell(this.#ranges, (sheet, row, col, formula) => {
+      if (sheet === deletion.sheet && (goneRows.has(row) || goneCols.has(col))) return
+      const next = shrinkDeleted(formula, sheet, this.#refs(), deletion)
+      const isGone = (at: { row?: string; col?: string } | undefined) =>
+        goneRows.has(at?.row ?? '') || goneCols.has(at?.col ?? '')
+      const lost = storedRefs(next).some(
+        ref => (ref.sheet ?? sheet) === deletion.sheet && (isGone(ref.start) || isGone(ref.end)),
+      )
+      if (next !== formula || lost) out.push({ sheet, row, col, formula: next })
+    })
     return out
   }
 
@@ -391,21 +415,13 @@ export class IronCalcEngine implements FormulaEngine {
 
   #eachWatched(touched: Grid<true>, fn: (sheet: string, row: string, col: string) => void) {
     if (this.#watch) {
-      for (const range of this.#watch) {
-        for (const row of range.rows) for (const col of range.cols) fn(range.sheet, row, col)
-      }
+      for (const range of this.#watch) eachInRange(range, fn)
       return
     }
-    for (const grid of [this.#content, touched]) {
-      for (const [sheet, rows] of grid) {
-        for (const [row, cols] of rows) {
-          for (const col of cols.keys()) {
-            if (grid === touched && this.#content.get(sheet)?.get(row)?.has(col)) continue
-            fn(sheet, row, col)
-          }
-        }
-      }
-    }
+    eachCell(this.#content, fn)
+    eachCell(touched, (sheet, row, col) => {
+      if (!this.#content.get(sheet)?.get(row)?.has(col)) fn(sheet, row, col)
+    })
   }
 
   /** Reads the watched cells and gives the values that differ from the last read. */
@@ -451,9 +467,8 @@ function runs(positions: number[]): [number, number][] {
 }
 
 function toInput(value: CellValue | undefined): string {
-  if (value === null || value === undefined) return ''
-  if (value === true) return 'TRUE'
-  if (value === false) return 'FALSE'
+  if (is.nullOrUndefined(value)) return ''
+  if (is.boolean(value)) return value ? 'TRUE' : 'FALSE'
   if (is.number(value) || is.nan(value)) return Number.isFinite(value) ? String(value) : '#NUM!'
   if (is.string(value)) return value === '' ? '' : `'${value}`
   return value.error
