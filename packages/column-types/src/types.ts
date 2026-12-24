@@ -92,7 +92,9 @@ function plusFormat<T>(f: (value: T, locale?: string) => string) {
 
 /** Adds exact values `coefficient / 10 ** scale` at the largest scale. */
 function exactSum(values: readonly { coefficient: bigint; scale: number }[]) {
-  const scale = Math.max(0, ...values.map(v => v.scale))
+  // A loop, not `Math.max(...scales)`: a call takes only about 100,000 arguments.
+  let scale = 0
+  for (const v of values) scale = Math.max(scale, v.scale)
   let sum = 0n
   for (const v of values) sum += v.coefficient * 10n ** BigInt(scale - v.scale)
   return { sum, scale }
