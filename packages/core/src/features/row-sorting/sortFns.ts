@@ -140,11 +140,21 @@ export const sortFn_basic = /* @__PURE__ */ constructSortFn({
 
 // Generic, so that `>` and `<` compare the values the way JavaScript does, with no coercion here.
 function compareBasic<T>(a: T, b: T) {
-  return a === b ? 0 : a > b ? 1 : -1
+  if (a === b || isKeyedResult(a) || isKeyedResult(b)) return 0
+  return a > b ? 1 : -1
 }
 
 function compareRelational<T>(a: T, b: T) {
+  if (isKeyedResult(a) || isKeyedResult(b)) return 0
   return a > b ? 1 : a < b ? -1 : 0
+}
+
+/**
+ * Lattice: a group has a map with no prototype as the value of a column with two or more
+ * aggregations. `>` and `<` throw for such a map, thus these groups keep their order.
+ */
+function isKeyedResult(value: unknown) {
+  return typeof value === 'object' && value !== null && !('valueOf' in value)
 }
 
 function toDateSortValue(value: unknown) {

@@ -1,4 +1,4 @@
-// Rows that a grouping changed: pinned rows, "select all" and the last value.
+// Rows that a grouping changed: pinned rows, "select all", the last value and the sort.
 import { describe, expect, it } from 'vitest'
 import {
   aggregationFns,
@@ -7,11 +7,14 @@ import {
   constructTable,
   createFilteredRowModel,
   createGroupedRowModel,
+  createSortedRowModel,
   filterFns,
   rowAggregationFeature,
   rowExpandingFeature,
   rowPinningFeature,
   rowSelectionFeature,
+  rowSortingFeature,
+  sortFns,
 } from '../../../../src/index.ts'
 import { testFeatures } from '../../../fixtures/features.ts'
 import type { ColumnDef, TableOptions } from '../../../../src/index.ts'
@@ -35,6 +38,9 @@ const features = testFeatures({
   rowExpandingFeature,
   rowPinningFeature,
   rowSelectionFeature,
+  rowSortingFeature,
+  sortFns,
+  sortedRowModel: createSortedRowModel(),
 })
 
 const columns: Array<ColumnDef<typeof features, Order>> = [
@@ -125,4 +131,22 @@ describe('the last value of a group with groups in it', () => {
     })
     expect(table.getRowModel().rows[0]!.getValue('total')).toBe(3)
   })
+})
+
+describe('a sort by a column with two aggregations', () => {
+  it.each(['basic', 'datetime', 'alphanumeric', 'text'] as const)(
+    'keeps the order of the groups for %s, and sorts the rows in each group',
+    sortFn => {
+      const table = tableOf({
+        columns: [
+          { accessorKey: 'team' },
+          { accessorKey: 'total', aggregationFn: ['sum', 'count'], sortFn },
+        ],
+        initialState: { grouping: ['team'], sorting: [{ id: 'total', desc: true }] },
+      })
+      const rows = table.getSortedRowModel().rows
+      expect(rows.map(row => row.id)).toEqual(['team:red', 'team:blue'])
+      expect(rows[0]!.subRows.map(row => row.id)).toEqual(['3', '1'])
+    },
+  )
 })
