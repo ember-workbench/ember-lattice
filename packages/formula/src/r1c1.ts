@@ -1,5 +1,5 @@
 // R1C1 text for the editor: relative refs are offsets from a base cell (0-based indices).
-import { MAX_COLS, MAX_ROWS, printA1, quoteSheet } from './a1'
+import { MAX_COLS, MAX_ROWS, printA1, quoteSheet, REF_END, SHEET_SOURCE } from './a1'
 import type { A1Part, A1Ref } from './a1'
 import { scanFormula, scanWith } from './scan'
 
@@ -32,10 +32,9 @@ export function toR1C1(formula: string, base: CellIndex): string {
     .join('')
 }
 
-const SHEET = String.raw`(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!`
 const AXIS = (l: string) => String.raw`${l}(?:\[(-?\d+)\]|(\d+))?`
 const PART = `(?:${AXIS('R')}${AXIS('C')}|${AXIS('R')}(?![\\w.])|${AXIS('C')})`
-const R1C1 = new RegExp(`(?:${SHEET})?${PART}(?::${PART})?(?![\\w.(!\\[])`, 'y')
+const R1C1 = new RegExp(`(?:${SHEET_SOURCE})?${PART}(?::${PART})?${REF_END}`, 'y')
 
 // Groups in one PART: [rRel, rAbs, cRel, cAbs] (cell), [rRel, rAbs] (row), [cRel, cAbs] (col).
 const PART_GROUPS = 8

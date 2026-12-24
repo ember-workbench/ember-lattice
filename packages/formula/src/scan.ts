@@ -1,9 +1,13 @@
-import { REF_SOURCE, refFromMatch } from './a1'
+import { NAME_PART, NAME_START, REF_SOURCE, refFromMatch } from './a1'
 import type { A1Ref } from './a1'
 
 export type Token<T> = { kind: 'text'; text: string } | { kind: 'ref'; text: string; ref: T }
 
-const WORD = /[\w.$]/
+const WORD = new RegExp(`[${NAME_PART}$]`)
+const NAME = new RegExp(
+  String.raw`(?<![${NAME_PART}$'!])[${NAME_START}\\][${NAME_PART}]*(?![${NAME_PART}!]|\s*\()`,
+  'g',
+)
 
 /**
  * Splits a formula into text and ref tokens. The tokens join back to the input. Refs are found
@@ -72,7 +76,7 @@ export function formulaNames(formula: string): string[] {
   for (const token of scanFormula(formula)) {
     if (token.kind === 'ref') continue
     const text = token.text.replace(/"(?:[^"]|"")*"?/g, '""')
-    for (const m of text.matchAll(/(?<![\w.$'!])[A-Za-z_\\][\w.]*(?![\w.!]|\s*\()/g)) {
+    for (const m of text.matchAll(NAME)) {
       const key = m[0].toUpperCase()
       if (key !== 'TRUE' && key !== 'FALSE' && !seen.has(key)) seen.set(key, m[0])
     }

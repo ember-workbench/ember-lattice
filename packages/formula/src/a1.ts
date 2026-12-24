@@ -34,14 +34,25 @@ export function columnIndex(label: string): number {
   return n <= MAX_COLS ? n - 1 : -1
 }
 
-const SHEET = String.raw`(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!`
+// The letters after ASCII that a name can have, as ranges for a character class. A `\p{L}` needs
+// the `u` flag, and an app can compile `REF_SOURCE` with no flag.
+const LETTERS = String.raw`\u00aa\u00b5\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u1fff\u2c00-\u2dff\u3005-\ud7ff\uf900-\ufdff`
+/** The first character of a sheet name or a defined name with no quotes, for a character class. */
+export const NAME_START = `A-Za-z_${LETTERS}`
+/** The other characters of a name with no quotes, for a character class. */
+export const NAME_PART = String.raw`\w.${LETTERS}`
+
+/** A sheet before `!`: group 1 is a name in quotes, and group 2 a name with no quotes. */
+export const SHEET_SOURCE = String.raw`(?:'((?:[^']|'')+)'|([${NAME_START}][${NAME_PART}]*))!`
+/** After a ref: not the rest of a name, a function call, a sheet or a table column. */
+export const REF_END = String.raw`(?![${NAME_PART}(!\[])`
 const CELL = String.raw`(\$?)([A-Za-z]{1,3})(\$?)(\d+)`
 const COL = String.raw`(\$?)([A-Za-z]{1,3})`
 const ROW = String.raw`(\$?)(\d+)`
 
 /** The ref patterns. The scanner uses them with the `y` flag at each token start. */
 export const REF_SOURCE =
-  `(?:${SHEET})?(?:${CELL}(?::${CELL})?|${COL}:${COL}|${ROW}:${ROW})` + String.raw`(?![\w.(!\[])`
+  `(?:${SHEET_SOURCE})?(?:${CELL}(?::${CELL})?|${COL}:${COL}|${ROW}:${ROW})` + REF_END
 
 const EXACT = new RegExp(`^${REF_SOURCE}$`)
 
