@@ -221,9 +221,10 @@ function formatGeneral(v: number, locale: string): string {
     )
   }
   const intLen = String(Math.floor(abs)).length
-  const text = round(abs, Math.max(0, 10 - intLen))
-    .toFixed(Math.max(0, 10 - intLen))
-    .replace(/\.?0+$/, '')
+  const digits = Math.max(0, 10 - intLen)
+  const fixed = round(abs, digits).toFixed(digits)
+  // Only zeros after the point go: `1200` has no point.
+  const text = digits === 0 ? fixed : fixed.replace(/\.?0+$/, '')
   return (v < 0 ? '-' : '') + text.replace('.', separators(locale).decimal)
 }
 
@@ -252,7 +253,8 @@ function serialParts(serial: number) {
     h: Math.floor(seconds / 3600),
     m: Math.floor(seconds / 60) % 60,
     s: seconds % 60,
-    totalSeconds: serial * 86400,
+    // Rounded as `seconds` is: 13 minutes is 779.9999999 s in binary.
+    totalSeconds: Math.round(serial * 86400),
   }
 }
 
@@ -335,9 +337,9 @@ function pickSection(sections: Section[], v: number): { section: Section; abs: b
     const hit = sections.find(s => s.cond && matches(s.cond, v))
     return { section: hit ?? numeric.find(s => !s.cond) ?? sections[0]!, abs: false }
   }
-  if (v < 0 && sections.length >= 2) return { section: sections[1]!, abs: true }
-  if (v === 0 && sections.length >= 3) return { section: sections[2]!, abs: true }
-  return { section: sections[0]!, abs: false }
+  if (v < 0 && numeric.length >= 2) return { section: numeric[1]!, abs: true }
+  if (v === 0 && numeric.length >= 3) return { section: numeric[2]!, abs: true }
+  return { section: numeric[0] ?? sections[0]!, abs: false }
 }
 
 /** Formats a cell value with an Excel format code. */
@@ -369,7 +371,8 @@ export function formatValue(
     text = section.tokens
       .map(tok => {
         if (tok.t === 'lit') return tok.v
-        if (tok.t === 'general') {
+        // A section with only `@` shows a number as General does.
+        if (tok.t === 'general' || tok.t === 'text') {
           shown = true
           return formatGeneral(v, locale)
         }
