@@ -41,6 +41,8 @@ const PLAIN_LENGTH: Record<string, number | undefined> = {
   percent: undefined,
 }
 
+const PLAIN_NUMBER = /^\s*-?\d*(\.\d*)?\s*$/
+
 export const columnTypeOf = (column: GridColumn): EditColumnType | undefined =>
   column.columnDef.meta?.columnType
 
@@ -81,9 +83,16 @@ export function toControl(column: GridColumn, value: unknown): unknown {
  * The value from the control. Text from a plain-text control reads through the type parse when
  * the row value is not text: the data keeps its form. Text that does not read stays text.
  */
-export function fromControl(column: GridColumn, rowValue: unknown, value: unknown): unknown {
+export function fromControl(
+  column: GridColumn,
+  rowValue: unknown,
+  value: unknown,
+  locale?: string,
+): unknown {
   const type = columnTypeOf(column)
   if (!type?.parse || !(type.name in PLAIN_LENGTH)) return value
   if (!is.string(value) || is.string(rowValue)) return value
-  return type.parse(value) ?? value
+  // The control starts with the plain text, `1234.5` in each locale. In `de-DE` that text reads as
+  // 12345, so only a text in a different form reads in the locale of the user.
+  return type.parse(value, PLAIN_NUMBER.test(value) ? 'en-US' : locale) ?? value
 }

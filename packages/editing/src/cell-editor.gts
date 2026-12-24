@@ -50,10 +50,14 @@ export default class CellEditor extends Component<CellEditorSignature> {
     return this.meta?.options ?? this.columnType?.values?.()
   }
 
+  get locale() {
+    return latticeLocale(getOwner(this)).locale
+  }
+
   /** The label of an option of a closed type: the type format. */
   get optionLabel() {
     const type = this.columnType
-    const locale = latticeLocale(getOwner(this)).locale
+    const locale = this.locale
     return type?.values ? (option: unknown) => type.format(option, locale) : undefined
   }
 
@@ -63,7 +67,7 @@ export default class CellEditor extends Component<CellEditorSignature> {
 
   onChange = (value: unknown) => {
     const { column, row } = this.args.cell
-    this.args.onChange(fromControl(column, row.getValue(column.id), value))
+    this.args.onChange(fromControl(column, row.getValue(column.id), value, this.locale))
   }
 
   <template>
