@@ -20,6 +20,7 @@ import type {
   CellSelectionState,
   ColumnDef_CellSelection,
   SelectCellRangeOptions,
+  TableOptions_CellSelection,
 } from './cellSelectionFeature.types.ts'
 
 // State APIs
@@ -182,6 +183,103 @@ function probeCellSpanIndex<TFeatures extends TableFeatures, TData extends RowDa
   ).getCellSpanIndex?.()
 }
 
+// Lattice: the parts of `table_getCellSelectionMergeBounds`.
+
+/**
+ * Vertical runs, each widened by any column span on its anchor so a
+ * row-and-column merge maps to one rectangle.
+ */
+function getRowRunBounds<TFeatures extends TableFeatures, TData extends RowData>(
+  {
+    rowSpans,
+    colSpans,
+    rows,
+    columnIndexes: spanColumnIndexes,
+  }: ProbedCellSpanIndex<TFeatures, TData>,
+  columnIndexes: Record<string, number>,
+): Array<CellSelectionBounds> {
+  const merges: Array<CellSelectionBounds> = []
+  for (const columnId in rowSpans) {
+    const columnIndex = columnIndexes[columnId]
+    if (columnIndex === undefined) continue
+
+    const spans = rowSpans[columnId]!
+    // Without an index, the read below gives no span.
+    const spanColumnIndex = spanColumnIndexes[columnId]!
+
+    for (let r = 0; r < spans.length; r++) {
+      const span = spans[r]!
+      if (span <= 1) continue
+
+      const runRows = getRunRows(rows, r, span)
+      if (!runRows) continue
+
+      const colSpan = Math.max(colSpans[r]?.[spanColumnIndex] ?? 1, 1)
+      merges.push({
+        ...runRows,
+        minColumnIndex: columnIndex,
+        maxColumnIndex: columnIndex + colSpan - 1,
+      })
+    }
+  }
+  return merges
+}
+
+/** The display indexes of a run of rows, or undefined when they are not one block. */
+function getRunRows(
+  rows: ReadonlyArray<{ getDisplayIndex: () => number }>,
+  r: number,
+  span: number,
+): Pick<CellSelectionBounds, 'minRowIndex' | 'maxRowIndex'> | undefined {
+  const startRow = rows[r]!.getDisplayIndex()
+  const endRow = rows[r + span - 1]!.getDisplayIndex()
+  return startRow < 0 || endRow - startRow !== span - 1
+    ? undefined
+    : { minRowIndex: startRow, maxRowIndex: endRow }
+}
+
+/** Horizontal-only spans on rows whose anchor has no vertical run. */
+function getColumnRunBounds<TFeatures extends TableFeatures, TData extends RowData>(
+  {
+    rowSpans,
+    colSpans,
+    rows,
+    columnIndexes: spanColumnIndexes,
+  }: ProbedCellSpanIndex<TFeatures, TData>,
+  columnIndexes: Record<string, number>,
+): Array<CellSelectionBounds> {
+  const merges: Array<CellSelectionBounds> = []
+  if (!colSpans.length) return merges
+
+  const columnIds: Array<string> = []
+  for (const columnId in spanColumnIndexes) columnIds[spanColumnIndexes[columnId]!] = columnId
+
+  for (let r = 0; r < colSpans.length; r++) {
+    const rowColSpans = colSpans[r]
+    if (!rowColSpans) continue
+
+    const displayRow = rows[r]?.getDisplayIndex() ?? -1
+    if (displayRow < 0) continue
+
+    rowColSpans.forEach((span, c) => {
+      const columnId = columnIds[c]
+      const columnIndex = columnId === undefined ? undefined : columnIndexes[columnId]
+      if (span <= 1 || columnIndex === undefined) return
+      // Vertical runs already emitted this anchor as a full rectangle, and
+      // their covered rows sit inside it.
+      if ((rowSpans[columnId!]?.[r] ?? 1) !== 1) return
+
+      merges.push({
+        minRowIndex: displayRow,
+        maxRowIndex: displayRow,
+        minColumnIndex: columnIndex,
+        maxColumnIndex: columnIndex + span - 1,
+      })
+    })
+  }
+  return merges
+}
+
 /**
  * Resolves the merged-cell rectangles of the rendered rows into selection's
  * own index space.
@@ -213,78 +311,10 @@ export function table_getCellSelectionMergeBounds<
     'getCellSelectionColumnIndexes',
     table_getCellSelectionColumnIndexes,
   )
-  const merges: Array<CellSelectionBounds> = []
-
-  // Vertical runs, each widened by any column span on its anchor so a
-  // row-and-column merge maps to one rectangle.
-  for (const columnId in spanIndex.rowSpans) {
-    const columnIndex = columnIndexes[columnId]
-    if (columnIndex === undefined) continue
-
-    const spans = spanIndex.rowSpans[columnId]!
-    const spanColumnIndex = spanIndex.columnIndexes[columnId]
-
-    for (let r = 0; r < spans.length; r++) {
-      const span = spans[r]!
-      if (span <= 1) continue
-
-      const startRow = spanIndex.rows[r]!.getDisplayIndex()
-      const endRow = spanIndex.rows[r + span - 1]!.getDisplayIndex()
-      if (startRow < 0 || endRow - startRow !== span - 1) continue
-
-      const colSpan =
-        spanColumnIndex === undefined
-          ? 1
-          : Math.max(spanIndex.colSpans[r]?.[spanColumnIndex] ?? 1, 1)
-
-      merges.push({
-        minRowIndex: startRow,
-        maxRowIndex: endRow,
-        minColumnIndex: columnIndex,
-        maxColumnIndex: columnIndex + colSpan - 1,
-      })
-    }
-  }
-
-  // Horizontal-only spans on rows whose anchor has no vertical run.
-  if (spanIndex.colSpans.length) {
-    const columnIdBySpanIndex: Array<string> = []
-    for (const columnId in spanIndex.columnIndexes) {
-      columnIdBySpanIndex[spanIndex.columnIndexes[columnId]!] = columnId
-    }
-
-    for (let r = 0; r < spanIndex.colSpans.length; r++) {
-      const rowColSpans = spanIndex.colSpans[r]
-      if (!rowColSpans) continue
-
-      const displayRow = spanIndex.rows[r]?.getDisplayIndex() ?? -1
-      if (displayRow < 0) continue
-
-      for (let c = 0; c < rowColSpans.length; c++) {
-        const span = rowColSpans[c]!
-        if (span <= 1) continue
-
-        const columnId = columnIdBySpanIndex[c]
-        if (columnId === undefined) continue
-        // Vertical runs already emitted this anchor as a full rectangle, and
-        // their covered rows sit inside it.
-        const vertical = spanIndex.rowSpans[columnId]
-        if (vertical && vertical[r] !== 1) continue
-
-        const columnIndex = columnIndexes[columnId]
-        if (columnIndex === undefined) continue
-
-        merges.push({
-          minRowIndex: displayRow,
-          maxRowIndex: displayRow,
-          minColumnIndex: columnIndex,
-          maxColumnIndex: columnIndex + span - 1,
-        })
-      }
-    }
-  }
-
-  return merges
+  return [
+    ...getRowRunBounds(spanIndex, columnIndexes),
+    ...getColumnRunBounds(spanIndex, columnIndexes),
+  ]
 }
 
 function findMergeBoundsAt(
@@ -362,27 +392,24 @@ export function table_getCellSelectionBounds<
     table_getCellSelectionColumnIndexes,
   )
 
-  const operations: Array<CellSelectionBoundsOperation> = []
-
-  for (let i = 0; i < ranges.length; i++) {
-    const range = ranges[i]!
-    const anchorRowIndex = resolveRowIndex(table, rows, range.anchorRowId)
-    const focusRowIndex = resolveRowIndex(table, rows, range.focusRowId)
-    const anchorColumnIndex = columnIndexes[range.anchorColumnId] ?? -1
-    const focusColumnIndex = columnIndexes[range.focusColumnId] ?? -1
-
-    if (anchorRowIndex < 0 || focusRowIndex < 0 || anchorColumnIndex < 0 || focusColumnIndex < 0) {
-      continue
-    }
-
-    operations.push({
-      minRowIndex: Math.min(anchorRowIndex, focusRowIndex),
-      maxRowIndex: Math.max(anchorRowIndex, focusRowIndex),
-      minColumnIndex: Math.min(anchorColumnIndex, focusColumnIndex),
-      maxColumnIndex: Math.max(anchorColumnIndex, focusColumnIndex),
+  const operations = ranges.flatMap(range => {
+    const rowIndexes = [
+      resolveRowIndex(table, rows, range.anchorRowId),
+      resolveRowIndex(table, rows, range.focusRowId),
+    ]
+    const cornerColumns = [
+      columnIndexes[range.anchorColumnId] ?? -1,
+      columnIndexes[range.focusColumnId] ?? -1,
+    ]
+    const operation: CellSelectionBoundsOperation = {
+      minRowIndex: Math.min(...rowIndexes),
+      maxRowIndex: Math.max(...rowIndexes),
+      minColumnIndex: Math.min(...cornerColumns),
+      maxColumnIndex: Math.max(...cornerColumns),
       operation: range.operation ?? 'include',
-    })
-  }
+    }
+    return operation.minRowIndex < 0 || operation.minColumnIndex < 0 ? [] : [operation]
+  })
 
   // Merged cells are all-or-nothing: every operation's rectangle, include and
   // exclude alike, grows to enclose the merges it touches before the algebra
@@ -394,18 +421,14 @@ export function table_getCellSelectionBounds<
     table_getCellSelectionMergeBounds,
   )
 
-  if (merges.length) {
-    for (let i = 0; i < operations.length; i++) {
-      const operation = operations[i]!
-      const expanded = expandCellSelectionBounds(operation, merges)
-      operation.minRowIndex = expanded.minRowIndex
-      operation.maxRowIndex = expanded.maxRowIndex
-      operation.minColumnIndex = expanded.minColumnIndex
-      operation.maxColumnIndex = expanded.maxColumnIndex
-    }
-  }
-
-  return applyCellSelectionBoundsOperations(operations)
+  return applyCellSelectionBoundsOperations(
+    merges.length
+      ? operations.map(operation => ({
+          ...expandCellSelectionBounds(operation, merges),
+          operation: operation.operation,
+        }))
+      : operations,
+  )
 }
 
 /**
@@ -608,53 +631,53 @@ export function cell_getSelectionEdges<
     }
   }
 
-  // A merged cell renders once but occupies a rectangle, so each side probes
-  // the full strip beyond that rectangle. A side is an edge when any strip
-  // cell falls outside the selection, since the single rendered border cannot
-  // be split into segments.
+  return getMergeEdges(bounds, merge)
+}
+
+/**
+ * A merged cell renders once but occupies a rectangle, so each side probes
+ * the full strip beyond that rectangle. A side is an edge when any strip
+ * cell falls outside the selection, since the single rendered border cannot
+ * be split into segments.
+ */
+function getMergeEdges(
+  bounds: ReadonlyArray<CellSelectionBounds>,
+  merge: CellSelectionBounds,
+): CellSelectionEdges {
+  const { minRowIndex, maxRowIndex, minColumnIndex, maxColumnIndex } = merge
   return {
-    top: isStripOutside(
-      bounds,
-      merge.minRowIndex - 1,
-      merge.minColumnIndex,
-      merge.maxColumnIndex,
-      true,
-    ),
-    right: isStripOutside(
-      bounds,
-      merge.maxColumnIndex + 1,
-      merge.minRowIndex,
-      merge.maxRowIndex,
-      false,
-    ),
-    bottom: isStripOutside(
-      bounds,
-      merge.maxRowIndex + 1,
-      merge.minColumnIndex,
-      merge.maxColumnIndex,
-      true,
-    ),
-    left: isStripOutside(
-      bounds,
-      merge.minColumnIndex - 1,
-      merge.minRowIndex,
-      merge.maxRowIndex,
-      false,
-    ),
+    top: isStripOutside(bounds, {
+      ...merge,
+      maxRowIndex: minRowIndex - 1,
+      minRowIndex: minRowIndex - 1,
+    }),
+    right: isStripOutside(bounds, {
+      ...merge,
+      minColumnIndex: maxColumnIndex + 1,
+      maxColumnIndex: maxColumnIndex + 1,
+    }),
+    bottom: isStripOutside(bounds, {
+      ...merge,
+      minRowIndex: maxRowIndex + 1,
+      maxRowIndex: maxRowIndex + 1,
+    }),
+    left: isStripOutside(bounds, {
+      ...merge,
+      minColumnIndex: minColumnIndex - 1,
+      maxColumnIndex: minColumnIndex - 1,
+    }),
   }
 }
 
+/** True when a cell of the strip is not in the selection. */
 function isStripOutside(
   bounds: ReadonlyArray<CellSelectionBounds>,
-  fixedIndex: number,
-  from: number,
-  to: number,
-  fixedIsRow: boolean,
+  strip: CellSelectionBounds,
 ): boolean {
-  for (let i = from; i <= to; i++) {
-    const rowIndex = fixedIsRow ? fixedIndex : i
-    const columnIndex = fixedIsRow ? i : fixedIndex
-    if (!isWithinBounds(bounds, rowIndex, columnIndex)) return true
+  for (let r = strip.minRowIndex; r <= strip.maxRowIndex; r++) {
+    for (let c = strip.minColumnIndex; c <= strip.maxColumnIndex; c++) {
+      if (!isWithinBounds(bounds, r, c)) return true
+    }
   }
   return false
 }
@@ -711,6 +734,18 @@ export function table_setFocusedCell<TFeatures extends TableFeatures, TData exte
 
 // Selection writes
 
+// Lattice
+interface CellCorner {
+  rowId: string
+  columnId: string
+}
+
+/** shift-extend keeps the active anchor and moves only its focus */
+const extendRange = (old: CellSelectionState, { rowId, columnId }: CellCorner) => [
+  ...old.slice(0, -1),
+  { ...old[old.length - 1]!, focusRowId: rowId, focusColumnId: columnId },
+]
+
 /**
  * Selects a rectangle using replace, include, or exclude semantics.
  *
@@ -732,6 +767,9 @@ export function table_selectCellRange<TFeatures extends TableFeatures, TData ext
   table_setCellSelection(table, old => (mode === 'replace' ? [nextRange] : [...old, nextRange]))
 }
 
+const allowsSelection = (column: { columnDef: object }): boolean =>
+  (column.columnDef as Partial<ColumnDef_CellSelection>).enableCellSelection !== false
+
 /**
  * Returns the visible leaf columns that permit selection, in display order.
  *
@@ -746,9 +784,7 @@ function getSelectableColumns<TFeatures extends TableFeatures, TData extends Row
 
   if (table.options.enableCellSelection === false) return []
 
-  return columns.filter(
-    column => (column.columnDef as Partial<ColumnDef_CellSelection>).enableCellSelection !== false,
-  )
+  return columns.filter(allowsSelection)
 }
 
 /**
@@ -794,6 +830,22 @@ function getDirectionDelta(direction: CellSelectionDirection): {
   }
 }
 
+/** Lattice: the merge that a cell is in, or the bounds of the cell alone. */
+function getCellBounds(
+  merges: ReadonlyArray<CellSelectionBounds>,
+  row: number,
+  column: number,
+): CellSelectionBounds {
+  return (
+    findMergeBoundsAt(merges, row, column) ?? {
+      minRowIndex: row,
+      maxRowIndex: row,
+      minColumnIndex: column,
+      maxColumnIndex: column,
+    }
+  )
+}
+
 /**
  * Steps one cell in a direction from a starting coordinate.
  *
@@ -813,8 +865,6 @@ function stepCoordinate<TFeatures extends TableFeatures, TData extends RowData>(
   const rows = table.getRowModel().rows
   const columns = getDisplayOrderedColumns(table)
 
-  if (!rows.length || !columns.length) return null
-
   const { rowDelta, columnDelta } = getDirectionDelta(direction)
   const rowIndex = rows.findIndex(row => row.id === rowId)
   const columnIndex = columns.findIndex(column => column.id === columnId)
@@ -829,94 +879,93 @@ function stepCoordinate<TFeatures extends TableFeatures, TData extends RowData>(
     'getCellSelectionMergeBounds',
     table_getCellSelectionMergeBounds,
   )
-  let fromRowIndex = rows[rowIndex]!.getDisplayIndex()
-  let fromColumnIndex = columnIndex
+  // Lattice: the merges are by display index. On a page after the first, `rowIndex` is not.
+  const displayIndex = rows[rowIndex]!.getDisplayIndex()
+  const start = getCellBounds(merges, displayIndex, columnIndex)
+  const nextRow = rowDelta ? stepRow(rows, rowIndex, start, rowDelta) : rows[rowIndex]
+  const nextColumnIndex = columnDelta
+    ? stepColumn(table, columns, start, columnDelta)
+    : nearestColumn(table, columns, columnIndex)
+  if (!nextRow || nextColumnIndex < 0) return null
 
-  if (merges.length) {
-    // Lattice: the merges are by display index. On a page after the first, `rowIndex` is not.
-    const startMerge = findMergeBoundsAt(merges, fromRowIndex, columnIndex)
-    if (startMerge) {
-      if (rowDelta > 0) fromRowIndex = startMerge.maxRowIndex
-      if (rowDelta < 0) fromRowIndex = startMerge.minRowIndex
-      if (columnDelta > 0) fromColumnIndex = startMerge.maxColumnIndex
-      if (columnDelta < 0) fromColumnIndex = startMerge.minColumnIndex
-    }
+  return landAt(
+    rows,
+    columns,
+    findMergeBoundsAt(merges, nextRow.getDisplayIndex(), nextColumnIndex) ?? {
+      row: nextRow,
+      minColumnIndex: nextColumnIndex,
+    },
+  )
+}
+
+/** Lattice: the coordinate of a cell, or of the anchor of the merge that it is in. */
+function landAt<TFeatures extends TableFeatures, TData extends RowData>(
+  rows: ReadonlyArray<Row<TFeatures, TData>>,
+  columns: ReadonlyArray<Column<TFeatures, TData, unknown>>,
+  target: CellSelectionBounds | { row: Row<TFeatures, TData>; minColumnIndex: number },
+): { rowId: string; columnId: string } | null {
+  const row =
+    'row' in target
+      ? target.row
+      : rows.find(candidate => candidate.getDisplayIndex() === target.minRowIndex)
+  const column = columns[target.minColumnIndex]
+  return row && column ? { rowId: row.id, columnId: column.id } : null
+}
+
+/** Lattice: the row after or before a merge, or undefined out of the page. */
+function stepRow<TFeatures extends TableFeatures, TData extends RowData>(
+  rows: ReadonlyArray<Row<TFeatures, TData>>,
+  rowIndex: number,
+  start: CellSelectionBounds,
+  delta: number,
+): Row<TFeatures, TData> | undefined {
+  const edge = delta > 0 ? start.maxRowIndex : start.minRowIndex
+  const from =
+    rows[rowIndex]!.getDisplayIndex() === edge
+      ? rowIndex
+      : rows.findIndex(row => row.getDisplayIndex() === edge)
+  return from < 0 ? undefined : rows[from + delta]
+}
+
+function getColumnCheck<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  columns: ReadonlyArray<Column<TFeatures, TData, unknown>>,
+) {
+  const selectable = new Set(getSelectableColumns(table))
+  return (index: number) => columns[index] !== undefined && selectable.has(columns[index])
+}
+
+/** Lattice: the index of the next selectable column after or before a merge, or -1. */
+function stepColumn<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  columns: ReadonlyArray<Column<TFeatures, TData, unknown>>,
+  start: CellSelectionBounds,
+  delta: number,
+): number {
+  const canLand = getColumnCheck(table, columns)
+  let index = (delta > 0 ? start.maxColumnIndex : start.minColumnIndex) + delta
+  while (columns[index] !== undefined && !canLand(index)) index += delta
+  return canLand(index) ? index : -1
+}
+
+/**
+ * Lattice: the index of the selectable column nearest to `from`, or -1.
+ *
+ * A programmatically restored anchor may point at a column that has since
+ * opted out. Vertical navigation snaps to the closest selectable column, the
+ * one before it first.
+ */
+function nearestColumn<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  columns: ReadonlyArray<Column<TFeatures, TData, unknown>>,
+  from: number,
+): number {
+  const canLand = getColumnCheck(table, columns)
+  for (let distance = 0; distance < columns.length; distance++) {
+    if (canLand(from - distance)) return from - distance
+    if (canLand(from + distance)) return from + distance
   }
-
-  let nextRowIndex = rowIndex + rowDelta
-
-  if (rowDelta && fromRowIndex !== rows[rowIndex]!.getDisplayIndex()) {
-    const edgeRowIndex = rows.findIndex(row => row.getDisplayIndex() === fromRowIndex)
-    if (edgeRowIndex < 0) return null
-    nextRowIndex = edgeRowIndex + rowDelta
-  }
-
-  if (nextRowIndex < 0 || nextRowIndex >= rows.length) {
-    return null
-  }
-
-  const selectableColumnIds = new Set(getSelectableColumns(table).map(column => column.id))
-
-  if (!selectableColumnIds.size) return null
-
-  let nextColumnIndex = fromColumnIndex
-
-  if (columnDelta) {
-    do {
-      nextColumnIndex += columnDelta
-    } while (
-      nextColumnIndex >= 0 &&
-      nextColumnIndex < columns.length &&
-      !selectableColumnIds.has(columns[nextColumnIndex]!.id)
-    )
-  } else if (!selectableColumnIds.has(columnId)) {
-    // A programmatically restored anchor may point at a column that has since
-    // opted out. Snap vertical navigation to the closest selectable column.
-    for (let distance = 1; distance < columns.length; distance++) {
-      const before = columns[columnIndex - distance]
-      const after = columns[columnIndex + distance]
-
-      if (before && selectableColumnIds.has(before.id)) {
-        nextColumnIndex = columnIndex - distance
-        break
-      }
-      if (after && selectableColumnIds.has(after.id)) {
-        nextColumnIndex = columnIndex + distance
-        break
-      }
-    }
-  }
-
-  if (
-    nextColumnIndex < 0 ||
-    nextColumnIndex >= columns.length ||
-    !selectableColumnIds.has(columns[nextColumnIndex]!.id)
-  ) {
-    return null
-  }
-
-  let landingRowIndex = nextRowIndex
-  let landingColumnIndex = nextColumnIndex
-
-  if (merges.length) {
-    const landingDisplayRowIndex = rows[nextRowIndex]!.getDisplayIndex()
-    const landingMerge = findMergeBoundsAt(merges, landingDisplayRowIndex, nextColumnIndex)
-    if (landingMerge) {
-      landingRowIndex = rows.findIndex(row => row.getDisplayIndex() === landingMerge.minRowIndex)
-      if (landingRowIndex < 0) return null
-      landingColumnIndex = landingMerge.minColumnIndex
-    }
-  }
-
-  const landingRow = rows[landingRowIndex]
-  const landingColumn = columns[landingColumnIndex]
-
-  if (!landingRow || !landingColumn) return null
-
-  return {
-    rowId: landingRow.id,
-    columnId: landingColumn.id,
-  }
+  return -1
 }
 
 /**
@@ -978,19 +1027,7 @@ export function table_extendCellSelection<TFeatures extends TableFeatures, TData
 
   if (!next) return
 
-  table_setCellSelection(table, old => {
-    if (!old.length) return old
-
-    const nextRanges = old.slice(0, -1)
-
-    nextRanges.push({
-      ...old[old.length - 1]!,
-      focusRowId: next.rowId,
-      focusColumnId: next.columnId,
-    })
-
-    return nextRanges
-  })
+  table_setCellSelection(table, old => (old.length ? extendRange(old, next) : old))
 }
 
 // Derived selection data
@@ -1021,43 +1058,27 @@ function forEachSelectedCell<TFeatures extends TableFeatures, TData extends RowD
   const rows = table.getRowsInDisplayOrder()
   const columns = getDisplayOrderedColumns(table)
 
-  for (let i = 0; i < bounds.length; i++) {
-    const bound = bounds[i]!
-
+  bounds.forEach((bound, rangeIndex) => {
     for (let rowIndex = bound.minRowIndex; rowIndex <= bound.maxRowIndex; rowIndex++) {
-      const row = rows[rowIndex]
-      if (!row) continue
+      const cellsByColumnId = rows[rowIndex]?.getAllCellsByColumnId()
+      if (!cellsByColumnId) continue
 
-      const cellsByColumnId = row.getAllCellsByColumnId()
-
-      for (
-        let columnIndex = bound.minColumnIndex;
-        columnIndex <= bound.maxColumnIndex;
-        columnIndex++
-      ) {
-        const column = columns[columnIndex]
-        if (!column) continue
-
-        const cell = cellsByColumnId[column.id]
-        if (!cell) continue
-        if (!callMemoOrStaticFn(cell, 'getCanSelect', cell_getCanSelect)) {
-          continue
-        }
-        if (
-          skipCovered &&
-          (
-            cell as Cell<TFeatures, TData> & {
-              getIsCovered?: () => boolean
-            }
-          ).getIsCovered?.()
-        ) {
-          continue
-        }
-
-        visit(cell, i, rowIndex - bound.minRowIndex, columnIndex - bound.minColumnIndex)
+      for (let c = bound.minColumnIndex; c <= bound.maxColumnIndex; c++) {
+        const column = columns[c]
+        const cell = column && cellsByColumnId[column.id]
+        if (!cell || !isVisitable(cell, skipCovered)) continue
+        visit(cell, rangeIndex, rowIndex - bound.minRowIndex, c - bound.minColumnIndex)
       }
     }
-  }
+  })
+}
+
+function isVisitable<TFeatures extends TableFeatures, TData extends RowData>(
+  cell: Cell<TFeatures, TData> & { getIsCovered?: () => boolean },
+  skipCovered: boolean,
+): boolean {
+  if (!callMemoOrStaticFn(cell, 'getCanSelect', cell_getCanSelect)) return false
+  return !(skipCovered && cell.getIsCovered?.())
 }
 
 /**
@@ -1155,18 +1176,10 @@ export function table_getSelectedCellCount<TFeatures extends TableFeatures, TDat
   const columns = getDisplayOrderedColumns(table)
   let count = 0
   for (const bound of bounds) {
-    let selectableColumns = 0
-    for (
-      let columnIndex = bound.minColumnIndex;
-      columnIndex <= bound.maxColumnIndex;
-      columnIndex++
-    ) {
-      const column = columns[columnIndex]
-      if (!column) continue
-      const columnDef = column.columnDef as Partial<ColumnDef_CellSelection>
-      if (columnDef.enableCellSelection !== false) selectableColumns++
-    }
-    count += (bound.maxRowIndex - bound.minRowIndex + 1) * selectableColumns
+    const selectable = columns
+      .slice(bound.minColumnIndex, bound.maxColumnIndex + 1)
+      .filter(allowsSelection)
+    count += (bound.maxRowIndex - bound.minRowIndex + 1) * selectable.length
   }
 
   return count
@@ -1230,8 +1243,7 @@ export function table_getCellSelectionColumnIds<
     for (let index = bound.minColumnIndex; index <= bound.maxColumnIndex; index++) {
       const column = columns[index]
       if (!column || seen.has(column.id)) continue
-      const columnDef = column.columnDef as Partial<ColumnDef_CellSelection>
-      if (columnDef.enableCellSelection === false) continue
+      if (!allowsSelection(column)) continue
       seen.add(column.id)
       ids.push(column.id)
     }
@@ -1241,6 +1253,54 @@ export function table_getCellSelectionColumnIds<
 }
 
 // Handlers
+
+// Lattice: the parts of `cell_getSelectionStartHandler`.
+
+const isRangeSelection = <TFeatures extends TableFeatures, TData extends RowData>(
+  options: TableOptions_CellSelection<TFeatures, TData>,
+  event: unknown,
+): boolean =>
+  options.enableCellRangeSelection !== false &&
+  (options.isCellRangeSelectionEvent?.(event) ?? false)
+
+const isMultiRangeSelection = <TFeatures extends TableFeatures, TData extends RowData>(
+  options: TableOptions_CellSelection<TFeatures, TData>,
+  event: unknown,
+): boolean =>
+  options.enableMultiCellRangeSelection !== false &&
+  (options.isMultiCellRangeSelectionEvent?.(event) ?? false)
+
+function startRange(
+  old: CellSelectionState,
+  { rowId, columnId }: CellCorner,
+  { additive, exclude }: { additive: boolean; exclude: boolean },
+): CellSelectionState {
+  const range: CellSelectionRange = {
+    anchorRowId: rowId,
+    anchorColumnId: columnId,
+    focusRowId: rowId,
+    focusColumnId: columnId,
+    ...(exclude ? { operation: 'exclude' as const } : {}),
+  }
+  return additive ? [...old, range] : [range]
+}
+
+const isDragEnabled = (options: {
+  enableCellSelectionDrag?: boolean
+  enableCellRangeSelection?: boolean
+}): boolean =>
+  options.enableCellSelectionDrag !== false && options.enableCellRangeSelection !== false
+
+function startDrag(table: { _isSelectingCells?: boolean }, contextDocument: Document): void {
+  // the open-drag flag is instance data, so closing it never writes state
+  table._isSelectingCells = true
+
+  const upHandler = () => {
+    contextDocument.removeEventListener('mouseup', upHandler)
+    table._isSelectingCells = false
+  }
+  contextDocument.addEventListener('mouseup', upHandler)
+}
 
 /**
  * Creates a handler that begins a selection at this cell.
@@ -1269,51 +1329,21 @@ export function cell_getSelectionStartHandler<
     const options = table.options
     const contextDocument = _contextDocument ?? (typeof document !== 'undefined' ? document : null)
 
-    const isRangeEvent =
-      options.enableCellRangeSelection !== false &&
-      (options.isCellRangeSelectionEvent?.(e) ?? false)
-    const isMultiRangeEvent =
-      options.enableMultiCellRangeSelection !== false &&
-      (options.isMultiCellRangeSelectionEvent?.(e) ?? false)
-    const dragEnabled =
-      options.enableCellSelectionDrag !== false && options.enableCellRangeSelection !== false
-
-    if (dragEnabled && contextDocument) {
-      // the open-drag flag is instance data, so closing it never writes state
-      table._isSelectingCells = true
-
-      const upHandler = () => {
-        contextDocument.removeEventListener('mouseup', upHandler)
-        table._isSelectingCells = false
-      }
-      contextDocument.addEventListener('mouseup', upHandler)
-    }
+    const isRangeEvent = isRangeSelection(options, e)
+    const isMultiRangeEvent = isMultiRangeSelection(options, e)
+    if (contextDocument && isDragEnabled(options)) startDrag(table, contextDocument)
 
     const rowId = cell.row.id
     const columnId = cell.column.id
     const shouldExclude =
       isMultiRangeEvent && callMemoOrStaticFn(cell, 'getIsSelected', cell_getIsSelected)
 
-    table_setCellSelection(table, old => {
-      const active = old[old.length - 1]
-
-      // shift-extend keeps the active anchor and moves only its focus
-      if (isRangeEvent && active) {
-        const ranges = old.slice(0, -1)
-        ranges.push({ ...active, focusRowId: rowId, focusColumnId: columnId })
-        return ranges
-      }
-
-      const range: CellSelectionRange = {
-        anchorRowId: rowId,
-        anchorColumnId: columnId,
-        focusRowId: rowId,
-        focusColumnId: columnId,
-        ...(shouldExclude ? { operation: 'exclude' as const } : {}),
-      }
-
-      return isMultiRangeEvent ? [...old, range] : [range]
-    })
+    const corner = { rowId, columnId }
+    table_setCellSelection(table, old =>
+      isRangeEvent && old.length
+        ? extendRange(old, corner)
+        : startRange(old, corner, { additive: isMultiRangeEvent, exclude: shouldExclude }),
+    )
   }
 }
 

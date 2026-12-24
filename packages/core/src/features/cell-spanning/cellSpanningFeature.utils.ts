@@ -45,7 +45,7 @@ function getRenderedRows<TFeatures extends TableFeatures, TData extends RowData>
   const rows = table.getRowModel().rows
   const rowPinning = table.atoms.rowPinning?.get()
 
-  if (!rowPinning || (!rowPinning.top.length && !rowPinning.bottom.length)) {
+  if (!rowPinning?.top.length && !rowPinning?.bottom.length) {
     return { rows, sectionStarts: NO_SECTION_STARTS }
   }
 
@@ -85,19 +85,14 @@ function getRenderedColumns<TFeatures extends TableFeatures, TData extends RowDa
   for (let i = 0; i < cells.length; i++) columns[i] = cells[i]!.column
 
   const pinning = table.atoms.columnPinning?.get()
-  let centerStart = 0
-  let centerEnd = columns.length
+  if (!pinning) return { columns, centerStart: 0, centerEnd: columns.length }
 
-  if (pinning) {
-    while (centerStart < centerEnd && pinning.start.includes(columns[centerStart]!.id)) {
-      centerStart++
-    }
-    while (centerEnd > centerStart && pinning.end.includes(columns[centerEnd - 1]!.id)) {
-      centerEnd--
-    }
-  }
-
-  return { columns, centerStart, centerEnd }
+  const isCenter = (pinned: ReadonlyArray<string>) => (column: { id: string }) =>
+    !pinned.includes(column.id)
+  const firstCenter = columns.findIndex(isCenter(pinning.start))
+  const centerStart = firstCenter < 0 ? columns.length : firstCenter
+  const lastCenter = columns.map(isCenter(pinning.end)).lastIndexOf(true)
+  return { columns, centerStart, centerEnd: Math.max(lastCenter + 1, centerStart) }
 }
 
 /**
@@ -121,6 +116,196 @@ export function column_getCanSpan<
   if (columnDef.enableCellSpanning === false) return false
 
   return column.table.options.enableCellSpanning ?? true
+}
+
+// Lattice: the parts of `table_getCellSpanIndex`. Each has its loop over the rows.
+
+interface SpanGrid<TFeatures extends TableFeatures, TData extends RowData> {
+  rows: ReadonlyArray<Row<TFeatures, TData>>
+  columns: ReadonlyArray<Column<TFeatures, TData, unknown>>
+  table: Table_Internal<TFeatures, TData>
+}
+
+interface TreePlace {
+  depth: number
+  parentId?: string | undefined
+}
+
+/** True when a row is at the same place of the row tree as the row before it, or is the first. */
+const isSibling = (row: TreePlace, prev: TreePlace | undefined): boolean =>
+  !prev || (row.depth === prev.depth && row.parentId === prev.parentId)
+
+/**
+ * Row positions plus the per-row "may not merge upward" flags, computed once
+ * and shared by every spanning column.
+ *
+ * A row breaks the run above it when it opens a new pinned section, when it
+ * sits at a different place in the row tree than its predecessor (a parent
+ * and its sub-rows render at different indent levels, so merging them
+ * swallows the tree), or when it is a grouped row (its accessor value comes
+ * from an arbitrary leaf's original object and is not meaningful to
+ * compare).
+ */
+function findRowBreaks<TFeatures extends TableFeatures, TData extends RowData>(
+  rows: ReadonlyArray<Row<TFeatures, TData>>,
+  sectionStarts: ReadonlyArray<number>,
+): Uint8Array {
+  const rowCount = rows.length
+  const breaks = new Uint8Array(rowCount)
+  for (const start of sectionStarts) {
+    if (start < rowCount) breaks[start] = 1
+  }
+
+  for (let r = 0; r < rowCount; r++) {
+    const row = rows[r]! as Row<TFeatures, TData> & {
+      _cellSpanRowIndex?: number
+      getIsGrouped?: () => boolean
+    }
+    row._cellSpanRowIndex = r
+    if (!isSibling(row, rows[r - 1]) || row.getIsGrouped?.() === true) breaks[r] = 1
+  }
+  return breaks
+}
+
+const colSpanAt = (rowColSpans: Int32Array | undefined, c: number): number =>
+  rowColSpans ? rowColSpans[c]! : 1
+
+function getRequestedSpan<TFeatures extends TableFeatures, TData extends RowData>(
+  spanColumns: NonNullable<ColumnDef_CellSpanning<TFeatures, TData, unknown>['spanColumns']>,
+  context: {
+    column: Column<TFeatures, TData, unknown>
+    row: Row<TFeatures, TData>
+    table: Table_Internal<TFeatures, TData>
+  },
+): number {
+  return isFunction(spanColumns)
+    ? spanColumns(context as ColSpanContext<TFeatures, TData, unknown>)
+    : spanColumns
+}
+
+/**
+ * Adds the column spans of the cells of column `c`.
+ *
+ * A span may not cross a pinned-region boundary: the regions are separate
+ * scroll contexts, so a cell reaching across them renders wrong.
+ */
+function addColSpans<TFeatures extends TableFeatures, TData extends RowData>(
+  colSpans: Array<Int32Array | undefined>,
+  { rows, columns, table }: SpanGrid<TFeatures, TData>,
+  c: number,
+  regionEnds: ReadonlyArray<number>,
+): void {
+  const column = columns[c]!
+  const spanColumns = (
+    column.columnDef as Partial<ColumnDef_CellSpanning<TFeatures, TData, unknown>>
+  ).spanColumns
+  if (spanColumns === undefined || !column_getCanSpan(column)) return
+  const regionEnd = regionEnds.find(end => c < end)!
+
+  for (let r = 0; r < rows.length; r++) {
+    if (colSpanAt(colSpans[r], c) === 0) continue
+
+    const requested = getRequestedSpan(spanColumns, { column, row: rows[r]!, table })
+    // Lattice: a whole number, so that the span covers no more columns than it has.
+    const span = Math.floor(Math.min(requested, regionEnd - c))
+    // Not `span < 2`: a request that is not a number has no span.
+    if (!(span >= 2)) continue
+
+    const target = (colSpans[r] ??= new Int32Array(columns.length).fill(1))
+    target[c] = span
+    for (let k = c + 1; k < c + span; k++) target[k] = 0
+  }
+}
+
+/** The `spanRows` option of a column that takes part in row spanning. */
+function getSpanRows<TFeatures extends TableFeatures, TData extends RowData>(
+  column: Column<TFeatures, TData, unknown> & { getIsGrouped?: () => boolean },
+) {
+  const { spanRows } = column.columnDef as Partial<
+    ColumnDef_CellSpanning<TFeatures, TData, unknown>
+  >
+  if (!spanRows || !column_getCanSpan(column)) return undefined
+  // Grouping already collapses this column's repeated values into group
+  // rows; spanning them as well would merge twice.
+  return column.getIsGrouped?.() === true ? undefined : spanRows
+}
+
+/**
+ * Nullish never merges under the default comparison: a merged
+ * block of blanks reads as a rendering bug and joins semantically
+ * unrelated rows. A predicate can opt in.
+ */
+const isSameValue = (value: unknown, anchorValue: unknown): boolean =>
+  value != null && Object.is(value, anchorValue)
+
+/** Makes the check that the row at `r` joins the run that the row at `anchor` starts. */
+function createRunCheck<TFeatures extends TableFeatures, TData extends RowData>(
+  { rows, table }: SpanGrid<TFeatures, TData>,
+  column: Column<TFeatures, TData, unknown>,
+  spanRows: NonNullable<ColumnDef_CellSpanning<TFeatures, TData, unknown>['spanRows']>,
+): (r: number, anchor: number, value: unknown, anchorValue: unknown) => boolean {
+  if (!isFunction(spanRows))
+    return (_r, _anchor, value, anchorValue) => isSameValue(value, anchorValue)
+  return (r, anchor, value, anchorValue) =>
+    spanRows({
+      anchorRow: rows[anchor]!,
+      anchorValue,
+      column,
+      previousRow: rows[r - 1]!,
+      row: rows[r]!,
+      table,
+      value,
+    } as RowSpanContext<TFeatures, TData, unknown>)
+}
+
+interface RunGrid<TFeatures extends TableFeatures, TData extends RowData> {
+  rows: ReadonlyArray<Row<TFeatures, TData>>
+  colSpans: ReadonlyArray<Int32Array | undefined>
+  breaks: Uint8Array
+}
+
+/** The row spans of the column with this ID, at index `c`, or undefined when no rows merge. */
+function findRowSpans<TFeatures extends TableFeatures, TData extends RowData>(
+  { rows, colSpans, breaks }: RunGrid<TFeatures, TData>,
+  c: number,
+  columnId: string,
+  joins: ReturnType<typeof createRunCheck>,
+): Int32Array | undefined {
+  const spans = new Int32Array(rows.length).fill(1)
+  let anyRun = false
+  let anchorIndex = -1
+  let anchorValue: unknown
+  let anchorColSpan = 1
+
+  for (let r = 0; r < rows.length; r++) {
+    const cellColSpan = colSpanAt(colSpans[r], c)
+
+    // Covered by another cell's column span: contributes nothing to a
+    // vertical run and ends any run in progress.
+    if (cellColSpan === 0) {
+      anchorIndex = -1
+      continue
+    }
+
+    const value = rows[r]!.getValue(columnId)
+
+    // A merged block must be rectangular, so a cell only joins a vertical
+    // run when its column span matches the run's. This is also what stops
+    // a full-width summary row from merging into the data run above it.
+    const adjacent = anchorIndex !== -1 && !breaks[r] && cellColSpan === anchorColSpan
+    if (adjacent && joins(r, anchorIndex, value, anchorValue)) {
+      spans[r] = 0
+      spans[anchorIndex] = spans[anchorIndex]! + 1
+      anyRun = true
+      continue
+    }
+
+    anchorIndex = r
+    anchorValue = value
+    anchorColSpan = cellColSpan
+  }
+
+  return anyRun ? spans : undefined
 }
 
 /**
@@ -157,152 +342,28 @@ export function table_getCellSpanIndex<TFeatures extends TableFeatures, TData ex
   const columnIndexes = makeObjectMap<number>()
   for (let c = 0; c < columnCount; c++) columnIndexes[columns[c]!.id] = c
 
-  // Row positions plus the per-row "may not merge upward" flags, computed once
-  // and shared by every spanning column.
-  //
-  // A row breaks the run above it when it opens a new pinned section, when it
-  // sits at a different place in the row tree than its predecessor (a parent
-  // and its sub-rows render at different indent levels, so merging them
-  // swallows the tree), or when it is a grouped row (its accessor value comes
-  // from an arbitrary leaf's original object and is not meaningful to
-  // compare).
-  const breaks = new Uint8Array(rowCount)
-  for (let s = 0; s < sectionStarts.length; s++) {
-    const start = sectionStarts[s]!
-    if (start < rowCount) breaks[start] = 1
-  }
-
-  for (let r = 0; r < rowCount; r++) {
-    const row = rows[r]! as Row<TFeatures, TData> & {
-      _cellSpanRowIndex?: number
-      getIsGrouped?: () => boolean
-    }
-    row._cellSpanRowIndex = r
-    const prev = r > 0 ? rows[r - 1]! : undefined
-    if (
-      (prev && (row.depth !== prev.depth || row.parentId !== prev.parentId)) ||
-      row.getIsGrouped?.() === true
-    ) {
-      breaks[r] = 1
-    }
-  }
+  const breaks = findRowBreaks(rows, sectionStarts)
 
   // Pass 1: column spans (explicit, per row). Runs first because a
   // horizontally covered cell must not take part in a vertical run, and
   // because summary rows are exactly the rows that should interrupt vertical
   // runs.
   const colSpans: Array<Int32Array | undefined> = []
-  let anyColSpan = false
-
-  for (let c = 0; c < columnCount; c++) {
-    const column = columns[c]!
-    const spanColumns = (
-      column.columnDef as Partial<ColumnDef_CellSpanning<TFeatures, TData, unknown>>
-    ).spanColumns
-    if (spanColumns === undefined || !column_getCanSpan(column)) continue
-
-    // A span may not cross a pinned-region boundary: the regions are separate
-    // scroll contexts, so a cell reaching across them renders wrong.
-    const regionEnd = c < centerStart ? centerStart : c < centerEnd ? centerEnd : columnCount
-
-    for (let r = 0; r < rowCount; r++) {
-      const existing = colSpans[r]
-      if (existing && existing[c] === 0) continue
-
-      const requested = isFunction(spanColumns)
-        ? spanColumns({
-            column,
-            row: rows[r]!,
-            table,
-          } as ColSpanContext<TFeatures, TData, unknown>)
-        : spanColumns
-      if (!(requested > 1)) continue
-
-      // Lattice: a whole number, so that the span covers no more columns than it has.
-      const span = Math.floor(Math.min(requested, regionEnd - c))
-      if (span < 2) continue
-
-      const target = existing ?? (colSpans[r] = new Int32Array(columnCount).fill(1))
-      target[c] = span
-      for (let k = c + 1; k < c + span; k++) target[k] = 0
-      anyColSpan = true
-    }
-  }
+  const regionEnds = [centerStart, centerEnd, columnCount]
+  columns.forEach((_, c) => addColSpans(colSpans, { rows, columns, table }, c, regionEnds))
 
   // Pass 2: row spans (value-derived, per column).
   const rowSpans = makeObjectMap<Int32Array>()
 
-  for (let c = 0; c < columnCount; c++) {
-    const column = columns[c]! as Column<TFeatures, TData, unknown> & {
-      getIsGrouped?: () => boolean
-    }
-    const spanRows = (
-      column.columnDef as Partial<ColumnDef_CellSpanning<TFeatures, TData, unknown>>
-    ).spanRows
-    if (!spanRows || !column_getCanSpan(column)) continue
-    // Grouping already collapses this column's repeated values into group
-    // rows; spanning them as well would merge twice.
-    if (column.getIsGrouped?.() === true) continue
-
-    const columnId = column.id
-    const predicate = isFunction(spanRows) ? spanRows : undefined
-    const spans = new Int32Array(rowCount).fill(1)
-    let anyRun = false
-    let anchorIndex = -1
-    let anchorValue: unknown
-    let anchorColSpan = 1
-
-    for (let r = 0; r < rowCount; r++) {
-      const row = rows[r]!
-      const rowColSpans = anyColSpan ? colSpans[r] : undefined
-      const cellColSpan = rowColSpans ? rowColSpans[c]! : 1
-
-      // Covered by another cell's column span: contributes nothing to a
-      // vertical run and ends any run in progress.
-      if (cellColSpan === 0) {
-        anchorIndex = -1
-        continue
-      }
-
-      const value = row.getValue(columnId)
-
-      if (
-        anchorIndex !== -1 &&
-        !breaks[r] &&
-        // A merged block must be rectangular, so a cell only joins a vertical
-        // run when its column span matches the run's. This is also what stops
-        // a full-width summary row from merging into the data run above it.
-        cellColSpan === anchorColSpan &&
-        (predicate
-          ? predicate({
-              anchorRow: rows[anchorIndex]!,
-              anchorValue,
-              column,
-              previousRow: rows[r - 1]!,
-              row,
-              table,
-              value,
-            } as RowSpanContext<TFeatures, TData, unknown>)
-          : // Nullish never merges under the default comparison: a merged
-            // block of blanks reads as a rendering bug and joins semantically
-            // unrelated rows. A predicate can opt in.
-            value != null && Object.is(value, anchorValue))
-      ) {
-        spans[r] = 0
-        spans[anchorIndex] = spans[anchorIndex]! + 1
-        anyRun = true
-        continue
-      }
-
-      anchorIndex = r
-      anchorValue = value
-      anchorColSpan = cellColSpan
-    }
-
+  columns.forEach((column, c) => {
+    const spanRows = getSpanRows(column)
+    if (!spanRows) return
+    const joins = createRunCheck({ rows, columns, table }, column, spanRows)
+    const spans = findRowSpans({ rows, colSpans, breaks }, c, column.id, joins)
     // A column whose every run had length 1 stores nothing; per-cell reads
     // then miss on the first lookup and return 1.
-    if (anyRun) rowSpans[columnId] = spans
-  }
+    if (spans) rowSpans[column.id] = spans
+  })
 
   return { colSpans, columnIndexes, rowSpans, rows }
 }
