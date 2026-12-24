@@ -56,6 +56,24 @@ describe('compileExpression and evaluateExpression', () => {
     expect(run('a + 1', { a: null })).toBe(1)
   })
 
+  it('compares two dates by time', () => {
+    // Friday and Monday: as text, "Fri" is before "Mon"
+    const [start, end] = [new Date('2026-01-05T12:00Z'), new Date('2026-01-09T12:00Z')]
+    expect(run('start < end', { start, end })).toBe(true)
+    expect(run('start >= end', { start, end })).toBe(false)
+    expect(run('start = end', { start, end: new Date(start) })).toBe(true)
+  })
+
+  it('evaluates a long sum', () => {
+    expect(run(Array.from({ length: 5000 }, () => '1').join('+'))).toBe(5000)
+  })
+
+  it('rounds large numbers and a large number of digits', () => {
+    expect(run('ROUND(a)', { a: 4503599627370497 })).toBe(4503599627370497)
+    expect(run('ROUND(1.5, 400)')).toBe(1.5)
+    expect(run('ROUND(1.5, 0 - 400)')).toBe(0)
+  })
+
   it('cannot reach JavaScript: names are only column refs and the six functions', () => {
     expect(code(run('constructor'))).toBe('#REF!')
     expect(code(run('__proto__ + 1'))).toBe('#REF!')

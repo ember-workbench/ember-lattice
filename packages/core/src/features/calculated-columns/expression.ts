@@ -21,12 +21,19 @@ type BinaryOp = '+' | '-' | '*' | '/' | '=' | '<>' | '<' | '>' | '<=' | '>='
 const FUNCTIONS = ['IF', 'ROUND', 'ABS', 'MIN', 'MAX', 'CONCAT'] as const
 type FunctionName = (typeof FUNCTIONS)[number]
 
+interface BinaryExpression {
+  kind: 'binary'
+  op: BinaryOp
+  left: Expression
+  right: Expression
+}
+
 /** A compiled expression: a tree of nodes. */
 export type Expression =
   | { kind: 'literal'; value: number | string }
   | { kind: 'ref'; name: string }
   | { kind: 'neg'; arg: Expression }
-  | { kind: 'binary'; op: BinaryOp; left: Expression; right: Expression }
+  | BinaryExpression
   | { kind: 'call'; fn: FunctionName; args: Expression[] }
 
 const MAX_LENGTH = 10_000
@@ -194,6 +201,7 @@ const text = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 
 function compare(a: unknown, b: unknown): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b
+  if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime()
   const sa = text(a).toLowerCase()
   const sb = text(b).toLowerCase()
   return sa < sb ? -1 : sa > sb ? 1 : 0
@@ -204,39 +212,72 @@ function compare(a: unknown, b: unknown): number {
  * `resolve` or from an operator is the result; it never throws.
  */
 export function evaluateExpression(e: Expression, resolve: (ref: string) => unknown): unknown {
-  const ev = (n: Expression): unknown => evaluateExpression(n, resolve)
+  if (e.kind !== 'binary') return evaluateOperand(e, resolve)
+
+  // `a + b + c` is a tree that is deep on the left. A loop keeps a long sum off the call stack.
+  const chain: BinaryExpression[] = []
+  let first: Expression = e
+  while (first.kind === 'binary') {
+    chain.push(first)
+    first = first.left
+  }
+  let value = evaluateOperand(first, resolve)
+  for (let i = chain.length - 1; i >= 0; i--) {
+    value = applyBinary(chain[i]!.op, value, evaluateExpression(chain[i]!.right, resolve))
+  }
+  return value
+}
+
+function evaluateOperand(
+  e: Exclude<Expression, BinaryExpression>,
+  resolve: (ref: string) => unknown,
+): unknown {
   switch (e.kind) {
     case 'literal':
       return e.value
     case 'ref':
       return resolve(e.name)
     case 'neg': {
-      const v = toNumber(ev(e.arg))
+      const v = toNumber(evaluateExpression(e.arg, resolve))
       return v instanceof ExpressionError ? v : -v
     }
-    case 'binary': {
-      const left = ev(e.left)
-      const right = ev(e.right)
-      if (left instanceof ExpressionError) return left
-      if (right instanceof ExpressionError) return right
-      if (e.op === '=') return compare(left, right) === 0
-      if (e.op === '<>') return compare(left, right) !== 0
-      if (e.op === '<') return compare(left, right) < 0
-      if (e.op === '>') return compare(left, right) > 0
-      if (e.op === '<=') return compare(left, right) <= 0
-      if (e.op === '>=') return compare(left, right) >= 0
-      const a = toNumber(left)
-      const b = toNumber(right)
-      if (a instanceof ExpressionError) return a
-      if (b instanceof ExpressionError) return b
-      if (e.op === '+') return a + b
-      if (e.op === '-') return a - b
-      if (e.op === '*') return a * b
-      return b === 0 ? new ExpressionError('#DIV/0!') : a / b
-    }
     case 'call':
-      return call(e.fn, e.args, ev)
+      return call(e.fn, e.args, n => evaluateExpression(n, resolve))
   }
+}
+
+function applyBinary(op: BinaryOp, left: unknown, right: unknown): unknown {
+  if (left instanceof ExpressionError) return left
+  if (right instanceof ExpressionError) return right
+  switch (op) {
+    case '=':
+      return compare(left, right) === 0
+    case '<>':
+      return compare(left, right) !== 0
+    case '<':
+      return compare(left, right) < 0
+    case '>':
+      return compare(left, right) > 0
+    case '<=':
+      return compare(left, right) <= 0
+    case '>=':
+      return compare(left, right) >= 0
+    default:
+      return calculate(op, toNumber(left), toNumber(right))
+  }
+}
+
+function calculate(
+  op: '+' | '-' | '*' | '/',
+  a: number | ExpressionError,
+  b: number | ExpressionError,
+): number | ExpressionError {
+  if (a instanceof ExpressionError) return a
+  if (b instanceof ExpressionError) return b
+  if (op === '+') return a + b
+  if (op === '-') return a - b
+  if (op === '*') return a * b
+  return b === 0 ? new ExpressionError('#DIV/0!') : a / b
 }
 
 function call(fn: FunctionName, args: Expression[], ev: (n: Expression) => unknown): unknown {
@@ -256,7 +297,16 @@ function call(fn: FunctionName, args: Expression[], ev: (n: Expression) => unkno
   if (fn === 'ABS') return Math.abs(n[0]!)
   if (fn === 'MIN') return Math.min(...n)
   if (fn === 'MAX') return Math.max(...n)
-  const factor = 10 ** Math.trunc(n[1] ?? 0)
-  // Round half away from zero, as a spreadsheet does; EPSILON corrects 2.345 * 100 = 234.49999.
-  return (Math.sign(n[0]!) * Math.round(Math.abs(n[0]!) * factor * (1 + Number.EPSILON))) / factor
+  return round(n[0]!, n[1] ?? 0)
+}
+
+/** Rounds half away from zero, as a spreadsheet does. */
+function round(n: number, digits: number): number {
+  const factor = 10 ** Math.trunc(digits)
+  if (factor === 0) return 0
+  const scaled = Math.abs(n) * factor
+  if (scaled === Infinity) return n
+  // EPSILON corrects 2.345 * 100 = 234.49999. A large whole number must not get it.
+  const whole = Number.isInteger(scaled) ? scaled : Math.round(scaled * (1 + Number.EPSILON))
+  return (Math.sign(n) * whole) / factor
 }
