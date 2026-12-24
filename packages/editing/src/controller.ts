@@ -196,6 +196,8 @@ export class EditController {
     const row = this.activeRow
     if (!row) return true
     const machine = this.machine
+    // A second Enter while the first one validates.
+    if (!machine.can.validate) return false
     const draft = this.rowDraft
     const cells = this.rowColumns.map(column => ({ row, column }))
     machine.validate()
@@ -236,6 +238,7 @@ export class EditController {
     const cell = this.active
     if (!cell) return true
     const machine = this.machine
+    if (!machine.can.validate) return false
     const value = this.draft
     machine.validate()
     const errors = await this.validate(cell, value)
