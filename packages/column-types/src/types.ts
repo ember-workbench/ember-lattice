@@ -255,7 +255,7 @@ export type DateLike = Date | number | string
 function toTime(value: DateLike): number {
   if (isDate(value)) return value.getTime()
   if (isNumber(value)) return value
-  return Date.parse(/T[^Z+-]*$/.test(value) ? `${value}Z` : value)
+  return Date.parse(/\dT[^Z+-]*$/.test(value) ? `${value}Z` : value)
 }
 
 const ISO_DATE = /^\s*(\d{4}|[-+]\d{6})(-\d{2}(-\d{2})?)?(T.*)?\s*$/

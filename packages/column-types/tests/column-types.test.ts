@@ -121,6 +121,15 @@ describe('text that the types show reads back', () => {
     }
   })
 
+  it('reads text with a zone name, and a T that is not in ISO text', () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    expect(datetimeType.parse('Fri, 01 Mar 2024 13:05:00 GMT')?.getTime()).toBe(
+      Date.UTC(2024, 2, 1, 13, 5),
+    )
+    expect(datetimeType.parse('Tue Mar 5 2024 08:00')?.getTime()).toBe(Date.UTC(2024, 2, 5, 13))
+    expect(datetimeType.parse('2024-03-01T13:05')?.getTime()).toBe(Date.UTC(2024, 2, 1, 13, 5))
+  })
+
   it('refuses a number with an exponent', () => {
     expect(numberType.parse('1e3')).toBeUndefined()
     expect(numberType.parse('1.5E-7')).toBeUndefined()
