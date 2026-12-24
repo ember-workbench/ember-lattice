@@ -8,6 +8,7 @@ no transport; see `lattice_grid.collab.asgi` for a WebSocket.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -21,15 +22,43 @@ from lattice_grid.collab.wire import Json, parse_client_message
 _MODEL_OPS = frozenset({"setNote", "freeze", "resizeCols", "resizeRows"})
 
 T = TypeVar("T")
+_log = logging.getLogger(__name__)
 Send = Callable[[Json], None]
 
 
 @dataclass
 class _Conn:
-    send: Send
+    out: Send
     doc: _OpenDoc | None = None
     client_id: str | None = None
     name: str | None = None
+    closed: bool = False
+
+    def send(self, message: Json) -> None:
+        if self.closed:
+            return
+        try:
+            self.out(message)
+        except Exception:
+            # The socket is gone. The other links must still get their messages.
+            self.close()
+
+    def leave(self) -> None:
+        """Takes the link off its doc, and tells the other clients."""
+        doc, client_id = self.doc, self.client_id
+        if doc is None or client_id is None:
+            return
+        doc.conns.pop(id(self), None)
+        self.doc = None
+        p = doc.presence.get(client_id)
+        if p is not None and p.conn is self:
+            del doc.presence[client_id]
+        for c in list(doc.conns.values()):
+            c.send({"v": 1, "type": "leave", "docId": doc.id, "clientId": client_id})
+
+    def close(self) -> None:
+        self.closed = True
+        self.leave()
 
 
 @dataclass
@@ -51,6 +80,8 @@ class _OpenDoc:
     conns: dict[int, _Conn] = field(default_factory=dict)
     presence: dict[str, _Presence] = field(default_factory=dict)
     queue: asyncio.Future[Any] | None = None
+    # The model or the engine is not the state of the log: go back to the log before more work.
+    stale: bool = False
 
 
 def _key(client_id: str, op_id: str) -> str:
@@ -84,17 +115,7 @@ class Connection:
         return task
 
     def close(self) -> None:
-        conn = self._conn
-        doc, client_id = conn.doc, conn.client_id
-        if doc is None or client_id is None:
-            return
-        doc.conns.pop(id(conn), None)
-        conn.doc = None
-        p = doc.presence.get(client_id)
-        if p is not None and p.conn is conn:
-            del doc.presence[client_id]
-        for c in list(doc.conns.values()):
-            c.send({"v": 1, "type": "leave", "docId": doc.id, "clientId": client_id})
+        self._conn.close()
 
 
 class DocServer:
@@ -184,15 +205,38 @@ class DocServer:
                     self._docs.pop(doc_id, None)
 
             found.add_done_callback(forget)
-        return found
+        # A caller that is cancelled must not stop the open for the others.
+        return asyncio.shield(found)
 
     async def _serial(self, doc: _OpenDoc, fn: Callable[[], Awaitable[T]]) -> T:
         """Runs `fn` after the earlier work on the doc, one at a time."""
-        task = asyncio.ensure_future(_after(doc.queue, fn))
+
+        async def work() -> T:
+            if doc.stale:
+                await self._restore(doc)
+            return await fn()
+
+        task = asyncio.ensure_future(_after(doc.queue, work))
         doc.queue = task
         return await task
 
+    async def _restore(self, doc: _OpenDoc) -> None:
+        """Goes back to the state of the log."""
+        doc.stale = True
+        built = await self._rebuild(doc.id)
+        if built is None:
+            raise LookupError(f'Lattice: no doc "{doc.id}"')
+        model = built[0]
+        model.take(doc.engine.load(model.sheet_doc()))
+        doc.model = model
+        doc.stale = False
+
     async def _join(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
+        if conn.closed:
+            return
+        # A link has one doc and one client ID at a time.
+        if conn.doc is not doc or conn.client_id != m["clientId"]:
+            conn.leave()
         conn.doc = doc
         conn.client_id = m["clientId"]
         conn.name = m.get("name", m["clientId"])
@@ -252,32 +296,37 @@ class DocServer:
             changes = doc.engine.apply(engine_ops) if engine_ops else []
         except Exception:
             # The engine refused an op. Go back to the state of the log, and reject the submit.
-            built = await self._rebuild(doc.id)
-            if built is None:
-                raise
-            doc.model = built[0]
-            doc.model.take(doc.engine.load(doc.model.sheet_doc()))
+            await self._restore(doc)
             conn.send(
                 {"v": 1, "type": "reject", "docId": doc.id, "opId": m["opId"], "reason": "invalid"}
             )
             return
         doc.model.take(changes)
-        doc.seq += 1
         entry: LogEntry = {
-            "seq": doc.seq,
+            "seq": doc.seq + 1,
             "clientId": m["clientId"],
             "opId": m["opId"],
             "ops": ops,
             "changes": changes,
         }
+        try:
+            await self._store.append(doc.id, entry)
+        except BaseException:
+            # The log is the truth: without the entry, the submit did not occur.
+            doc.stale = True
+            raise
+        doc.seq = entry["seq"]
         doc.done[_key(m["clientId"], m["opId"])] = doc.seq
-        await self._store.append(doc.id, entry)
         for c in list(doc.conns.values()):
             c.send({"v": 1, "type": "ops", "docId": doc.id, **entry})
         if doc.seq % self._snapshot_every == 0:
-            await self._store.save_snapshot(
-                doc.id, {"seq": doc.seq, "doc": doc.model.to_doc(), "axes": doc.model.axes()}
-            )
+            try:
+                await self._store.save_snapshot(
+                    doc.id, {"seq": doc.seq, "doc": doc.model.to_doc(), "axes": doc.model.axes()}
+                )
+            except Exception:
+                # The clients have the ops, and the log has them too. A later snapshot can save.
+                _log.exception('Lattice: the snapshot %d of "%s" did not save', doc.seq, doc.id)
 
     def _presence(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
         client_id = conn.client_id or ""

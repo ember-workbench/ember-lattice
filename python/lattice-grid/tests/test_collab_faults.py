@@ -1,0 +1,150 @@
+"""The doc server when the store, the engine or a link fails."""
+
+import asyncio
+from typing import Any
+
+from lattice_grid.collab import DocServer, Json, LogEntry, MemoryStore, Snapshot
+from lattice_grid.collab.ironcalc import IronCalcEngine
+from tests.test_collab_server import Client, Setup, computed, doc, put, run
+
+
+class FaultyStore(MemoryStore):
+    """A store whose next call of one method fails."""
+
+    fail: str | None = None
+
+    def _check(self, name: str) -> None:
+        if self.fail == name:
+            self.fail = None
+            raise ConnectionError("the store is down")
+
+    async def append(self, doc_id: str, entry: LogEntry) -> None:
+        self._check("append")
+        await super().append(doc_id, entry)
+
+    async def save_snapshot(self, doc_id: str, snapshot: Snapshot) -> None:
+        self._check("save_snapshot")
+        await super().save_snapshot(doc_id, snapshot)
+
+    async def snapshot(self, doc_id: str, at_or_before: int | None = None) -> Snapshot | None:
+        await asyncio.sleep(0)
+        self._check("snapshot")
+        return await super().snapshot(doc_id, at_or_before)
+
+
+async def faulty(snapshot_every: int = 100) -> tuple[Setup, FaultyStore]:
+    store = FaultyStore()
+    server = DocServer(store=store, engine=IronCalcEngine, snapshot_every=snapshot_every)
+    await server.create("d1", doc())
+    await server.create("d2", doc())
+    return Setup(store, server), store
+
+
+def types(client: Client) -> list[str]:
+    return [m["type"] for m in client.inbox]
+
+
+def test_a_submit_that_the_store_does_not_take_leaves_no_trace() -> None:
+    async def go() -> None:
+        s, store = await faulty()
+        a = await s.client("a")
+        store.fail = "append"
+        await a.submit([put("r1", "c1", 10)], op_id="one")
+        assert a.inbox[-1] | {"v": 1} == {
+            "v": 1,
+            "type": "reject",
+            "docId": "d1",
+            "opId": "one",
+            "reason": "server_error",
+        }
+        # The link of the store is down one time more: the server goes back to the log later.
+        store.fail = "snapshot"
+        await a.submit([put("r1", "c1", 10)], op_id="one")
+        assert a.inbox[-1]["reason"] == "server_error"
+        await a.submit([put("r2", "c1", 4)], op_id="two")
+        assert (a.inbox[-1]["type"], a.inbox[-1]["seq"]) == ("ops", 1)
+        now = await s.server.snapshot("d1")
+        assert computed(now["doc"], "r1", "c1") == 2
+        assert computed(now["doc"], "r4", "c1") == 6
+        await a.submit([put("r1", "c1", 10)], op_id="one")
+        assert (a.inbox[-1]["type"], a.inbox[-1]["seq"]) == ("ops", 2)
+        assert [e["seq"] for e in await s.server.history("d1")] == [1, 2]
+
+    run(go)
+
+
+def test_a_snapshot_that_does_not_save_does_not_reject_the_submit() -> None:
+    async def go() -> None:
+        s, store = await faulty(snapshot_every=1)
+        a = await s.client("a")
+        store.fail = "save_snapshot"
+        await a.submit([put("r1", "c1", 10)])
+        assert types(a) == ["ops"]
+
+    run(go)
+
+
+def test_a_send_that_raises_closes_only_its_link() -> None:
+    async def go() -> None:
+        s, _ = await faulty()
+        a = await s.client("a")
+
+        def broken(message: Json) -> None:
+            if message["type"] == "ops":
+                raise RuntimeError("the socket is gone")
+
+        b = s.server.connect(broken)
+        await b.receive({"v": 1, "type": "join", "docId": "d1", "clientId": "b", "sinceSeq": None})
+        c = await s.client("c")
+        await a.submit([put("r1", "c1", 10)])
+        assert "ops" in types(a) and "ops" in types(c)
+        assert "reject" not in types(a)
+        assert {"v": 1, "type": "leave", "docId": "d1", "clientId": "b"} in c.inbox
+
+    run(go)
+
+
+def test_a_link_is_on_one_doc_and_leaves_the_first_one() -> None:
+    async def go() -> None:
+        s, _ = await faulty()
+        a, b = await s.client("a"), await s.client("b")
+        await b.conn.receive(
+            {"v": 1, "type": "join", "docId": "d2", "clientId": "b", "sinceSeq": None}
+        )
+        before = len(b.inbox)
+        await a.submit([put("r1", "c1", 10)])
+        assert len(b.inbox) == before
+        assert a.inbox[0] == {"v": 1, "type": "leave", "docId": "d1", "clientId": "b"}
+
+    run(go)
+
+
+def test_a_join_that_ends_after_the_close_does_not_add_the_link() -> None:
+    async def go() -> None:
+        s, _ = await faulty()
+        inbox: list[Any] = []
+        conn = s.server.connect(inbox.append)
+        joined = conn.receive(
+            {"v": 1, "type": "join", "docId": "d1", "clientId": "gone", "sinceSeq": None}
+        )
+        conn.close()
+        await joined
+        a = await s.client("a")
+        await a.submit([put("r1", "c1", 10)])
+        assert inbox == []
+
+    run(go)
+
+
+def test_a_reader_that_gives_up_does_not_stop_the_open_for_the_others() -> None:
+    async def go() -> None:
+        s, _ = await faulty()
+        reader = asyncio.ensure_future(s.server.snapshot("d1"))
+        await asyncio.sleep(0)
+        joined = asyncio.ensure_future(s.client("a", None))
+        await asyncio.sleep(0)
+        reader.cancel()
+        a = await asyncio.wait_for(joined, 5)
+        assert types(a) == ["snapshot"]
+
+    run(go)
