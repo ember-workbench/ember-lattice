@@ -355,9 +355,16 @@ export class EditController {
     if (this.batch) return true
     const results = await Promise.all(entries.map(p => this.save(p)))
     const saved = results.every(Boolean)
-    // A failed save has no undo step: an undo would write the old value again.
-    if (!saved && side === 'after') this.stack.remove(changes)
+    if (!saved && side === 'after') this.keepSaved(changes, results)
     return saved
+  }
+
+  /** The undo step keeps only the saved changes: an undo of a failed one would write its old value. */
+  private keepSaved(changes: Change[], results: boolean[]) {
+    const kept = changes.filter((_, i) => results[i])
+    changes.length = 0
+    for (const change of kept) changes.push(change)
+    if (kept.length === 0) this.stack.remove(changes)
   }
 
   private async save(entry: Pending): Promise<boolean> {
