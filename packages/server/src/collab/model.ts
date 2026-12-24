@@ -7,11 +7,33 @@ import type {
   CellStyle,
   CellValue,
   RangeRef,
+  Deletion,
   RefContext,
   SheetDoc,
-  SheetOp,
 } from '@ember-lattice/formula'
 import type { CollabArea, CollabCell, CollabDoc, CollabOp } from './wire'
+
+type OpOf<T extends CollabOp['type']> = Extract<CollabOp, { type: T }>
+type CellOp = OpOf<'setCell' | 'setNote'>
+type ResizeOp = OpOf<'resizeCols' | 'resizeRows'>
+type InsertOp = OpOf<'insertRows' | 'insertCols'>
+type DeleteOp = OpOf<'deleteRows' | 'deleteCols'>
+type AxisOp = ResizeOp | InsertOp | DeleteOp
+type RangeOp = Extract<CollabOp, { range: RangeRef }>
+/** The ops on a sheet or on the names. */
+type BookOp = Exclude<CollabOp, CellOp | AxisOp | RangeOp>
+/** The last value that the engine read, for each cell that a batch sets. */
+type ReadValues = Map<string, CellValue | undefined>
+
+const isCell = (op: CollabOp): op is CellOp => op.type === 'setCell' || op.type === 'setNote'
+const isResize = (op: CollabOp): op is ResizeOp =>
+  op.type === 'resizeCols' || op.type === 'resizeRows'
+const isInsert = (op: CollabOp): op is InsertOp =>
+  op.type === 'insertRows' || op.type === 'insertCols'
+const isDelete = (op: CollabOp): op is DeleteOp =>
+  op.type === 'deleteRows' || op.type === 'deleteCols'
+const isOnCols = (op: AxisOp) => op.type.endsWith('Cols')
+const isUnique = (ids: string[]) => new Set(ids).size === ids.length
 
 interface CellState {
   value?: CellValue
@@ -102,6 +124,18 @@ interface ModelSheet {
 /** The full row and column order of each sheet, with the deleted IDs. */
 export type Axes = Record<string, { rows: string[]; cols: string[] }>
 
+const emptySheet = (id: string, name: string, rows: Axis, cols: Axis): ModelSheet => ({
+  id,
+  name,
+  rows,
+  cols,
+  cells: new Map(),
+  merges: [],
+  frozen: { rows: 0, cols: 0 },
+  colSizes: new Map(),
+  rowSizes: new Map(),
+})
+
 const isEmpty = (cell: CellState) => Object.values(cell).every(v => v === undefined)
 const sameArea = (a: CollabArea, b: CollabArea) =>
   a.start.row === b.start.row &&
@@ -109,37 +143,96 @@ const sameArea = (a: CollabArea, b: CollabArea) =>
   a.end.row === b.end.row &&
   a.end.col === b.end.col
 
+/** The cell for the clients: only the keys with a value. */
+function cellToDoc(
+  row: string,
+  col: string,
+  { style, ...rest }: CellState,
+  styleId: (style: CellStyle) => string,
+): CollabCell {
+  const filled = Object.entries(rest).filter(([, v]) => v !== undefined)
+  return { row, col, ...Object.fromEntries(filled), ...(style && { style: styleId(style) }) }
+}
+
+function sheetToDoc(
+  s: ModelSheet,
+  styleId: (style: CellStyle) => string,
+): CollabDoc['sheets'][number] {
+  const cells: CollabCell[] = []
+  for (const [row, cols] of s.cells) {
+    for (const [col, cell] of cols) cells.push(cellToDoc(row, col, cell, styleId))
+  }
+  return {
+    id: s.id,
+    name: s.name,
+    rows: [...s.rows.live],
+    cols: [...s.cols.live],
+    cells,
+    merges: s.merges.map(m => structuredClone(m)),
+    // Only when set, so a doc without panes keeps the form of wire version 1.
+    ...((s.frozen.rows || s.frozen.cols) && { frozen: { ...s.frozen } }),
+    ...(s.colSizes.size && { colSizes: Object.fromEntries(s.colSizes) }),
+    ...(s.rowSizes.size && { rowSizes: Object.fromEntries(s.rowSizes) }),
+  }
+}
+
+/** The merges after a delete: the ends move inward, and a merge with no row or column goes away. */
+function shrinkMerges(
+  merges: CollabArea[],
+  key: 'row' | 'col',
+  ids: string[],
+  gone: Set<string>,
+): CollabArea[] {
+  return merges.flatMap(area => {
+    const from = ids.indexOf(area.start[key])
+    const to = ids.indexOf(area.end[key])
+    const keep = ids.slice(from, to + 1).filter(id => !gone.has(id))
+    if (keep.length === 0) return []
+    return [
+      {
+        start: { ...area.start, [key]: keep[0] },
+        end: { ...area.end, [key]: keep[keep.length - 1] },
+      },
+    ]
+  })
+}
+
 export class DocModel {
   sheets: ModelSheet[] = []
   names = new Map<string, string>()
   #removedSheets = new Set<string>()
 
   constructor(doc: CollabDoc, axes: Axes = {}) {
-    const styles = doc.styles ?? {}
-    for (const s of doc.sheets) {
-      const sheet: ModelSheet = {
-        id: s.id,
-        name: s.name,
-        rows: new Axis(s.rows, axes[s.id]?.rows),
-        cols: new Axis(s.cols, axes[s.id]?.cols),
-        cells: new Map(),
-        merges: (s.merges ?? []).map(m => structuredClone(m)),
-        frozen: { rows: s.frozen?.rows ?? 0, cols: s.frozen?.cols ?? 0 },
-        colSizes: new Map(),
-        rowSizes: new Map(),
-      }
-      applySizes(sheet.colSizes, fitSizes('col', s.colSizes ?? {}, sheet.cols) ?? {})
-      applySizes(sheet.rowSizes, fitSizes('row', s.rowSizes ?? {}, sheet.rows) ?? {})
-      for (const { row, col, style, ...rest } of s.cells) {
-        // As `Workbook.load`: a plain value is its own computed value.
-        const cell: CellState = { ...rest }
-        if (!cell.formula && cell.computed === undefined) cell.computed = cell.value
-        if (style !== undefined && Object.hasOwn(styles, style)) cell.style = styles[style]
-        this.#put(sheet, row, col, cell)
-      }
-      this.sheets.push(sheet)
-    }
+    const styles = new Map(Object.entries(doc.styles ?? {}))
+    for (const s of doc.sheets) this.sheets.push(this.#load(s, axes[s.id], styles))
     for (const { name, ref } of doc.names ?? []) this.names.set(name, ref)
+  }
+
+  #load(
+    s: CollabDoc['sheets'][number],
+    axes: Axes[string] | undefined,
+    styles: Map<string, CellStyle>,
+  ): ModelSheet {
+    const sheet = emptySheet(
+      s.id,
+      s.name,
+      new Axis(s.rows, axes?.rows),
+      new Axis(s.cols, axes?.cols),
+    )
+    sheet.merges = (s.merges ?? []).map(m => structuredClone(m))
+    const { rows = 0, cols = 0 } = s.frozen ?? {}
+    sheet.frozen = { rows, cols }
+    applySizes(sheet.colSizes, fitSizes('col', s.colSizes ?? {}, sheet.cols) ?? {})
+    applySizes(sheet.rowSizes, fitSizes('row', s.rowSizes ?? {}, sheet.rows) ?? {})
+    for (const { row, col, style, ...rest } of s.cells) {
+      // As `Workbook.load`: a plain value is its own computed value.
+      const cell: CellState = { ...rest }
+      if (!cell.formula && cell.computed === undefined) cell.computed = cell.value
+      const look = style === undefined ? undefined : styles.get(style)
+      if (look) cell.style = look
+      this.#put(sheet, row, col, cell)
+    }
+    return sheet
   }
 
   sheet(id: string) {
@@ -223,66 +316,70 @@ export class DocModel {
    * transform: every op names IDs, so the server checks it against the current state.
    */
   normalize(op: CollabOp): CollabOp | null {
-    switch (op.type) {
-      case 'setNote': {
-        const sheet = this.sheet(op.sheet)
-        return sheet?.rows.has(op.row) && sheet.cols.has(op.col) ? op : null
-      }
-      case 'freeze':
-        return this.sheet(op.sheet) ? op : null
-      case 'resizeCols':
-      case 'resizeRows': {
-        const sheet = this.sheet(op.sheet)
-        const cols = op.type === 'resizeCols'
-        const sizes =
-          sheet && fitSizes(cols ? 'col' : 'row', op.sizes, cols ? sheet.cols : sheet.rows)
-        return sizes ? { ...op, sizes } : null
-      }
-      case 'setCell': {
-        const sheet = this.sheet(op.sheet)
-        if (!sheet?.rows.has(op.row) || !sheet.cols.has(op.col)) return null
-        return op.formula ? { ...op, formula: this.#lateFormula(op.formula, op.sheet) } : op
-      }
-      case 'insertRows':
-      case 'insertCols': {
-        const sheet = this.sheet(op.sheet)
-        const axis = op.type === 'insertRows' ? sheet?.rows : sheet?.cols
-        if (!axis || new Set(op.ids).size !== op.ids.length) return null
-        if (op.ids.some(id => axis.known(id))) return null
-        if (op.before === null) return op
-        if (!axis.known(op.before)) return null
-        return { ...op, before: axis.nextLive(op.before) }
-      }
-      case 'deleteRows':
-      case 'deleteCols': {
-        const sheet = this.sheet(op.sheet)
-        const axis = op.type === 'deleteRows' ? sheet?.rows : sheet?.cols
-        const ids = [...new Set(op.ids)].filter(id => axis?.has(id))
-        if (ids.length === 0) return null
-        return ids.length === op.ids.length ? op : { ...op, ids }
-      }
-      case 'setFormat':
-      case 'setStyle':
-      case 'merge':
-      case 'unmerge': {
-        const sheet = this.sheet(op.range.sheet)
-        const range = sheet && this.#lateArea(sheet, op.range)
-        return range ? { ...op, range } : null
-      }
-      case 'setName':
-        return op
-      case 'addSheet': {
-        if (this.sheet(op.id) || this.#removedSheets.has(op.id) || this.#nameUsed(op.name)) {
-          return null
-        }
-        const unique = (ids: string[]) => new Set(ids).size === ids.length
-        return unique(op.rows) && unique(op.cols) ? op : null
-      }
-      case 'removeSheet':
-        return this.sheet(op.id) && this.sheets.length > 1 ? op : null
-      case 'renameSheet':
-        return this.sheet(op.id) && !this.#nameUsed(op.name, op.id) ? op : null
+    if (isCell(op)) return this.#fitCell(op)
+    if (isResize(op)) return this.#fitResize(op)
+    if (isInsert(op)) return this.#fitInsert(op)
+    if (isDelete(op)) return this.#fitDelete(op)
+    if ('range' in op) {
+      const sheet = this.sheet(op.range.sheet)
+      const range = sheet && this.#lateArea(sheet, op.range)
+      return range ? { ...op, range } : null
     }
+    return this.#fits(op) ? op : null
+  }
+
+  /** The rows or the columns that the op names, or undefined when the sheet is not there. */
+  #axisOf(op: AxisOp): Axis | undefined {
+    const sheet = this.sheet(op.sheet)
+    return isOnCols(op) ? sheet?.cols : sheet?.rows
+  }
+
+  #fitCell(op: CellOp): CellOp | null {
+    const sheet = this.sheet(op.sheet)
+    if (!sheet?.rows.has(op.row) || !sheet.cols.has(op.col)) return null
+    if (op.type === 'setNote' || !op.formula) return op
+    return { ...op, formula: this.#lateFormula(op.formula, op.sheet) }
+  }
+
+  #fitResize(op: ResizeOp): ResizeOp | null {
+    const axis = this.#axisOf(op)
+    const sizes = axis && fitSizes(isOnCols(op) ? 'col' : 'row', op.sizes, axis)
+    return sizes ? { ...op, sizes } : null
+  }
+
+  #fitInsert(op: InsertOp): InsertOp | null {
+    const axis = this.#axisOf(op)
+    if (!axis || !isUnique(op.ids) || op.ids.some(id => axis.known(id))) return null
+    if (op.before === null) return op
+    return axis.known(op.before) ? { ...op, before: axis.nextLive(op.before) } : null
+  }
+
+  #fitDelete(op: DeleteOp): DeleteOp | null {
+    const axis = this.#axisOf(op)
+    const ids = [...new Set(op.ids)].filter(id => axis?.has(id))
+    if (ids.length === 0) return null
+    return ids.length === op.ids.length ? op : { ...op, ids }
+  }
+
+  /** True when an op on a sheet or on the names fits. */
+  #fits(op: BookOp): boolean {
+    switch (op.type) {
+      case 'setName':
+        return true
+      case 'freeze':
+        return Boolean(this.sheet(op.sheet))
+      case 'addSheet':
+        return this.#canAdd(op)
+      case 'removeSheet':
+        return this.sheets.length > 1 && Boolean(this.sheet(op.id))
+      case 'renameSheet':
+        return Boolean(this.sheet(op.id)) && !this.#nameUsed(op.name, op.id)
+    }
+  }
+
+  #canAdd({ id, name, rows, cols }: OpOf<'addSheet'>): boolean {
+    if (this.sheet(id) || this.#removedSheets.has(id) || this.#nameUsed(name)) return false
+    return isUnique(rows) && isUnique(cols)
   }
 
   /**
@@ -290,78 +387,60 @@ export class DocModel {
    * ops of a batch: it keeps the computed value of each cell before the batch, the last value the
    * engine read, and a formula keeps that value until the engine reports a change.
    */
-  apply(op: CollabOp, read = new Map<string, CellValue | undefined>()): void {
+  apply(op: CollabOp, read: ReadValues = new Map()): void {
+    if (isCell(op)) this.#applyCell(op, read)
+    else if (isResize(op)) {
+      const sheet = this.sheet(op.sheet)!
+      applySizes(isOnCols(op) ? sheet.colSizes : sheet.rowSizes, op.sizes)
+    } else if (isInsert(op)) this.#axisOf(op)!.insert(op.ids, op.before)
+    else if (isDelete(op)) this.#delete(op)
+    else if ('range' in op) this.#applyRange(op)
+    else this.#applyBook(op)
+  }
+
+  #applyCell(op: CellOp, read: ReadValues) {
+    const sheet = this.sheet(op.sheet)!
+    if (op.type === 'setNote') {
+      this.#update(sheet, op.row, op.col, { note: op.note ?? undefined })
+      return
+    }
+    const at = `${op.sheet} ${op.row} ${op.col}`
+    if (!read.has(at)) read.set(at, this.#cell(sheet, op.row, op.col)?.computed)
+    this.#update(sheet, op.row, op.col, {
+      value: op.formula ? undefined : op.value,
+      formula: op.formula,
+      computed: op.formula ? read.get(at) : op.value,
+    })
+  }
+
+  #applyRange(op: RangeOp) {
+    const sheet = this.sheet(op.range.sheet)!
+    if (op.type === 'merge') {
+      sheet.merges = [...sheet.merges, { start: op.range.start, end: op.range.end }]
+      return
+    }
+    if (op.type === 'unmerge') {
+      sheet.merges = sheet.merges.filter(m => !sameArea(m, op.range))
+      return
+    }
+    const change =
+      op.type === 'setFormat'
+        ? { format: op.format ?? undefined }
+        : { style: op.style ?? undefined }
+    for (const [row, col] of this.#cellsOf(sheet, op.range)) this.#update(sheet, row, col, change)
+  }
+
+  #applyBook(op: BookOp) {
     switch (op.type) {
-      case 'setNote':
-        this.#update(this.sheet(op.sheet)!, op.row, op.col, { note: op.note ?? undefined })
-        return
       case 'freeze':
         this.sheet(op.sheet)!.frozen = { rows: op.rows, cols: op.cols }
         return
-      case 'resizeCols':
-        applySizes(this.sheet(op.sheet)!.colSizes, op.sizes)
-        return
-      case 'resizeRows':
-        applySizes(this.sheet(op.sheet)!.rowSizes, op.sizes)
-        return
-      case 'setCell': {
-        const sheet = this.sheet(op.sheet)!
-        const at = `${op.sheet} ${op.row} ${op.col}`
-        if (!read.has(at)) read.set(at, this.#cell(sheet, op.row, op.col)?.computed)
-        this.#update(sheet, op.row, op.col, {
-          value: op.formula ? undefined : op.value,
-          formula: op.formula,
-          computed: op.formula ? read.get(at) : op.value,
-        })
-        return
-      }
-      case 'insertRows':
-      case 'insertCols': {
-        const sheet = this.sheet(op.sheet)!
-        ;(op.type === 'insertRows' ? sheet.rows : sheet.cols).insert(op.ids, op.before)
-        return
-      }
-      case 'deleteRows':
-      case 'deleteCols':
-        return this.#delete(op)
-      case 'setFormat':
-      case 'setStyle': {
-        const sheet = this.sheet(op.range.sheet)!
-        const change =
-          op.type === 'setFormat'
-            ? { format: op.format ?? undefined }
-            : { style: op.style ?? undefined }
-        for (const [row, col] of this.#cellsOf(sheet, op.range)) {
-          this.#update(sheet, row, col, change)
-        }
-        return
-      }
-      case 'merge': {
-        const sheet = this.sheet(op.range.sheet)!
-        sheet.merges = [...sheet.merges, { start: op.range.start, end: op.range.end }]
-        return
-      }
-      case 'unmerge': {
-        const sheet = this.sheet(op.range.sheet)!
-        sheet.merges = sheet.merges.filter(m => !sameArea(m, op.range))
-        return
-      }
       case 'setName':
         if (op.ref === null) this.names.delete(op.name)
         else this.names.set(op.name, op.ref)
         return
       case 'addSheet':
-        this.sheets.push({
-          id: op.id,
-          name: op.name,
-          rows: new Axis(op.rows),
-          cols: new Axis(op.cols),
-          cells: new Map(),
-          merges: [],
-          frozen: { rows: 0, cols: 0 },
-          colSizes: new Map(),
-          rowSizes: new Map(),
-        })
+        this.sheets.push(emptySheet(op.id, op.name, new Axis(op.rows), new Axis(op.cols)))
         return
       case 'removeSheet':
         this.sheets = this.sheets.filter(s => s.id !== op.id)
@@ -383,10 +462,21 @@ export class DocModel {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) yield [rows[r]!, cols[c]!]
   }
 
-  #delete(op: Extract<SheetOp, { type: 'deleteRows' | 'deleteCols' }>) {
+  #delete(op: DeleteOp) {
     const sheet = this.sheet(op.sheet)!
     const rows = op.type === 'deleteRows'
-    const deletion = { sheet: op.sheet, [rows ? 'rows' : 'cols']: op.ids }
+    this.#shrinkFormulas({ sheet: op.sheet, [rows ? 'rows' : 'cols']: op.ids })
+    const gone = new Set(op.ids)
+    const axis = rows ? sheet.rows : sheet.cols
+    sheet.merges = shrinkMerges(sheet.merges, rows ? 'row' : 'col', axis.live, gone)
+    for (const id of gone) (rows ? sheet.rowSizes : sheet.colSizes).delete(id)
+    if (rows) for (const id of gone) sheet.cells.delete(id)
+    else for (const cols of sheet.cells.values()) for (const id of gone) cols.delete(id)
+    axis.remove(gone)
+  }
+
+  /** Moves the range ends of all the formulas and the names off the rows or columns to delete. */
+  #shrinkFormulas(deletion: Deletion) {
     const ctx = this.#ctx(false)
     for (const s of this.sheets) {
       for (const cols of s.cells.values()) {
@@ -398,27 +488,8 @@ export class DocModel {
       }
     }
     for (const [name, ref] of this.names) {
-      this.names.set(name, shrinkDeleted(ref, op.sheet, ctx, deletion))
+      this.names.set(name, shrinkDeleted(ref, deletion.sheet, ctx, deletion))
     }
-    const gone = new Set(op.ids)
-    const key = rows ? 'row' : 'col'
-    const ids = rows ? sheet.rows.live : sheet.cols.live
-    sheet.merges = sheet.merges.flatMap(area => {
-      const from = ids.indexOf(area.start[key])
-      const to = ids.indexOf(area.end[key])
-      const keep = ids.slice(from, to + 1).filter(id => !gone.has(id))
-      if (keep.length === 0) return []
-      return [
-        {
-          start: { ...area.start, [key]: keep[0] },
-          end: { ...area.end, [key]: keep[keep.length - 1] },
-        },
-      ]
-    })
-    for (const id of gone) (rows ? sheet.rowSizes : sheet.colSizes).delete(id)
-    if (rows) for (const id of gone) sheet.cells.delete(id)
-    else for (const cols of sheet.cells.values()) for (const id of gone) cols.delete(id)
-    ;(rows ? sheet.rows : sheet.cols).remove(gone)
   }
 
   /** Sets the computed values that the engine gives. A change for an empty cell is skipped. */
@@ -461,32 +532,7 @@ export class DocModel {
       }
       return sid
     }
-    const sheets = this.sheets.map(s => {
-      const cells: CollabCell[] = []
-      for (const [row, cols] of s.cells) {
-        for (const [col, { style, ...rest }] of cols) {
-          const cell: CollabCell = { row, col }
-          for (const [k, v] of Object.entries(rest)) {
-            if (v !== undefined) (cell as unknown as Record<string, unknown>)[k] = v
-          }
-          if (style) cell.style = styleId(style)
-          cells.push(cell)
-        }
-      }
-      const sheet: CollabDoc['sheets'][number] = {
-        id: s.id,
-        name: s.name,
-        rows: [...s.rows.live],
-        cols: [...s.cols.live],
-        cells,
-        merges: s.merges.map(m => structuredClone(m)),
-      }
-      // Only when set, so a doc without panes keeps the form of wire version 1.
-      if (s.frozen.rows || s.frozen.cols) sheet.frozen = { ...s.frozen }
-      if (s.colSizes.size) sheet.colSizes = Object.fromEntries(s.colSizes)
-      if (s.rowSizes.size) sheet.rowSizes = Object.fromEntries(s.rowSizes)
-      return sheet
-    })
+    const sheets = this.sheets.map(s => sheetToDoc(s, styleId))
     const names = [...this.names].map(([name, ref]) => ({ name, ref }))
     return { sheets, names, styles }
   }
