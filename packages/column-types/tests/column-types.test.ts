@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Decimal, Money, Percent } from '@millwork-ts/core'
 import { Enum } from '@real-enums/core'
 import {
@@ -88,6 +88,128 @@ describe('format and parse are locale-aware', () => {
     expect(jsonType.parse('{')).toBeUndefined()
     expect(jsonType.format({ a: 1 })).toBe('{"a":1}')
     expect(textType.format(null)).toBe('')
+  })
+})
+
+describe('text that the types show reads back', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('a negative number keeps its sign in a locale with the minus sign U+2212', () => {
+    expect(numberType.format(-1234.5, 'sv-SE')).toContain('\u2212')
+    expect(numberType.parse(numberType.format(-1234.5, 'sv-SE'), 'sv-SE')).toBe(-1234.5)
+    expect(bigintType.parse(bigintType.format(-42n, 'sv-SE'), 'sv-SE')).toBe(-42n)
+    const money = moneyType()
+    expect(money.parse(money.format(usd('-0.50'), 'sv-SE'), 'sv-SE')?.equals(usd('-0.50'))).toBe(
+      true,
+    )
+  })
+
+  it('a date stays on its day in each time zone', () => {
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'UTC']) {
+      vi.stubEnv('TZ', zone)
+      expect(new Date('Mar 1, 2024').toISOString().slice(0, 10)).toBe(
+        zone === 'Europe/Berlin' ? '2024-02-29' : '2024-03-01',
+      )
+      for (const text of ['Mar 1, 2024', '3/1/2024', '2024-03-01', '2024-03-01T00:00:00Z']) {
+        expect(dateType.parse(text)?.toISOString()).toBe('2024-03-01T00:00:00.000Z')
+      }
+      expect(dateType.parse('Fri, 01 Mar 2024 23:00:00 GMT')?.toISOString()).toBe(
+        '2024-03-01T23:00:00.000Z',
+      )
+      expect(dateType.format('Mar 1, 2024', 'en-US')).toBe('Mar 1, 2024')
+      expect(matchesFilter(dateType, '2024-03-01', { op: 'eq', value: 'Mar 1, 2024' })).toBe(true)
+    }
+  })
+
+  it('refuses a number with an exponent', () => {
+    expect(numberType.parse('1e3')).toBeUndefined()
+    expect(numberType.parse('1.5E-7')).toBeUndefined()
+    expect(numberType.parse('5EUR', 'en-US')).toBe(5)
+  })
+})
+
+describe('values that are not values of the type', () => {
+  it('an epoch number outside the range of a date is not a date', () => {
+    expect(datetimeType.isValue(1.7e18)).toBe(false)
+    expect(matchesFilter(datetimeType, 1.7e18, { op: 'contains', value: '2' })).toBe(false)
+    expect(datetimeType.isValue(1.7e12)).toBe(true)
+  })
+
+  it('a sum skips them, as a sort and a filter do', () => {
+    const total = (type: Parameters<typeof columnType>[0], values: unknown[]) =>
+      columnType(type, { accessorKey: 'v' }).aggregationFn.aggregate({
+        rows: values.map(v => ({ getValue: () => v })),
+        getValue: row => row.getValue('v'),
+      })
+    expect(total(numberType as never, [1, '', 'n/a', NaN, null, 2])).toBe(3)
+    expect(String(total(decimalType as never, [Decimal.from('1.5'), '']))).toBe('1.5')
+    expect(total(textType as never, ['a', '', null, 'b'])).toBe(2)
+  })
+
+  it('an exact sum takes 200,000 values', () => {
+    const cent = usd('0.01')
+    const sum = moneyType().sum!(Array.from({ length: 200_000 }, () => cent))
+    expect(sum!.equals(usd('2000.00'))).toBe(true)
+  })
+})
+
+describe('each filter op', () => {
+  const test = (value: unknown, op: string, operand?: unknown) =>
+    matchesFilter(numberType, value, { op, value: operand } as Parameters<typeof matchesFilter>[2])
+
+  it('compares a value with an operand, and with text that does not parse', () => {
+    const table: [string, unknown, boolean, boolean, boolean][] = [
+      // op, operand, then the result for 1, 2 and 3
+      ['eq', 2, false, true, false],
+      ['ne', 2, true, false, true],
+      ['lt', 2, true, false, false],
+      ['lte', '2', true, true, false],
+      ['gt', 2, false, false, true],
+      ['gte', '2', false, true, true],
+      ['eq', 'x', false, false, false],
+      ['ne', 'x', true, true, true],
+      ['lt', 'x', false, false, false],
+      ['lte', 'x', false, false, false],
+      ['gt', 'x', false, false, false],
+      ['gte', undefined, false, false, false],
+      ['in', [1, '2', 'x'], true, true, false],
+      ['notIn', [1, '2', 'x'], false, false, true],
+      ['in', 1, false, false, false],
+      ['notIn', 1, true, true, true],
+      ['between', [2, 3], false, true, true],
+      ['between', ['', 2], true, true, false],
+      ['between', [2, null], false, true, true],
+      ['between', 5, true, true, true],
+      ['contains', 2, false, true, false],
+      ['startsWith', '3', false, false, true],
+      ['endsWith', '1', true, false, false],
+      ['contains', null, true, true, true],
+    ]
+    for (const [op, operand, ...expected] of table) {
+      expect([op, operand, ...[1, 2, 3].map(v => test(v, op, operand))]).toEqual([
+        op,
+        operand,
+        ...expected,
+      ])
+    }
+  })
+
+  it('a blank value and a value of a different type fail each op but `blank`', () => {
+    for (const value of [null, undefined, '']) {
+      expect(test(value, 'blank')).toBe(true)
+      expect(test(value, 'notBlank')).toBe(false)
+      expect(test(value, 'ne', 2)).toBe(false)
+      expect(test(value, 'notIn', [2])).toBe(false)
+    }
+    expect(test('text', 'blank')).toBe(false)
+    expect(test('text', 'notBlank')).toBe(true)
+    expect(test('text', 'ne', 2)).toBe(false)
+  })
+
+  it('startsWith and endsWith read the text in the locale and the plain text', () => {
+    expect(matchesFilter(numberType, 1234.5, { op: 'startsWith', value: '1234' })).toBe(true)
+    expect(matchesFilter(textType, 'Hello', { op: 'startsWith', value: 'HE' })).toBe(true)
+    expect(matchesFilter(textType, 'Hello', { op: 'endsWith', value: 'LO' })).toBe(true)
   })
 })
 

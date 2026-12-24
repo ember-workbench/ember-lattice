@@ -74,7 +74,7 @@ function separators(locale?: string) {
  */
 export function normalizeNumber(text: string, locale?: string): string | undefined {
   const { group, point } = separators(locale)
-  const plain = text
+  const plain = asciiMinus(text)
     .split(group)
     .join('')
     .split(point)
@@ -95,6 +95,9 @@ function exactSum(values: readonly { coefficient: bigint; scale: number }[]) {
   for (const v of values) sum += v.coefficient * 10n ** BigInt(scale - v.scale)
   return { sum, scale }
 }
+
+/** Locales such as `sv-SE` write a negative number with U+2212, not with the ASCII hyphen. */
+const asciiMinus = (text: string) => text.replaceAll('\u2212', '-')
 
 const present = <T>(values: readonly (T | null | undefined)[]) =>
   values.filter((v): v is T => !isNullOrUndefined(v))
@@ -136,7 +139,7 @@ export const bigintType: ColumnType<bigint> = {
   format: plusFormat((v, locale) => new Intl.NumberFormat(locale).format(v)),
   plain: v => String(v),
   parse: (text, locale) => {
-    const plain = text.split(separators(locale).group).join('').replace(/\s/g, '')
+    const plain = asciiMinus(text).split(separators(locale).group).join('').replace(/\s/g, '')
     // The check comes first: `BigInt()` throws on text that is not an integer.
     return /^[-+]?\d+$/.test(plain) ? BigInt(plain) : undefined
   },
