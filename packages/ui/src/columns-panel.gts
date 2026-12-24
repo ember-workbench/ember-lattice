@@ -7,10 +7,17 @@ import { fn as partial } from '@ember/helper'
 import Component from '@glimmer/component'
 import { cached, tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
+import type { TOC } from '@ember/component/template-only'
 import { renderSettled } from '@ember/renderer'
-import { Minus } from 'lucide'
+import { Minus, X } from 'lucide'
+import { asBadge } from '@ember-joinery/ember/components/badge'
+import Button from '@ember-joinery/ember/components/button'
 import Checkbox from '@ember-joinery/ember/components/checkbox'
+import Icon from '@ember-joinery/ember/components/icon'
+import NativeSelect from '@ember-joinery/ember/components/native-select'
 import type { CheckedState } from '@ember-joinery/primitives'
+import type { LatticeLocale } from '@ember-lattice/core'
+import { AGGREGATE_FNS } from '@ember-lattice/protocol'
 import type { ColumnVO } from '@ember-lattice/protocol'
 import { columnTree, movedOrder, openNodes } from './column-tree.ts'
 import type { TreeNode } from './column-tree.ts'
@@ -30,7 +37,6 @@ import type { ZoneKey } from './pivot-zones.ts'
 import { localeOf } from './locale.ts'
 import type { LocaleArgs } from './locale.ts'
 import { headerText } from './types.ts'
-import { ZoneChip } from './zone-chip.gts'
 import type { UiTable } from './types.ts'
 
 export interface ColumnsPanelSignature {
@@ -66,6 +72,65 @@ const FOCUS_KEYS = new Map<string, (items: TreeNode[], at: number) => TreeNode |
 /** The state of the Joinery checkbox that shows the `aria-checked` of an item. */
 const checkState = (checked: string): CheckedState =>
   checked === 'mixed' ? 'indeterminate' : checked === 'true'
+
+/** One column in a drop zone. A value has its aggregate and "show values as". */
+interface ZoneChipSignature {
+  Element: HTMLSpanElement
+  Args: {
+    chip: ReturnType<typeof zoneView>['chips'][number]
+    isValue: boolean
+    l: LatticeLocale
+    onAggregate: (vo: ColumnVO, aggFunc: string) => void
+    onShowAs: (vo: ColumnVO, mode: string) => void
+    onRemove: (vo: ColumnVO) => void
+  }
+}
+
+const ZoneChip: TOC<ZoneChipSignature> = <template>
+  <span
+    class='lt-drop-chip'
+    role='group'
+    aria-label={{@chip.vo.displayName}}
+    tabindex='0'
+    aria-keyshortcuts='Alt+ArrowUp Alt+ArrowDown'
+    data-chip-id={{@chip.id}}
+    {{asBadge variant='secondary'}}
+    ...attributes
+  >
+    {{@chip.vo.displayName}}
+    {{#if @isValue}}
+      <NativeSelect
+        @size='sm'
+        @value={{@chip.aggFunc}}
+        @onValueChange={{partial @onAggregate @chip.vo}}
+        aria-label={{@l.t 'ui.columnsPanel.aggregateOf' column=@chip.vo.displayName}}
+        as |s|
+      >
+        {{#each AGGREGATE_FNS as |aggFn|}}
+          <s.Option @value={{aggFn}}>{{aggFn}}</s.Option>
+        {{/each}}
+      </NativeSelect>
+      <NativeSelect
+        @size='sm'
+        @value={{@chip.showAsValue}}
+        @onValueChange={{partial @onShowAs @chip.vo}}
+        aria-label={{@l.t 'ui.columnsPanel.showAs' column=@chip.vo.displayName}}
+        as |s|
+      >
+        {{#each @chip.showAs as |m|}}
+          <s.Option @value={{m.value}}>{{m.label}}</s.Option>
+        {{/each}}
+      </NativeSelect>
+    {{/if}}
+    <Button
+      @variant='ghost'
+      @size='icon-xs'
+      type='button'
+      aria-label={{@l.t 'ui.columnsPanel.remove' column=@chip.vo.displayName}}
+      {{on 'click' (partial @onRemove @chip.vo)}}
+    ><Icon @icon={{X}} /></Button>
+  </span>
+</template>
 
 export class ColumnsPanel extends Component<ColumnsPanelSignature> {
   @tracked collapsed = new Set<string>()
