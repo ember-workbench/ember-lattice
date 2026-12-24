@@ -22,9 +22,9 @@ export function applyTransaction<Row>(
   const next = rows
     .filter(row => !removed.has(getRowId(row)))
     .map(row => updates.get(getRowId(row)) ?? row)
-  const add = tx.add ?? []
-  next.splice(Math.min(tx.addIndex ?? next.length, next.length), 0, ...add)
-  return next
+  const at = Math.min(tx.addIndex ?? next.length, next.length)
+  // Not `splice(at, 0, ...add)`: a call takes only about 100,000 arguments.
+  return [...next.slice(0, at), ...(tx.add ?? []), ...next.slice(at)]
 }
 
 export interface ArrayDataSource<Row> extends DataSource<Row> {
