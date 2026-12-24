@@ -148,3 +148,44 @@ def test_a_reader_that_gives_up_does_not_stop_the_open_for_the_others() -> None:
         assert types(a) == ["snapshot"]
 
     run(go)
+
+
+def test_a_doc_opens_after_the_delete_of_the_row_or_the_sheet_of_a_name() -> None:
+    async def go() -> None:
+        s, store = await faulty()
+        a = await s.client("a")
+        sheet = {"type": "addSheet", "id": "s2", "name": "Data", "rows": ["q1"], "cols": ["k1"]}
+        await a.submit(
+            [
+                sheet,
+                {"type": "setName", "name": "Rate", "ref": "{{s1!$c1,$r1}}"},
+                {"type": "setName", "name": "Total", "ref": "{{s2!$k1,$q1}}"},
+                {"type": "setName", "name": "Kept", "ref": "{{s1!$c1,$r2}}"},
+                {
+                    "type": "setCell",
+                    "sheet": "s1",
+                    "row": "r3",
+                    "col": "c2",
+                    "formula": "=Kept*2",
+                },
+            ]
+        )
+        await a.submit(
+            [
+                {"type": "deleteRows", "sheet": "s1", "ids": ["r1"]},
+                {"type": "removeSheet", "id": "s2"},
+            ]
+        )
+        assert types(a) == ["ops", "ops"]
+        again = DocServer(store=store, engine=IronCalcEngine)
+        now = await again.snapshot("d1")
+        assert computed(now["doc"], "r3", "c2") == 6
+        assert [n["name"] for n in now["doc"]["names"]] == ["Rate", "Total", "Kept"]
+        # The user can remove the lost name, and set it again.
+        s.server = again
+        b = await s.client("b", None)
+        await b.submit([{"type": "setName", "name": "Rate", "ref": None}])
+        await b.submit([{"type": "setName", "name": "Total", "ref": "{{s1!$c1,$r2}}"}])
+        assert types(b) == ["snapshot", "ops", "ops"]
+
+    run(go)

@@ -28,6 +28,7 @@ from typing import Any
 import wasmtime
 
 from lattice_grid.collab.refs import (
+    REF_ERROR,
     IdRef,
     RefContext,
     SheetAxes,
@@ -255,7 +256,10 @@ class IronCalcEngine:
         for i, s in enumerate(doc["sheets"]):
             self._add_sheet(s, i)
         for n in doc.get("names") or []:
-            self._set_name(n)
+            # IronCalc refuses a name whose row, column or sheet is gone, and a doc keeps such a
+            # name. Without it, the doc opens, and a formula with the name gives `#NAME?`.
+            if to_a1(n["ref"], self._first_sheet(), self._refs()) != REF_ERROR:
+                self._set_name(n)
         for s in doc["sheets"]:
             for c in s["cells"]:
                 self._set_cell((s["id"], c["row"], c["col"]), c)
@@ -344,10 +348,13 @@ class IronCalcEngine:
         )
         self._ctx = None
 
+    def _first_sheet(self) -> str:
+        """The sheet of a name ref that names no sheet."""
+        return self._sheets[0]["id"] if self._sheets else ""
+
     def _set_name(self, op: Json) -> None:
         ref = op.get("ref")
-        first = self._sheets[0]["id"] if self._sheets else ""
-        formula = None if ref is None else to_a1(ref, first, self._refs())
+        formula = None if ref is None else to_a1(ref, self._first_sheet(), self._refs())
         self._batch.append({"op": "setName", "name": op["name"], "formula": formula})
 
     def _set_cell(self, key: Key, cell: Json) -> None:
