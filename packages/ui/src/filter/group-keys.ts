@@ -70,19 +70,22 @@ export class GroupKeysFilter {
     if (nodes.length === 0) return undefined
     const grouping = this.table.atoms.grouping?.get() ?? []
     const levels = nodes.map(([id]) => grouping.indexOf(id))
-    const depth = levels.includes(-1) ? grouping.length : Math.max(...levels) + 1
-    const table = this.table
-    const model = table.getCoreRowModel?.() ?? table.getRowModel()
+    const keyIds = levels.includes(-1) ? grouping : grouping.slice(0, Math.max(...levels) + 1)
     const paths = new Map<string, unknown[]>()
-    for (const row of model.flatRows ?? model.rows) {
-      const passes = nodes.every(([, node]) =>
-        rowMatches(node, { getValue: id => row.getValue(id), table }),
-      )
-      if (!passes) continue
-      const keys = grouping.slice(0, depth).map(id => row.getValue(id))
+    for (const row of this.rowsOf(nodes.map(([, node]) => node))) {
+      const keys = keyIds.map(id => row.getValue(id))
       paths.set(pathId(keys), keys)
     }
     return paths.size ? [...paths.values()] : [[NO_GROUP]]
+  }
+
+  /** The core rows that pass all the filters. */
+  private rowsOf(nodes: FilterNode[]) {
+    const table = this.table
+    const model = table.getCoreRowModel?.() ?? table.getRowModel()
+    return (model.flatRows ?? model.rows).filter(row =>
+      nodes.every(node => rowMatches(node, { getValue: id => row.getValue(id), table })),
+    )
   }
 }
 

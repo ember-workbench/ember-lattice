@@ -88,6 +88,9 @@ export function parseValue(kind: ConditionKind, text: string): Scalar | undefine
   return Number.isFinite(n) ? n : undefined
 }
 
+const isScalar = (value: unknown): value is Scalar =>
+  is.string(value) || is.number(value) || is.boolean(value)
+
 /**
  * The value of an input through a column type `parse`. A value that is not a protocol scalar
  * (a `Date`, a Millwork value, an enum) is the text: a typed filter parses a text operand.
@@ -96,9 +99,9 @@ export function parseTyped(type: UiColumnType, text: string, locale?: string): S
   const trimmed = text.trim()
   if (trimmed === '' || !type.parse) return undefined
   const value = type.parse(trimmed, locale)
-  if (value === undefined || value === null) return undefined
+  if (is.nullOrUndefined(value)) return undefined
   if (is.bigint(value)) return value.toString()
-  return is.string(value) || is.number(value) || is.boolean(value) ? value : trimmed
+  return isScalar(value) ? value : trimmed
 }
 
 /**
@@ -132,17 +135,21 @@ export function conditionNode(
 export function nodeCondition(node: unknown): Condition | undefined {
   if (!is.plainObject(node)) return undefined
   const n = node as FilterNode
-  if (n.op === 'not') {
-    const inner = nodeCondition(n.node)
-    return inner?.op === 'contains' ? { ...inner, op: 'notContains' } : undefined
-  }
-  if (n.op === 'and' || n.op === 'or' || n.op === 'in' || n.op === 'notIn') return undefined
-  if (n.op === 'blank' || n.op === 'notBlank') return { op: n.op, value: '', to: '' }
-  if (n.op === 'between' || n.op === 'inRange') {
-    return { op: 'between', value: String(n.value[0]), to: String(n.value[1]) }
-  }
-  return 'value' in n ? { op: n.op, value: String(n.value), to: '' } : undefined
+  if (n.op === 'not') return notContains(nodeCondition(n.node))
+  if (NO_VALUE.has(n.op)) return { op: n.op, value: '', to: '' }
+  if (!('value' in n)) return undefined
+  return is.array(n.value)
+    ? rangeCondition(n.op, n.value)
+    : { op: n.op, value: String(n.value), to: '' }
 }
+
+const rangeCondition = (op: string, [from, to]: readonly unknown[]): Condition | undefined =>
+  op === 'between' || op === 'inRange'
+    ? { op: 'between', value: String(from), to: String(to) }
+    : undefined
+
+const notContains = (inner: Condition | undefined): Condition | undefined =>
+  inner?.op === 'contains' ? { ...inner, op: 'notContains' } : undefined
 
 export interface ConditionFilterSignature {
   Element: HTMLDivElement

@@ -2,12 +2,15 @@
 // filter value, so one filter function applies all of them, and a server gets the same tree.
 // The row test is the protocol's own `matchesFilter`, so the client and a server keep the same rows.
 import is from '@sindresorhus/is'
-import { compareBigInt, constructFilterFn, toBigInt } from '@ember-lattice/core'
+import { constructFilterFn } from '@ember-lattice/core'
 import { matchesFilter } from '@ember-lattice/protocol'
 import type { AllowList, ColumnType, FilterLeaf, FilterNode } from '@ember-lattice/protocol'
+import { bigintMatches } from './bigint.ts'
 import { toProtocol } from './protocol-value.ts'
 import { filterKind } from '../types.ts'
 import type { FilterKind, UiColumn, UiTable } from '../types.ts'
+
+export { bigintMatches } from './bigint.ts'
 
 /** The engine row and table, as the filter function sees them. */
 interface FilterRow {
@@ -29,45 +32,6 @@ const TYPES: Record<FilterKind, ColumnType> = {
   number: 'number',
   bigint: 'string',
   date: 'date',
-}
-
-const isBlank = (v: unknown) => v === undefined || v === null || v === ''
-
-/** True when a BigInt value passes a leaf. Values that are not integers never match. */
-export function bigintMatches(leaf: FilterLeaf, value: unknown): boolean {
-  if (leaf.op === 'blank') return isBlank(value)
-  if (leaf.op === 'notBlank') return !isBlank(value)
-  const v = toBigInt(value)
-  if (v === undefined) return false
-  const cmp = (operand: unknown) => {
-    const o = toBigInt(operand)
-    return o === undefined ? undefined : compareBigInt(v, o)
-  }
-  const operand: unknown = 'value' in leaf ? leaf.value : undefined
-  switch (leaf.op) {
-    case 'eq':
-      return cmp(operand) === 0
-    case 'ne':
-      return cmp(operand) !== 0
-    case 'lt':
-      return (cmp(operand) ?? 0) < 0
-    case 'lte':
-      return (cmp(operand) ?? 1) <= 0
-    case 'gt':
-      return (cmp(operand) ?? 0) > 0
-    case 'gte':
-      return (cmp(operand) ?? -1) >= 0
-    case 'between':
-    case 'inRange': {
-      const [lo, hi] = is.array(operand) ? operand : []
-      return (cmp(lo) ?? -1) >= 0 && (cmp(hi) ?? 1) <= 0
-    }
-    case 'in':
-    case 'notIn':
-      return (is.array(operand) ? operand : []).some(o => cmp(o) === 0) === (leaf.op === 'in')
-    default:
-      return false
-  }
 }
 
 /** Puts a boolean key test in place of each BigInt leaf. */

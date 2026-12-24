@@ -54,9 +54,12 @@ export function setEntries(
         count,
       })
   }
-  return [...byId.values()].sort((a, b) =>
-    a.id === BLANK_ID ? -1 : b.id === BLANK_ID ? 1 : a.label.localeCompare(b.label),
-  )
+  return [...byId.values()].sort(blanksFirst)
+}
+
+function blanksFirst(a: SetEntry, b: SetEntry): number {
+  if (a.id === BLANK_ID) return -1
+  return b.id === BLANK_ID ? 1 : a.label.localeCompare(b.label)
 }
 
 /** The filter of the selected entries: `in`, plus `blank` when the blanks are selected. */
@@ -126,7 +129,8 @@ export class SetFilter extends Component<SetFilterSignature> {
 
   get allState(): CheckedState {
     const selected = this.visible.filter(e => this.selection.has(e.id)).length
-    return selected === 0 ? false : selected === this.visible.length ? true : 'indeterminate'
+    if (selected === 0) return false
+    return selected === this.visible.length || 'indeterminate'
   }
 
   get label() {

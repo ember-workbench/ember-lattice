@@ -8,31 +8,30 @@ import Component from '@glimmer/component'
 import { cached, tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { renderSettled } from '@ember/renderer'
-import { Minus, X } from 'lucide'
-import { asBadge } from '@ember-joinery/ember/components/badge'
-import Button from '@ember-joinery/ember/components/button'
+import { Minus } from 'lucide'
 import Checkbox from '@ember-joinery/ember/components/checkbox'
-import Icon from '@ember-joinery/ember/components/icon'
-import NativeSelect from '@ember-joinery/ember/components/native-select'
 import type { CheckedState } from '@ember-joinery/primitives'
-import { AGGREGATE_FNS } from '@ember-lattice/protocol'
 import type { ColumnVO } from '@ember-lattice/protocol'
-import type { LatticeLocaleKey } from '@ember-lattice/core'
+import { columnTree, movedOrder, openNodes } from './column-tree.ts'
+import type { TreeNode } from './column-tree.ts'
 import { applyPivotState, columnVO, pivotStateOf } from './pivot-state.ts'
-import type { PivotState, ValueColumnVO } from './pivot-state.ts'
+import type { PivotState } from './pivot-state.ts'
+import {
+  ZONES,
+  withAggregate,
+  withColumn,
+  withMoved,
+  withShowAs,
+  withoutColumn,
+  zoneKey,
+  zoneView,
+} from './pivot-zones.ts'
+import type { ZoneKey } from './pivot-zones.ts'
 import { localeOf } from './locale.ts'
 import type { LocaleArgs } from './locale.ts'
 import { headerText } from './types.ts'
-import type { UiColumn, UiShowValuesAs, UiTable } from './types.ts'
-
-interface TreeNode {
-  column: UiColumn
-  level: number
-  parent: TreeNode | undefined
-  children: TreeNode[]
-  /** The leaf IDs under the node, in the column order. */
-  leaves: string[]
-}
+import { ZoneChip } from './zone-chip.gts'
+import type { UiTable } from './types.ts'
 
 export interface ColumnsPanelSignature {
   Element: HTMLDivElement
@@ -48,55 +47,21 @@ export interface ColumnsPanelSignature {
   }
 }
 
-type ZoneKey = 'rowGroupCols' | 'valueCols' | 'pivotCols'
-
-const ZONES = [
-  {
-    key: 'rowGroupCols',
-    zone: 'group',
-    label: 'ui.columnsPanel.rowGroups',
-    hint: 'ui.columnsPanel.rowGroupsHint',
-  },
-  {
-    key: 'valueCols',
-    zone: 'values',
-    label: 'ui.columnsPanel.values',
-    hint: 'ui.columnsPanel.valuesHint',
-  },
-  {
-    key: 'pivotCols',
-    zone: 'pivot',
-    label: 'ui.columnsPanel.columnLabels',
-    hint: 'ui.columnsPanel.columnLabelsHint',
-  },
-] as const satisfies ReadonlyArray<{
-  key: ZoneKey
-  zone: string
-  label: LatticeLocaleKey
-  hint: LatticeLocaleKey
-}>
-
-/** Alt and a letter adds the item to a zone. The code is checked: macOS changes the Alt key. */
-const ZONE_KEYS: Record<string, ZoneKey> = {
-  g: 'rowGroupCols',
-  v: 'valueCols',
-  p: 'pivotCols',
-}
-const zoneKey = (event: KeyboardEvent): ZoneKey | undefined =>
-  event.altKey
-    ? (ZONE_KEYS[event.code.replace(/^Key/, '').toLowerCase()] ??
-      ZONE_KEYS[event.key.toLowerCase()])
-    : undefined
-
 const DRAG_TYPE = 'application/x-lattice-column'
 
-/** The "show values as" modes of a value. The empty value is no calculation. */
-const SHOW_AS = [
-  ['', 'ui.columnsPanel.noCalculation'],
-  ['percentOfGrandTotal', 'ui.columnsPanel.percentOfGrandTotal'],
-  ['percentOfRowTotal', 'ui.columnsPanel.percentOfRowTotal'],
-  ['percentOfColumnTotal', 'ui.columnsPanel.percentOfColumnTotal'],
-] as const satisfies ReadonlyArray<readonly [UiShowValuesAs | '', LatticeLocaleKey]>
+/** The arrow keys that move a node or a chip one place. */
+const STEPS = new Map<string, 1 | -1>([
+  ['ArrowDown', 1],
+  ['ArrowUp', -1],
+])
+
+/** The item that each key of the tree gives the focus to. */
+const FOCUS_KEYS = new Map<string, (items: TreeNode[], at: number) => TreeNode | undefined>([
+  ['ArrowDown', (items, at) => items[at + 1]],
+  ['ArrowUp', (items, at) => items[at - 1]],
+  ['Home', items => items[0]],
+  ['End', items => items.at(-1)],
+])
 
 /** The state of the Joinery checkbox that shows the `aria-checked` of an item. */
 const checkState = (checked: string): CheckedState =>
@@ -115,31 +80,13 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
     return this.args.table.getAllLeafColumns().map(c => c.id)
   }
 
-  /** The tree, with the siblings in the column order. */
   @cached get roots(): TreeNode[] {
-    const order = this.leafOrder
-    const build = (column: UiColumn, level: number, parent?: TreeNode): TreeNode => {
-      const node: TreeNode = { column, level, parent, children: [], leaves: [] }
-      node.children = column.columns.map(c => build(c, level + 1, node))
-      node.children.sort((a, b) => order.indexOf(a.leaves[0]!) - order.indexOf(b.leaves[0]!))
-      node.leaves = node.children.length ? node.children.flatMap(c => c.leaves) : [column.id]
-      return node
-    }
-    const roots = this.args.table.getAllColumns().map(c => build(c, 1))
-    return roots.sort((a, b) => order.indexOf(a.leaves[0]!) - order.indexOf(b.leaves[0]!))
+    return columnTree(this.args.table.getAllColumns(), this.leafOrder)
   }
 
   /** The items that show: the children of collapsed groups are left out. */
   @cached get items(): TreeNode[] {
-    const out: TreeNode[] = []
-    const walk = (nodes: TreeNode[]) => {
-      for (const n of nodes) {
-        out.push(n)
-        if (!this.collapsed.has(n.column.id)) walk(n.children)
-      }
-    }
-    walk(this.roots)
-    return out
+    return openNodes(this.roots, this.collapsed)
   }
 
   get rows() {
@@ -170,80 +117,37 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
   get zones() {
     const state = this.state
     const l = this.l
-    return ZONES.filter(z => z.key === 'rowGroupCols' || this.hasPivot).map(z => ({
-      ...z,
-      label: l.t(z.label),
-      hint: l.t(z.hint),
-      chips: state[z.key].map((vo: ValueColumnVO) => ({
-        id: vo.id,
-        vo,
-        aggFunc: vo.aggFunc ?? 'sum',
-        showAsValue: vo.showAs ?? '',
-        showAs: SHOW_AS.map(([value, key]) => ({ value, label: l.t(key) })),
-      })),
-      isValues: z.key === 'valueCols',
-    }))
+    return ZONES.filter(z => z.key === 'rowGroupCols' || this.hasPivot).map(z =>
+      zoneView(z, state, l),
+    )
   }
 
-  readonly aggregateFns = AGGREGATE_FNS
-
-  private write(next: PivotState) {
+  /** Writes a new state. Undefined is no change. */
+  private write(next: PivotState | undefined) {
+    if (!next) return
     if (this.args.pivot === undefined) applyPivotState(this.args.table, next)
     this.args.onPivotChange?.(next)
   }
 
-  /** Adds a leaf column to a zone. A value aggregates with `sum` at first. */
+  /** Adds a leaf column to a zone. */
   private addTo(key: ZoneKey, node: TreeNode) {
     if (node.children.length) return
-    const state = this.state
-    if (state[key].some(vo => vo.id === node.column.id)) return
-    const vo: ColumnVO = columnVO(node.column)
-    if (key === 'valueCols') vo.aggFunc = 'sum'
-    this.write({ ...state, [key]: [...state[key], vo] })
+    this.write(withColumn(this.state, key, columnVO(node.column)))
   }
 
-  remove = (key: ZoneKey, vo: ColumnVO) => {
-    const state = this.state
-    this.write({ ...state, [key]: state[key].filter(c => c.id !== vo.id) })
-  }
+  remove = (key: ZoneKey, vo: ColumnVO) => this.write(withoutColumn(this.state, key, vo.id))
 
-  setAggregate = (vo: ColumnVO, aggFunc: string) => {
-    const state = this.state
-    this.write({
-      ...state,
-      valueCols: state.valueCols.map(c => (c.id === vo.id ? { ...c, aggFunc } : c)),
-    })
-  }
+  setAggregate = (vo: ColumnVO, aggFunc: string) =>
+    this.write(withAggregate(this.state, vo.id, aggFunc))
 
-  setShowAs = (vo: ColumnVO, mode: string) => {
-    const value = mode as UiShowValuesAs | ''
-    const state = this.state
-    this.write({
-      ...state,
-      valueCols: state.valueCols.map(c => {
-        if (c.id !== vo.id) return c
-        const next: ValueColumnVO = { ...c }
-        // No calculation: the key is not in the state.
-        if (value) next.showAs = value
-        else delete next.showAs
-        return next
-      }),
-    })
-  }
+  setShowAs = (vo: ColumnVO, mode: string) => this.write(withShowAs(this.state, vo.id, mode))
 
   /** Alt+ArrowUp and Alt+ArrowDown move a chip in its zone. A select keeps its own keys. */
   onChipKeyDown = (key: ZoneKey, vo: ColumnVO, event: KeyboardEvent) => {
-    const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+    const delta = STEPS.get(event.key)
     if (!event.altKey || !delta || (event.target as Element).tagName === 'SELECT') return
     event.preventDefault()
-    const state = this.state
-    const list = [...state[key]]
-    const at = list.findIndex(c => c.id === vo.id)
-    const to = at + delta
-    if (to >= 0 && to < list.length) {
-      list.splice(to, 0, ...list.splice(at, 1))
-      this.write({ ...state, [key]: list })
-    }
+    this.write(withMoved(this.state, key, vo.id, delta))
     // The zones render again: find the chip from the panel, after the render.
     const panel = (event.currentTarget as Element).closest('.lt-columns-panel')!
     const zone = ZONES.find(z => z.key === key)!.zone
@@ -264,7 +168,8 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
 
   private checked(node: TreeNode): 'true' | 'false' | 'mixed' {
     const visible = node.leaves.filter(id => this.leafColumn(id)?.getIsVisible?.() ?? true).length
-    return visible === 0 ? 'false' : visible === node.leaves.length ? 'true' : 'mixed'
+    if (visible === 0) return 'false'
+    return visible === node.leaves.length ? 'true' : 'mixed'
   }
 
   private toggle(node: TreeNode) {
@@ -274,11 +179,8 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
 
   /** Moves the leaves of `node` before (or after) the leaves of `target`. */
   private move(node: TreeNode, target: TreeNode, after: boolean) {
-    if (node === target || target.leaves.some(id => node.leaves.includes(id))) return
-    const rest = this.leafOrder.filter(id => !node.leaves.includes(id))
-    const anchor = after ? target.leaves[target.leaves.length - 1]! : target.leaves[0]!
-    rest.splice(rest.indexOf(anchor) + (after ? 1 : 0), 0, ...node.leaves)
-    this.args.table.setColumnOrder?.(rest)
+    const order = movedOrder(this.leafOrder, node, target, after)
+    if (order) this.args.table.setColumnOrder?.(order)
   }
 
   private focus(tree: Element, id: string) {
@@ -297,45 +199,62 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
 
   onKeyDown = (node: TreeNode, event: KeyboardEvent) => {
     const tree = (event.currentTarget as Element).closest('[role="tree"]')!
-    const items = this.items
-    const id = node.column.id
-    const index = items.findIndex(n => n.column.id === id)
-    const siblings = node.parent ? node.parent.children : this.roots
-    const at = siblings.findIndex(n => n.column.id === id)
-    let handled = true
+    if (
+      this.addKey(node, event) ||
+      this.moveKey(tree, node, event) ||
+      this.treeKey(tree, node, event)
+    )
+      event.preventDefault()
+  }
+
+  /** Alt and the letter of a zone add the column to it. True when the key is one of them. */
+  private addKey(node: TreeNode, event: KeyboardEvent): boolean {
     const zone = zoneKey(event)
-    if (zone) {
-      if (zone === 'rowGroupCols' || this.hasPivot) this.addTo(zone, node)
-    } else if (event.altKey && event.key === 'ArrowDown') {
-      const next = siblings[at + 1]
-      if (next) this.move(node, next, true)
-      this.focus(tree, id)
-    } else if (event.altKey && event.key === 'ArrowUp') {
-      const prev = siblings[at - 1]
-      if (prev) this.move(node, prev, false)
-      this.focus(tree, id)
-    } else if (event.key === 'ArrowDown') {
-      const next = items[index + 1]
-      if (next) this.focus(tree, next.column.id)
-    } else if (event.key === 'ArrowUp') {
-      const prev = items[index - 1]
-      if (prev) this.focus(tree, prev.column.id)
-    } else if (event.key === 'Home') {
-      this.focus(tree, items[0]!.column.id)
-    } else if (event.key === 'End') {
-      this.focus(tree, items[items.length - 1]!.column.id)
-    } else if (event.key === 'ArrowRight' && node.children.length) {
-      if (this.collapsed.has(id)) this.setCollapsed(id, false)
-      else this.focus(tree, node.children[0]!.column.id)
-    } else if (event.key === 'ArrowLeft') {
-      if (node.children.length && !this.collapsed.has(id)) this.setCollapsed(id, true)
-      else if (node.parent) this.focus(tree, node.parent.column.id)
-    } else if (event.key === ' ' || event.key === 'Enter') {
-      this.toggle(node)
-    } else {
-      handled = false
+    if (zone && (zone === 'rowGroupCols' || this.hasPivot)) this.addTo(zone, node)
+    return zone !== undefined
+  }
+
+  /** Alt+ArrowUp and Alt+ArrowDown move the item over its sibling. */
+  private moveKey(tree: Element, node: TreeNode, event: KeyboardEvent): boolean {
+    const step = event.altKey ? STEPS.get(event.key) : undefined
+    if (!step) return false
+    const siblings = node.parent ? node.parent.children : this.roots
+    const target = siblings[siblings.findIndex(n => n.column.id === node.column.id) + step]
+    if (target) this.move(node, target, step === 1)
+    this.focus(tree, node.column.id)
+    return true
+  }
+
+  /** The keys of the APG tree pattern. */
+  private treeKey(tree: Element, node: TreeNode, event: KeyboardEvent): boolean {
+    const items = this.items
+    const at = items.findIndex(n => n.column.id === node.column.id)
+    const focus = (target: TreeNode | undefined) => target && this.focus(tree, target.column.id)
+    const target = FOCUS_KEYS.get(event.key)
+    if (target) {
+      focus(target(items, at))
+      return true
     }
-    if (handled) event.preventDefault()
+    switch (event.key) {
+      case 'ArrowRight':
+        if (this.isCollapsed(node)) this.setCollapsed(node.column.id, false)
+        else focus(node.children[0])
+        return node.children.length > 0
+      case 'ArrowLeft':
+        if (node.children.length && !this.isCollapsed(node)) this.setCollapsed(node.column.id, true)
+        else focus(node.parent)
+        return true
+      case ' ':
+      case 'Enter':
+        this.toggle(node)
+        return true
+      default:
+        return false
+    }
+  }
+
+  private isCollapsed(node: TreeNode) {
+    return node.children.length > 0 && this.collapsed.has(node.column.id)
   }
 
   private setCollapsed(id: string, collapsed: boolean) {
@@ -428,49 +347,15 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
         >
           <span class='lt-drop-zone-title' aria-hidden='true'>{{zone.label}}</span>
           {{#each zone.chips key='id' as |chip|}}
-            <span
-              class='lt-drop-chip'
-              role='group'
-              aria-label={{chip.vo.displayName}}
-              tabindex='0'
-              aria-keyshortcuts='Alt+ArrowUp Alt+ArrowDown'
-              data-chip-id={{chip.id}}
-              {{asBadge variant='secondary'}}
+            <ZoneChip
+              @chip={{chip}}
+              @isValue={{zone.isValues}}
+              @l={{this.l}}
+              @onAggregate={{this.setAggregate}}
+              @onShowAs={{this.setShowAs}}
+              @onRemove={{partial this.remove zone.key}}
               {{on 'keydown' (partial this.onChipKeyDown zone.key chip.vo)}}
-            >
-              {{chip.vo.displayName}}
-              {{#if zone.isValues}}
-                <NativeSelect
-                  @size='sm'
-                  @value={{chip.aggFunc}}
-                  @onValueChange={{partial this.setAggregate chip.vo}}
-                  aria-label={{this.l.t 'ui.columnsPanel.aggregateOf' column=chip.vo.displayName}}
-                  as |s|
-                >
-                  {{#each this.aggregateFns as |aggFn|}}
-                    <s.Option @value={{aggFn}}>{{aggFn}}</s.Option>
-                  {{/each}}
-                </NativeSelect>
-                <NativeSelect
-                  @size='sm'
-                  @value={{chip.showAsValue}}
-                  @onValueChange={{partial this.setShowAs chip.vo}}
-                  aria-label={{this.l.t 'ui.columnsPanel.showAs' column=chip.vo.displayName}}
-                  as |s|
-                >
-                  {{#each chip.showAs as |m|}}
-                    <s.Option @value={{m.value}}>{{m.label}}</s.Option>
-                  {{/each}}
-                </NativeSelect>
-              {{/if}}
-              <Button
-                @variant='ghost'
-                @size='icon-xs'
-                type='button'
-                aria-label={{this.l.t 'ui.columnsPanel.remove' column=chip.vo.displayName}}
-                {{on 'click' (partial this.remove zone.key chip.vo)}}
-              ><Icon @icon={{X}} /></Button>
-            </span>
+            />
           {{else}}
             <span class='lt-drop-zone-hint'>{{zone.hint}}</span>
           {{/each}}
