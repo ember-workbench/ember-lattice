@@ -16,6 +16,7 @@ import type { SignatureOf } from './types.ts'
 
 type Signature = SignatureOf<LatticeSheetDefinitions['LatticeSheet']>
 type SheetSpec = Signature['Args']['props']['sheets'][number]
+type CellSpec = SheetSpec['cells'][number]
 
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
 
@@ -26,36 +27,50 @@ interface Placed {
   formula?: string
 }
 
+/** The row and the column of an A1 ref, or undefined when it is not a cell of the sheet. */
+function placeOf(spec: SheetSpec, ref: string) {
+  const at = parseA1(ref)?.start
+  if (at?.row === undefined || at.col === undefined) return undefined
+  if (at.row >= spec.rows || at.col >= spec.cols) return undefined
+  return { row: `r${at.row + 1}`, col: `c${at.col + 1}` }
+}
+
+/** The cell to load, or undefined for a cell with no content. The engine gets a formula later. */
+function cellData(
+  cell: CellSpec,
+  place: { row: string; col: string },
+): WorkbookCellData | undefined {
+  const { value, formula, format } = cell
+  if (formula === undefined && value === undefined && format === undefined) return undefined
+  return {
+    ...place,
+    ...(formula === undefined && value !== undefined && { value }),
+    ...(format !== undefined && { format }),
+  }
+}
+
 /** The workbook doc of the spec, and the formulas to enter after the load (in A1 form). */
 export function toWorkbook(sheets: readonly SheetSpec[]) {
   const formulas: Placed[] = []
   const dropped: string[] = []
+  const cellsOf = (spec: SheetSpec, id: string) => {
+    const cells: WorkbookCellData[] = []
+    for (const cell of spec.cells) {
+      const place = placeOf(spec, cell.ref)
+      if (!place) {
+        dropped.push(`${spec.name}!${cell.ref}`)
+        continue
+      }
+      if (cell.formula !== undefined) formulas.push({ sheet: id, ...place, formula: cell.formula })
+      const data = cellData(cell, place)
+      if (data) cells.push(data)
+    }
+    return cells
+  }
   const doc: WorkbookDoc = {
     sheets: sheets.map((spec, s) => {
       const id = `s${s + 1}`
-      const cells: WorkbookCellData[] = []
-      for (const cell of spec.cells) {
-        const at = parseA1(cell.ref)?.start
-        if (
-          at?.row === undefined ||
-          at.col === undefined ||
-          at.row >= spec.rows ||
-          at.col >= spec.cols
-        ) {
-          dropped.push(`${spec.name}!${cell.ref}`)
-          continue
-        }
-        const place = { sheet: id, row: `r${at.row + 1}`, col: `c${at.col + 1}` }
-        if (cell.formula !== undefined) formulas.push({ ...place, formula: cell.formula })
-        if (cell.formula !== undefined || cell.value !== undefined || cell.format !== undefined) {
-          cells.push({
-            row: place.row,
-            col: place.col,
-            ...(cell.formula === undefined && cell.value !== undefined && { value: cell.value }),
-            ...(cell.format !== undefined && { format: cell.format }),
-          })
-        }
-      }
+      const cells = cellsOf(spec, id)
       return { id, name: spec.name, rows: ids('r', spec.rows), cols: ids('c', spec.cols), cells }
     }),
   }

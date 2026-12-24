@@ -5,6 +5,18 @@ import { z } from 'zod'
 /** An A1 cell ref, such as `B12`. */
 export const A1_CELL = /^[A-Za-z]{1,3}[1-9]\d{0,6}$/
 
+const cellSchema = () =>
+  z.strictObject({
+    ref: z.string().regex(A1_CELL).describe('The A1 ref of the cell, such as B2.'),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+    formula: z
+      .string()
+      .startsWith('=')
+      .optional()
+      .describe('A formula in A1 form, such as "=A2*2".'),
+    format: z.string().optional().describe('An Excel number format, such as "#,##0.00".'),
+  })
+
 /** The catalog definition of the Lattice sheet: `@ember-lattice/marquetry/sheet`. */
 export function latticeSheetDefinitions() {
   return {
@@ -19,21 +31,7 @@ export function latticeSheetDefinitions() {
               name: z.string().min(1),
               rows: z.number().int().min(1).max(10_000).describe('The number of rows.'),
               cols: z.number().int().min(1).max(200).describe('The number of columns.'),
-              cells: z.array(
-                z.strictObject({
-                  ref: z.string().regex(A1_CELL).describe('The A1 ref of the cell, such as B2.'),
-                  value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
-                  formula: z
-                    .string()
-                    .startsWith('=')
-                    .optional()
-                    .describe('A formula in A1 form, such as "=A2*2".'),
-                  format: z
-                    .string()
-                    .optional()
-                    .describe('An Excel number format, such as "#,##0.00".'),
-                }),
-              ),
+              cells: z.array(cellSchema()),
             }),
           )
           .min(1),
