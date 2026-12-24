@@ -63,33 +63,46 @@ function cellPart(abs1: string, col: string, abs2: string, row: string): A1Part 
   return { col: c, row: r, colAbs: abs1 === '$', rowAbs: abs2 === '$' }
 }
 
+type Ends = Pick<A1Ref, 'start' | 'end'>
+
+/** `[abs1, col, abs2, row]` of the start, then of the end. The end has no `col` in a cell ref. */
+function cellEnds(g: string[]): Ends | undefined {
+  const start = cellPart(g[0]!, g[1]!, g[2]!, g[3]!)
+  if (!start) return undefined
+  if (!g[5]) return { start }
+  const end = cellPart(g[4]!, g[5], g[6]!, g[7]!)
+  return end && { start, end }
+}
+
+/** `[abs, col, abs, col]`: whole columns. */
+function colEnds(g: string[]): Ends | undefined {
+  const a = columnIndex(g[1]!)
+  const b = columnIndex(g[3]!)
+  if (a < 0 || b < 0) return undefined
+  return {
+    start: { col: a, colAbs: g[0] === '$', rowAbs: false },
+    end: { col: b, colAbs: g[2] === '$', rowAbs: false },
+  }
+}
+
+/** `[abs, row, abs, row]`: whole rows. */
+function rowEnds(g: string[]): Ends | undefined {
+  const a = Number(g[1]) - 1
+  const b = Number(g[3]) - 1
+  if (a < 0 || b < 0 || a >= MAX_ROWS || b >= MAX_ROWS) return undefined
+  return {
+    start: { row: a, rowAbs: g[0] === '$', colAbs: false },
+    end: { row: b, rowAbs: g[2] === '$', colAbs: false },
+  }
+}
+
 /** Reads a match of `REF_SOURCE`. Gives undefined when an index is out of the sheet. */
 export function refFromMatch(m: RegExpExecArray | RegExpMatchArray): A1Ref | undefined {
   const g = m.slice(1).map(v => v ?? '')
   const sheet = g[0] ? g[0].replace(/''/g, "'") : g[1] || undefined
-  let start: A1Part | undefined
-  let end: A1Part | undefined
-  if (g[3]) {
-    start = cellPart(g[2]!, g[3], g[4]!, g[5]!)
-    end = g[7] ? cellPart(g[6]!, g[7], g[8]!, g[9]!) : undefined
-    if (g[7] && !end) return undefined
-  } else if (g[11]) {
-    const a = columnIndex(g[11])
-    const b = columnIndex(g[13]!)
-    if (a < 0 || b < 0) return undefined
-    start = { col: a, colAbs: g[10] === '$', rowAbs: false }
-    end = { col: b, colAbs: g[12] === '$', rowAbs: false }
-  } else {
-    const a = Number(g[15]) - 1
-    const b = Number(g[17]) - 1
-    if (a < 0 || b < 0 || a >= MAX_ROWS || b >= MAX_ROWS) return undefined
-    start = { row: a, rowAbs: g[14] === '$', colAbs: false }
-    end = { row: b, rowAbs: g[16] === '$', colAbs: false }
-  }
-  if (!start) return undefined
-  const ref: A1Ref = { start }
-  if (sheet !== undefined) ref.sheet = sheet
-  if (end) ref.end = end
+  const rest = g[11] ? colEnds(g.slice(10)) : rowEnds(g.slice(14))
+  const ref: A1Ref | undefined = g[3] ? cellEnds(g.slice(2)) : rest
+  if (ref && sheet !== undefined) ref.sheet = sheet
   return ref
 }
 

@@ -9,6 +9,42 @@ const NAME = new RegExp(
   'g',
 )
 
+/** The index after the string literal at `i`, or after the formula when the string has no end. */
+function stringEnd(formula: string, i: number): number {
+  let j = i + 1
+  while (j < formula.length) {
+    if (formula[j] !== '"') j++
+    else if (formula[j + 1] === '"') j += 2
+    else return j + 1
+  }
+  return j
+}
+
+/** The index after the name at `i`, so that `ABCD1` or `Tax2` is never read in part. */
+function wordEnd(formula: string, i: number): number {
+  let j = i + 1
+  if (WORD.test(formula[i]!)) while (j < formula.length && WORD.test(formula[j]!)) j++
+  return j
+}
+
+function isTokenStart(formula: string, i: number): boolean {
+  if (i === 0) return formula[0] !== '"'
+  const prev = formula[i - 1]!
+  return formula[i] !== '"' && !WORD.test(prev) && !"']}".includes(prev)
+}
+
+function readRef<T>(
+  formula: string,
+  i: number,
+  pattern: RegExp,
+  read: (m: RegExpExecArray) => T | undefined,
+) {
+  pattern.lastIndex = i
+  const m = pattern.exec(formula)
+  const ref = m ? read(m) : undefined
+  return m && ref !== undefined ? { kind: 'ref' as const, text: m[0], ref } : undefined
+}
+
 /**
  * Splits a formula into text and ref tokens. The tokens join back to the input. Refs are found
  * only at a token start and never in a string literal. `read` turns a match of `pattern` into a
@@ -28,32 +64,16 @@ export function scanWith<T>(
   }
   while (i < formula.length) {
     const ch = formula[i]!
-    if (ch === '"') {
-      let j = i + 1
-      while (j < formula.length && !(formula[j] === '"' && formula[j + 1] !== '"')) {
-        j += formula[j] === '"' ? 2 : 1
-      }
-      text += formula.slice(i, j + 1)
-      i = j + 1
+    const token = isTokenStart(formula, i) ? readRef(formula, i, pattern, read) : undefined
+    if (token) {
+      flush()
+      tokens.push(token)
+      i += token.text.length
       continue
     }
-    const prev = formula[i - 1] ?? ''
-    if (!WORD.test(prev) && prev !== "'" && prev !== ']' && prev !== '}') {
-      pattern.lastIndex = i
-      const m = pattern.exec(formula)
-      const ref = m ? read(m) : undefined
-      if (m && ref !== undefined) {
-        flush()
-        tokens.push({ kind: 'ref', text: m[0], ref })
-        i += m[0].length
-        continue
-      }
-    }
-    // Skip the rest of a name, so that `ABCD1` or `Tax2` is never read in part.
-    let j = i + 1
-    if (WORD.test(ch)) while (j < formula.length && WORD.test(formula[j]!)) j++
-    text += formula.slice(i, j)
-    i = j
+    const end = ch === '"' ? stringEnd(formula, i) : wordEnd(formula, i)
+    text += formula.slice(i, end)
+    i = end
   }
   flush()
   return tokens

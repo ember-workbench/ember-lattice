@@ -71,22 +71,26 @@ function kind(text: string): 'cell' | 'row' | 'col' {
   return text.startsWith('R') ? 'row' : 'col'
 }
 
+/** The ends of a ref, or undefined when one is outside the sheet. */
+function readEnds(m: RegExpExecArray, texts: string[], base: CellIndex): A1Ref | undefined {
+  const [first, second] = texts
+  const startKind = kind(first!)
+  const start = readPart([...m.slice(3, 3 + PART_GROUPS), startKind], base)
+  if (!start) return undefined
+  if (second === undefined) {
+    // A lone `R2` or `C3` is a whole row or column: A1 writes it as `2:2` or `C:C`.
+    return startKind === 'cell' ? { start } : { start, end: start }
+  }
+  const end = readPart([...m.slice(3 + PART_GROUPS, 3 + 2 * PART_GROUPS), kind(second)], base)
+  return end && { start, end }
+}
+
 /** Converts the R1C1 refs of a formula to A1, relative to the cell at `base`. */
 export function fromR1C1(formula: string, base: CellIndex): string {
   return scanWith(formula, R1C1, m => {
     const sheet = m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2]
     const body = m[0].slice(m[0].lastIndexOf('!') + 1)
-    const [first, second] = body.split(':')
-    const start = readPart([...m.slice(3, 3 + PART_GROUPS), kind(first!)], base)
-    // A lone `R2` or `C3` is a whole row or column: A1 writes it as `2:2` or `C:C`.
-    const end =
-      second === undefined
-        ? kind(first!) === 'cell'
-          ? undefined
-          : start
-        : readPart([...m.slice(3 + PART_GROUPS, 3 + 2 * PART_GROUPS), kind(second)], base)
-    const ref: A1Ref | undefined =
-      start && (second === undefined || end) ? { start, ...(end ? { end } : {}) } : undefined
+    const ref = readEnds(m, body.split(':'), base)
     if (ref && sheet !== undefined) ref.sheet = sheet
     return ref ? printA1(ref) : '#REF!'
   })
