@@ -2159,7 +2159,8 @@ export default class LatticeGrid<T = unknown>
       const box = this.cellElement(position)?.getBoundingClientRect()
       x = box?.left ?? 0
       y = box?.bottom ?? 0
-    } else if (this.activeCell.row !== position.row || this.activeCell.col !== position.col) {
+    } else if (!this.inSelection(position)) {
+      // Outside the ranges, the cell of the menu is the selection. In a range, the range stays.
       this._active = position
       this.focusSelection(position)
     }
@@ -2414,6 +2415,11 @@ export default class LatticeGrid<T = unknown>
     // shortcut: no fill handle with `@rowModel`; the fill grows an engine range.
     if (!this.args.editing || !this.engineRanges) return false
     const range = this.selection[this.selection.length - 1]
+  private inSelection({ row, col }: CellPosition) {
+    const index = row - this.headerRowCount - 1
+    return this.selection.some(range => inRange(range, index, col - 1))
+  }
+
     return range?.maxRowIndex === index && range.maxColumnIndex === ariaCol - 1
   }
 
