@@ -17,6 +17,7 @@ import type {
   CellStyle,
   CellValue,
   FormulaEngine,
+  IdRef,
   RefContext,
   SheetOp,
 } from '@ember-lattice/formula'
@@ -50,6 +51,9 @@ const ENGINE_OPS = new Set<string>([
   'renameSheet',
 ])
 
+/** The most cells of one range that a formula rule reads for tracking. */
+const READ_LIMIT = 1000
+
 const isEngineOp = (op: WorkbookOp): op is SheetOp => ENGINE_OPS.has(op.type)
 
 const sameArea = (a: Area, b: Area) =>
@@ -57,6 +61,15 @@ const sameArea = (a: Area, b: Area) =>
   a.start.col === b.start.col &&
   a.end.row === b.end.row &&
   a.end.col === b.end.col
+
+/** The cells of a ref. A ref to whole columns or rows has no row or no column. */
+function areaOf(sheet: Sheet, ref: IdRef): Area {
+  const end = ref.end ?? ref.start
+  return {
+    start: { row: ref.start.row ?? sheet.rows[0] ?? '', col: ref.start.col ?? sheet.cols[0] ?? '' },
+    end: { row: end.row ?? sheet.rows.at(-1) ?? '', col: end.col ?? sheet.cols.at(-1) ?? '' },
+  }
+}
 
 /** Reads typed text: a formula, a number, a boolean or text. */
 function parseInput(text: string): { value?: CellValue; formula?: string } {
@@ -325,6 +338,27 @@ export class Workbook {
         const range = shrink(item.range)
         return range ? [{ ...item, range }] : []
       })
+    // The formula of a rule is for the top-left cell of its range, so it moves with that cell.
+    const moved = (range: Area, formula: string) => {
+      const start = shrink(range)?.start ?? range.start
+      return this.#formulaAt(sheet, range, formula, start.row, start.col)
+    }
+    for (const s of this.sheets) {
+      const text = (range: Area, formula: string) =>
+        shrinkDeleted(s === sheet ? moved(range, formula) : formula, s.id, ctx, deletion)
+      if (s.rules.some(r => r.kind === 'formula')) {
+        s.rules = s.rules.map(r =>
+          r.kind === 'formula' ? { ...r, formula: text(r.range, r.formula) } : r,
+        )
+      }
+      if (s.validations.some(v => v.rule.kind === 'formula')) {
+        s.validations = s.validations.map(v =>
+          v.rule.kind === 'formula'
+            ? { ...v, rule: { ...v.rule, formula: text(v.range, v.rule.formula) } }
+            : v,
+        )
+      }
+    }
     sheet.merges = sheet.merges.flatMap(m => shrink(m) ?? [])
     sheet.rules = shrinkAll(sheet.rules)
     sheet.validations = shrinkAll(sheet.validations)
@@ -420,8 +454,16 @@ export class Workbook {
     const sheet = this.sheet(sheetId)
     const value = sheet.cell(row, col)?.computed
     const out: ConditionalResult = {}
-    for (const rule of sheet.rules) {
-      if (!sheet.contains(rule.range, row, col)) continue
+    const rules = sheet.rules.filter(rule => sheet.contains(rule.range, row, col))
+    // All the tracked reads are before the first `await`: a read after it does not count.
+    const formulas = new Map<ConditionalRule, string>()
+    for (const rule of rules) {
+      if (rule.kind !== 'formula') continue
+      const formula = this.#formulaAt(sheet, rule.range, rule.formula, row, col)
+      this.#readRefs(sheet, formula)
+      formulas.set(rule, formula)
+    }
+    for (const rule of rules) {
       if (rule.kind === 'colorScale' || rule.kind === 'dataBar') {
         if (!isNumber(value)) continue
         const t = this.#position(sheet, rule, value)
@@ -431,11 +473,28 @@ export class Workbook {
         } else out.fill = mix(rule.min, rule.max, t)
         continue
       }
-      if (await this.#ruleMatches(sheet, rule, value, row, col)) {
+      if (await this.#ruleMatches(sheet, rule, value, formulas.get(rule))) {
         out.style = { ...out.style, ...rule.style }
       }
     }
     return out
+  }
+
+  /**
+   * Reads the cells of a formula, so a tracked reader runs again when one of them changes.
+   * shortcut: only the first `READ_LIMIT` cells of a range. Each visible cell reads its own refs.
+   */
+  #readRefs(sheet: Sheet, formula: string) {
+    for (const t of scanStored(formula)) {
+      if (t.kind !== 'ref') continue
+      const target = this.sheets.find(s => s.id === (t.ref.sheet ?? sheet.id))
+      if (!target) continue
+      let left = READ_LIMIT
+      for (const [row, col] of target.cellsOf(areaOf(target, t.ref))) {
+        if (left-- === 0) break
+        void target.cell(row, col)?.computed
+      }
+    }
   }
 
   /** Where a value is between the minimum and the maximum of the rule range, from 0 to 1. */
@@ -443,8 +502,9 @@ export class Workbook {
     const values = [...sheet.cellsOf(rule.range)]
       .map(([r, c]) => sheet.cell(r, c)?.computed)
       .filter(isNumber)
-    const min = Math.min(...values)
-    const max = Math.max(...values)
+    // Not `Math.min(...values)`: a large range has more values than a call can have arguments.
+    const min = values.reduce((a, b) => Math.min(a, b))
+    const max = values.reduce((a, b) => Math.max(a, b))
     return max === min ? 1 : (value - min) / (max - min)
   }
 
@@ -452,11 +512,9 @@ export class Workbook {
     sheet: Sheet,
     rule: Extract<ConditionalRule, { style: CellStyle }>,
     value: CellValue | undefined,
-    row: string,
-    col: string,
+    formula = '',
   ): Promise<boolean> {
     if (rule.kind === 'formula') {
-      const formula = this.#formulaAt(sheet, rule.range, rule.formula, row, col)
       return (await this.engine.evaluate(sheet.id, formula)) === true
     }
     if (!isNumber(value) && !isString(value)) return false
@@ -548,6 +606,8 @@ export class Workbook {
       const rowIndex = new Map(sheet.rows.map((id, i) => [id, i]))
       const colIndex = new Map(sheet.cols.map((id, i) => [id, i]))
       const hits = [...sheet.entries()]
+        // The engine can report a value for a cell that is gone in the meantime.
+        .filter(([row, col]) => rowIndex.has(row) && colIndex.has(col))
         .filter(([row, col]) =>
           norm(this.#searchText(sheet, row, col, !!options.formulas)).includes(q),
         )

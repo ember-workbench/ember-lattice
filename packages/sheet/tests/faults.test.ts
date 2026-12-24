@@ -1,3 +1,4 @@
+import { createCache, getValue } from '@glimmer/tracking/primitives/cache'
 import { describe, expect, it } from 'vitest'
 import { FakeEngine } from './fake-engine.ts'
 import { Workbook } from '../src/index.ts'
@@ -93,5 +94,110 @@ describe('Workbook: styles and names', () => {
     expect(book.nameText('constructor')).toBeUndefined()
     await book.defineName('__proto__', 'Main!$A$1')
     expect(book.nameText('__proto__')).toBe('Main!$A$1')
+  })
+})
+
+describe('Workbook: conditional formats', () => {
+  const rule = (formula: string): ConditionalRule => ({
+    id: 'f',
+    kind: 'formula',
+    formula,
+    range: area('r1', 'c1', 'r4'),
+    style: { bold: true },
+  })
+
+  it('moves the formula of a rule when its first row goes', async () => {
+    const { book, engine } = await setup()
+    await book.apply([
+      { type: 'addRule', sheet: 's1', rule: rule('={{$c2,r1}}>SUM({{$c1,$r1:$c1,$r4}})') },
+      { type: 'deleteRows', sheet: 's1', ids: ['r1'] },
+    ])
+    await book.conditionalFormat('s1', 'r3', 'c1')
+    expect(engine.evaluated.at(-1)).toEqual(['s1', '={{$c2,r3}}>SUM({{$c1,$r2:$c1,$r4}})'])
+  })
+
+  it('shrinks a range on another sheet in a rule and in a validation', async () => {
+    const { book } = await setup()
+    const formula = '=SUM({{s2!$c1,$r1:$c1,$r4}})>1'
+    await book.apply([
+      { type: 'addRule', sheet: 's1', rule: rule(formula) },
+      {
+        type: 'addValidation',
+        sheet: 's1',
+        validation: { id: 'v', range: area('r1', 'c1'), rule: { kind: 'formula', formula } },
+      },
+      { type: 'deleteRows', sheet: 's2', ids: ['r4'] },
+    ])
+    const shrunk = { formula: '=SUM({{s2!$c1,$r1:$c1,$r3}})>1' }
+    const { rules, validations } = book.sheet('s1')
+    expect(rules[0]).toMatchObject(shrunk)
+    expect(validations[0]!.rule).toMatchObject(shrunk)
+  })
+
+  it('gives a color scale over 200,000 cells', async () => {
+    const rows = Array.from({ length: 200_000 }, (_, i) => `r${i}`)
+    const cells = rows.map((row, i) => ({ row, col: 'c1', value: i }))
+    const { book } = await setup({
+      sheets: [
+        {
+          id: 's1',
+          name: 'Main',
+          rows,
+          cols: ['c1'],
+          cells,
+          rules: [
+            {
+              id: 'c',
+              kind: 'colorScale',
+              min: '#000000',
+              max: '#ffffff',
+              range: area('r0', 'c1', 'r199999'),
+            },
+          ],
+        },
+      ],
+    })
+    expect(await book.conditionalFormat('s1', 'r199999', 'c1')).toEqual({ fill: '#ffffff' })
+  })
+})
+
+describe('Workbook: find', () => {
+  it('does not give a cell of a row that is gone', async () => {
+    const { book, engine } = await setup()
+    // The engine reports a value that it read before the delete.
+    engine.next = [{ sheet: 's1', row: 'r1', col: 'c1', value: 'late' }]
+    await book.apply([{ type: 'deleteRows', sheet: 's1', ids: ['r1'] }])
+    expect(book.find('late')).toEqual([])
+  })
+})
+
+describe('Workbook: reads of a formula rule', () => {
+  it('reads again when a cell of the formula changes', async () => {
+    const { book } = await setup()
+    const rule = (id: string, formula: string): ConditionalRule => ({
+      id,
+      kind: 'formula',
+      formula,
+      range: area('r1', 'c1', 'r4'),
+      style: { bold: true },
+    })
+    await book.apply([
+      { type: 'addRule', sheet: 's1', rule: rule('a', '={{$c2,r1}}>5') },
+      { type: 'addRule', sheet: 's1', rule: rule('b', '=SUM({{s2!$c1,$r1:$c1,$r2}})>5') },
+    ])
+    let runs = 0
+    const reader = createCache(() => {
+      runs++
+      void book.conditionalFormat('s1', 'r3', 'c1')
+    })
+    const runsAfter = async (sheet: string, row: string, col: string) => {
+      await book.apply([{ type: 'setCell', sheet, row, col, value: runs }])
+      getValue(reader)
+      return runs
+    }
+    getValue(reader)
+    expect(await runsAfter('s1', 'r2', 'c2')).toBe(1)
+    expect(await runsAfter('s1', 'r3', 'c2')).toBe(2)
+    expect(await runsAfter('s2', 'r2', 'c1')).toBe(3)
   })
 })
