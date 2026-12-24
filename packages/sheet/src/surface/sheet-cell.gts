@@ -19,6 +19,8 @@ import { SheetRowRef } from './refs.ts'
 const COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|var\(--[a-z0-9-]+(,\s*(#[0-9a-f]{3,8}|[a-z]+))?\))$/i
 const safeColor = (value: string | undefined) => (value && COLOR.test(value) ? value : undefined)
 
+const ALIGN = new Set<string | undefined>(['left', 'center', 'right'])
+
 /** Black or white, whichever has more contrast on the color. */
 function textOn(color: string): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1]
@@ -42,7 +44,7 @@ function css(style: CellStyle | undefined): string[] {
   if (color) out.push(`color: ${color}`)
   const fill = safeColor(style.fill)
   if (fill) out.push(`background-color: ${fill}`)
-  if (style.align) out.push(`text-align: ${style.align}`)
+  if (ALIGN.has(style.align)) out.push(`text-align: ${style.align}`)
   if (style.wrap) out.push('white-space: normal')
   return out
 }

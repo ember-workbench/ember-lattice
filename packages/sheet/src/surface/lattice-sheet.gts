@@ -67,7 +67,7 @@ function callAt(text: string, caret: number): string | null {
   return null
 }
 
-export default class LatticeSheet extends Component<LatticeSheetSignature> {
+class SheetView extends Component<LatticeSheetSignature> {
   readonly id = guidFor(this)
   readonly surface = new SheetSurface(this.args.workbook, {
     collab: this.args.collab,
@@ -442,5 +442,30 @@ export default class LatticeSheet extends Component<LatticeSheetSignature> {
         aria-label={{this.l.t 'sheet.messages'}}
       >{{this.surface.message}}</div>
     </div>
+  </template>
+}
+
+/**
+ * The view of one workbook. Another `@workbook` gets a new view: the surface, the active cell and
+ * the draft belong to one workbook.
+ */
+export default class LatticeSheet extends Component<LatticeSheetSignature> {
+  get books() {
+    return [this.args.workbook]
+  }
+
+  <template>
+    {{#each this.books key='@identity' as |book|}}
+      <SheetView
+        @workbook={{book}}
+        @label={{@label}}
+        @editing={{@editing}}
+        @collab={{@collab}}
+        @rowHeight={{@rowHeight}}
+        @localeText={{@localeText}}
+        @locale={{@locale}}
+        ...attributes
+      />
+    {{/each}}
   </template>
 }

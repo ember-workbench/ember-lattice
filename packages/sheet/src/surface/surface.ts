@@ -135,7 +135,7 @@ export class SheetSurface {
   readonly rowHeight: number
   /** The locale text of the surface: the row header, new sheet names and messages. */
   readonly locale: () => LatticeLocale
-  @tracked sheetId: string
+  @tracked private selected: string
   @tracked active: GridCellRef | null = null
   @tracked peers: SheetPeer[] = []
   /** The last refused input, for the live region. */
@@ -169,7 +169,7 @@ export class SheetSurface {
     this.locale = options.locale ?? (() => latticeLocale(undefined))
     this.collab = options.collab
     this.rowHeight = options.rowHeight
-    this.sheetId = workbook.sheets[0]?.id ?? ''
+    this.selected = workbook.sheets[0]?.id ?? ''
     // The grid notifies during its own updates: read its state after them.
     this.#unsubscribe = this.stateHost.subscribe(() => queueMicrotask(this.#sync))
     const collab = this.collab
@@ -201,13 +201,18 @@ export class SheetSurface {
     }
   }
 
-  get sheet(): SheetModel {
-    return this.workbook.sheets.find(s => s.id === this.sheetId) ?? this.workbook.sheets[0]!
+  /** The active sheet. The first sheet, when another user removed the selected one. */
+  @cached get sheet(): SheetModel {
+    return this.workbook.sheets.find(s => s.id === this.selected) ?? this.workbook.sheets[0]!
+  }
+
+  get sheetId(): string {
+    return this.sheet?.id ?? ''
   }
 
   select(sheetId: string): void {
     if (sheetId === this.sheetId) return
-    this.sheetId = sheetId
+    this.selected = sheetId
     this.active = null
     this.#watchKey = ''
     queueMicrotask(this.#sync)
@@ -379,7 +384,7 @@ export class SheetSurface {
     return constructTable({
       features,
       columns,
-      data: sheet.rows.map(id => new SheetRowRef(id, this)),
+      data: sheet.rows.map(id => new SheetRowRef(id, this, sheet.id)),
       getRowId: (ref: SheetRowRef) => ref.id,
       autoResetCellSelection: false,
       // No span index for a sheet without merges (the 100k row gate has none).
@@ -400,13 +405,13 @@ export class SheetSurface {
   /** The `onCellEdit` path: a text, a moved cell (a fill), an old value (an undo) or a clear. */
   async edit(row: GridRow, col: string, value: unknown): Promise<void> {
     forget(row, col)
-    const sheet = this.sheetId
+    // The sheet of the edited row: an undo can come after a switch to another sheet.
+    const sheet = row.original instanceof SheetRowRef ? row.original.sheet : this.sheetId
     if (value instanceof SheetCellValue) {
       const same = value.sheet === sheet && value.row === row.id && value.col === col
-      return this.input(row.id, col, same ? value.text : this.moved(value, row.id, col))
+      return this.input(row.id, col, same ? value.text : this.moved(value, row.id, col), sheet)
     }
-    if (is.string(value)) return this.input(row.id, col, value)
-    return this.input(row.id, col, is.nullOrUndefined(value) ? '' : String(value))
+    return this.input(row.id, col, is.nullOrUndefined(value) ? '' : String(value), sheet)
   }
 
   /** The editor text of `from`, as Excel fills it into the cell at `row`, `col`. */
@@ -419,10 +424,9 @@ export class SheetSurface {
     return fromR1C1(toR1C1(from.text, at(from.row, from.col)), at(row, col))
   }
 
-  /** Sets a cell of the active sheet from typed text. Rejects with the validation note. */
-  async input(row: string, col: string, text: string): Promise<void> {
-    const sheet = this.sheetId
-    forget(this.table.getRow(row, true), col)
+  /** Sets a cell of a sheet (the active one by default) from typed text. Rejects with the validation note. */
+  async input(row: string, col: string, text: string, sheet = this.sheetId): Promise<void> {
+    this.#forgetCell(sheet, row, col)
     if (!this.collab) {
       const result = await this.workbook.setInput(sheet, row, col, text, this.locale())
       if (!result.ok) {
@@ -550,12 +554,15 @@ export class SheetSurface {
     })
   }
 
+  /** Removes the cached table value of a cell. The row can be gone, for example after a delete. */
+  #forgetCell(sheet: string, row: string, col: string) {
+    if (sheet === this.sheetId && this.rowIndex.has(row)) forget(this.table.getRow(row, true), col)
+  }
+
   /** Removes the cached table values of the cells that ops wrote. */
   #forgetOps(ops: readonly SheetWireOp[]) {
     for (const op of ops) {
-      if (op.type === 'setCell' && op.sheet === this.sheetId) {
-        forget(this.table.getRow(op.row, true), op.col)
-      }
+      if (op.type === 'setCell') this.#forgetCell(op.sheet, op.row, op.col)
     }
   }
 
@@ -618,7 +625,7 @@ export class SheetSurface {
       active?.rowId !== this.active?.rowId || active?.columnId !== this.active?.columnId
     if (changed) {
       this.active = active
-      if (active) forget(this.table.getRow(active.rowId, true), active.columnId)
+      if (active) this.#forgetCell(this.sheetId, active.rowId, active.columnId)
       this.collab?.setPresence({
         cursor: active && { sheet: this.sheetId, row: active.rowId, col: active.columnId },
         selection: this.#selection(),
