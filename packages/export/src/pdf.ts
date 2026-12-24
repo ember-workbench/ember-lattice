@@ -52,10 +52,10 @@ export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promi
     [...text.replace(/[\r\n\t]+/g, ' ')]
       .map(ch => (charset.has(ch.codePointAt(0)!) ? ch : '?'))
       .join('')
-  const fit = (text: string, font: PDFFont, width: number) => {
+  const fit = (text: string, font: PDFFont, width: number, at = fontSize) => {
     let out = clean(text)
-    if (font.widthOfTextAtSize(out, fontSize) <= width) return out
-    while (out.length > 0 && font.widthOfTextAtSize(out + ELLIPSIS, fontSize) > width) {
+    if (font.widthOfTextAtSize(out, at) <= width) return out
+    while (out.length > 0 && font.widthOfTextAtSize(out + ELLIPSIS, at) > width) {
       out = out.slice(0, -1)
     }
     return out + ELLIPSIS
@@ -91,7 +91,7 @@ export async function toPdf(sheet: ExportSheet, options: PdfOptions = {}): Promi
     page = doc.addPage(size)
     y = size[1] - MARGIN
     if (first && title) {
-      page.drawText(fit(title, bold, tableWidth), {
+      page.drawText(fit(title, bold, tableWidth, fontSize * 1.4), {
         x: MARGIN,
         y: y - fontSize * 1.4,
         size: fontSize * 1.4,
