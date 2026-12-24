@@ -15,8 +15,10 @@ import { modifier } from 'ember-modifier'
 import is from '@sindresorhus/is'
 import { latticeLocale } from '@ember-lattice/core'
 import type { LatticeLocale, LatticeLocaleTextOverride } from '@ember-lattice/core'
+import type { TOC } from '@ember/component/template-only'
 import { VirtualScroll, VirtualizerState, defaultRangeExtractor } from '@ember-lattice/virtual'
 import type { Range, VirtualizerStateOptions } from '@ember-lattice/virtual'
+import { isOutside } from '../virtual-range.ts'
 import { isRTL } from '@ember-joinery/primitives/direction'
 import { visuallyHidden } from '@ember-joinery/primitives/visually-hidden'
 
@@ -189,6 +191,26 @@ const px = (n: number) => `${n}px`
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 const round = (n: number) => Math.round(n * 100) / 100
 
+/** The index of the bar that a key moves the focus to, or null for another key. */
+function keyTarget(key: string, index: number, last: number): number | null {
+  switch (key) {
+    case 'ArrowDown':
+      return Math.min(index + 1, last)
+    case 'ArrowUp':
+      return Math.max(index - 1, 0)
+    case 'PageDown':
+      return Math.min(index + PAGE, last)
+    case 'PageUp':
+      return Math.max(index - PAGE, 0)
+    case 'Home':
+      return 0
+    case 'End':
+      return last
+    default:
+      return null
+  }
+}
+
 /** The default step: 1, 2 or 5 times a power of 10, at least `MIN_TICK_GAP` px apart. */
 export function tickStep(scale: number): number {
   for (let power = 1; power < 1e9; power *= 10) {
@@ -198,6 +220,142 @@ export function tickStep(scale: number): number {
   }
   return 1e9
 }
+
+type TimelineParts = LatticeTimeline<TimelineItem>
+
+/** The header row: the title of the items and the axis with its ticks. */
+const AxisRow: TOC<{ Args: { timeline: TimelineParts } }> = <template>
+  <div class='lt-timeline-head' role='rowgroup'>
+    <div class='lt-timeline-row' role='row' aria-rowindex='1'>
+      <div class='lt-timeline-corner' role='columnheader'>
+        <span {{visuallyHidden}}>{{@timeline.itemHeader}}</span>
+        <span class='lt-timeline-axis-label' aria-hidden='true'>{{@timeline.axisLabel}}</span>
+      </div>
+      <div class='lt-timeline-axis' role='columnheader'>
+        <span {{visuallyHidden}}>{{@timeline.axisLabel}}</span>
+        {{#each @timeline.tickViews key='key' as |tick|}}
+          <span class='lt-timeline-tick' aria-hidden='true' style={{tick.style}}>
+            {{tick.label}}
+          </span>
+        {{/each}}
+      </div>
+    </div>
+  </div>
+</template>
+
+/** The lines of the ticks and the links, under the bars. */
+const TrackLayer: TOC<{ Args: { timeline: TimelineParts } }> = <template>
+  <div class='lt-timeline-layer' aria-hidden='true' style={{@timeline.sizerStyle}}>
+    {{#each @timeline.tickViews key='key' as |tick|}}
+      <span class='lt-timeline-gridline' style={{tick.style}}></span>
+    {{/each}}
+    <svg class='lt-timeline-links' style={{@timeline.linkStyle}}>
+      <defs>
+        <marker
+          id={{@timeline.arrowId}}
+          viewBox='0 0 6 6'
+          refX='6'
+          refY='3'
+          markerWidth='6'
+          markerHeight='6'
+          markerUnits='userSpaceOnUse'
+          orient='auto'
+        >
+          <path class='lt-timeline-arrow' d='M0 0 L6 3 L0 6 z' />
+        </marker>
+      </defs>
+      {{#each @timeline.links key='key' as |link|}}
+        <path
+          class='lt-timeline-link'
+          d={{link.d}}
+          marker-end={{@timeline.arrowUrl}}
+          data-link={{link.key}}
+          data-from={{link.from}}
+          data-to={{link.to}}
+        />
+      {{/each}}
+    </svg>
+  </div>
+</template>
+
+/** The row of a bar. The block is the title of the row. */
+const BarRow: TOC<{
+  Args: { timeline: TimelineParts; view: BarView<TimelineItem> }
+  Blocks: { default: [] }
+}> = <template>
+  <div
+    class='lt-timeline-row'
+    role='row'
+    aria-rowindex={{rowIndex @view.rowIndex}}
+    data-row-id={{@view.id}}
+    data-held={{if @view.held ''}}
+    style={{@view.style}}
+  >
+    <div class='lt-timeline-title' role='rowheader'>
+      {{yield}}
+    </div>
+    <div
+      class='lt-timeline-cell'
+      role='gridcell'
+      tabindex={{@timeline.tabIndexFor @view.id}}
+      aria-selected={{@timeline.isSelected @view.id}}
+      aria-label={{@view.text}}
+      data-bar-id={{@view.id}}
+      data-start={{@view.start}}
+      data-end={{@view.end}}
+      data-tone={{@view.tone}}
+      data-critical={{if @view.critical ''}}
+      {{@timeline.focusOnRender @view.id}}
+    >
+      <span
+        class='lt-timeline-bar'
+        aria-hidden='true'
+        data-tone={{@view.tone}}
+        data-critical={{if @view.critical ''}}
+        style={{@view.barStyle}}
+      >{{@view.label}}</span>
+      {{#if @view.range}}
+        <span
+          class='lt-timeline-range'
+          aria-hidden='true'
+          data-from={{@view.range.from}}
+          data-to={{@view.range.to}}
+          style={{@view.rangeStyle}}
+        ></span>
+      {{/if}}
+    </div>
+  </div>
+</template>
+
+/** The band at the foot, with its marks. */
+const BandRow: TOC<{ Args: { timeline: TimelineParts; band: TimelineBand } }> = <template>
+  <div class='lt-timeline-foot' role='rowgroup'>
+    <div class='lt-timeline-row' role='row' aria-rowindex={{@timeline.bandRowIndex}}>
+      <div class='lt-timeline-title lt-timeline-band-title' role='rowheader'>
+        <span class='lt-timeline-band-label'>{{@band.label}}</span>
+        {{#if @band.note}}
+          <span class='lt-timeline-band-note'>{{@band.note}}</span>
+        {{/if}}
+      </div>
+      <div
+        class='lt-timeline-cell lt-timeline-band-cell'
+        role='gridcell'
+        data-from={{@band.from}}
+        data-to={{@band.to}}
+      >
+        <span class='lt-timeline-band' aria-hidden='true' style={{@timeline.bandStyle}}></span>
+        {{#each @timeline.marks key='key' as |mark|}}
+          <span
+            class='lt-timeline-mark'
+            data-shape={{mark.shape}}
+            data-at={{mark.at}}
+            style={{mark.style}}
+          ><span class='lt-timeline-mark-label'>{{mark.label}}</span></span>
+        {{/each}}
+      </div>
+    </div>
+  </div>
+</template>
 
 export default class LatticeTimeline<T extends TimelineItem> extends Component<
   LatticeTimelineSignature<T>
@@ -214,6 +372,11 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
   /** The locale text of this component (ADR 0024): `@localeText`, then the owner text. */
   @cached get l(): LatticeLocale {
     return latticeLocale(getOwner(this), this.args.localeText)
+  }
+
+  /** The timeline for its parts: they do not read the item type `T`. */
+  get parts(): TimelineParts {
+    return this as unknown as TimelineParts
   }
 
   get scale() {
@@ -249,28 +412,20 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
 
   /** The rows: the bars of each group together, under a group row. Items with no group first. */
   @cached get rowList(): Array<Row<T>> {
-    const items = this.args.items
-    const rows: Array<Row<T>> = []
-    let bar = 0
-    if (!items.some(item => is.string(item.group))) {
-      for (const item of items) rows.push({ kind: 'bar', key: item.id, item, bar: bar++ })
-      return rows
-    }
     const groups = new Map<string, T[]>()
     const loose: T[] = []
-    for (const item of items) {
-      if (!is.string(item.group)) {
-        loose.push(item)
-        continue
-      }
-      const list = groups.get(item.group)
+    for (const item of this.args.items) {
+      const list = is.string(item.group) ? groups.get(item.group) : loose
       if (list) list.push(item)
-      else groups.set(item.group, [item])
+      else groups.set(item.group!, [item])
     }
-    for (const item of loose) rows.push({ kind: 'bar', key: item.id, item, bar: bar++ })
+    const rows: Array<Row<T>> = []
+    let bar = 0
+    const add = (item: T) => rows.push({ kind: 'bar', key: item.id, item, bar: bar++ })
+    loose.forEach(add)
     for (const [label, list] of groups) {
       rows.push({ kind: 'group', key: `\u0000group:${label}`, label })
-      for (const item of list) rows.push({ kind: 'bar', key: item.id, item, bar: bar++ })
+      list.forEach(add)
     }
     return rows
   }
@@ -434,45 +589,45 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
         })
         continue
       }
-      const item = row.item
-      const outside =
-        range !== null &&
-        (virtual.index < range.startIndex - this.overscan ||
-          virtual.index > range.endIndex + this.overscan)
-      const left = this.x(item.start)
-      const width = Math.max(this.x(item.end) - left, MIN_BAR)
-      const itemRange = item.range ?? null
-      const label = item.label ?? item.id
-      views.push({
-        kind: 'bar',
-        key: row.key,
-        id: item.id,
-        item,
-        rowIndex: virtual.index,
-        held: item.id === active && outside,
-        label,
-        text: this.l.t('timeline.bar', {
-          label,
-          description:
-            item.description ??
-            this.l.t('timeline.span', { start: round(item.start), end: round(item.end) }),
-        }),
-        start: item.start,
-        end: item.end,
-        tone: item.tone,
-        critical: item.critical === true,
-        range: itemRange,
-        style,
-        barStyle: htmlSafe(`inset-inline-start: ${px(left)}; inline-size: ${px(width)}`),
-        rangeStyle: itemRange
-          ? htmlSafe(
-              `inset-inline-start: ${px(this.x(itemRange.from))}; ` +
-                `inline-size: ${px(Math.max(this.x(itemRange.to) - this.x(itemRange.from), 0))}`,
-            )
-          : null,
-      })
+      const held = row.item.id === active && isOutside(virtual.index, range, this.overscan)
+      views.push(this.barView(row.item, { key: row.key, rowIndex: virtual.index, held, style }))
     }
     return views
+  }
+
+  /** The view of a bar: `place` is its row. */
+  private barView(
+    item: T,
+    place: Pick<BarView<T>, 'key' | 'rowIndex' | 'held' | 'style'>,
+  ): BarView<T> {
+    const left = this.x(item.start)
+    const width = Math.max(this.x(item.end) - left, MIN_BAR)
+    const label = item.label ?? item.id
+    const span = { start: round(item.start), end: round(item.end) }
+    const description = item.description ?? this.l.t('timeline.span', span)
+    return {
+      ...place,
+      kind: 'bar',
+      id: item.id,
+      item,
+      label,
+      text: this.l.t('timeline.bar', { label, description }),
+      start: item.start,
+      end: item.end,
+      tone: item.tone,
+      critical: item.critical === true,
+      range: item.range ?? null,
+      barStyle: htmlSafe(`inset-inline-start: ${px(left)}; inline-size: ${px(width)}`),
+      rangeStyle: item.range ? this.spanStyle(item.range) : null,
+    }
+  }
+
+  /** The style of a line from one value to another on the track. */
+  private spanStyle({ from, to }: TimelineRange): SafeString {
+    const left = this.x(from)
+    return htmlSafe(
+      `inset-inline-start: ${px(left)}; inline-size: ${px(Math.max(this.x(to) - left, 0))}`,
+    )
   }
 
   isSelected = (id: string) => (this.args.selectedId === id ? 'true' : 'false')
@@ -505,33 +660,35 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
    * have one height, so a row that does not render still has a known place.
    */
   @cached get links(): LinkView[] {
-    const [first, last] = this.renderedSpan
-    const height = this.rowHeight
-    const top = this.linkBox.top
     const links: LinkView[] = []
     for (const row of this.rowList) {
       if (row.kind !== 'bar') continue
-      const item = row.item
-      const to = this.rowIndexById.get(item.id)!
-      for (const id of item.after ?? []) {
-        const blocker = this.itemById.get(id)
-        const from = this.rowIndexById.get(id)
-        if (blocker === undefined || from === undefined) continue
-        if (Math.max(from, to) < first || Math.min(from, to) > last) continue
-        const x1 = this.x(blocker.end)
-        const x2 = this.x(item.start)
-        const y1 = round(from * height + height / 2 - top)
-        const y2 = round(to * height + height / 2 - top)
-        const turn = round(x2 - LINK_TURN)
-        links.push({
-          key: `${id} ${item.id}`,
-          from: id,
-          to: item.id,
-          d: `M${x1} ${y1} H${turn} V${y2} H${x2}`,
-        })
+      for (const id of row.item.after ?? []) {
+        const link = this.linkTo(row.item, id)
+        if (link) links.push(link)
       }
     }
     return links
+  }
+
+  /** The link from a blocker to a bar, or undefined when it is not around the rendered rows. */
+  private linkTo(item: T, blockerId: string): LinkView | undefined {
+    const [first, last] = this.renderedSpan
+    const blocker = this.itemById.get(blockerId)
+    const from = this.rowIndexById.get(blockerId)
+    const to = this.rowIndexById.get(item.id)!
+    if (blocker === undefined || from === undefined) return undefined
+    if (Math.max(from, to) < first || Math.min(from, to) > last) return undefined
+    const height = this.rowHeight
+    const y = (index: number) => round(index * height + height / 2 - this.linkBox.top)
+    const x2 = this.x(item.start)
+    const turn = round(x2 - LINK_TURN)
+    return {
+      key: `${blockerId} ${item.id}`,
+      from: blockerId,
+      to: item.id,
+      d: `M${this.x(blocker.end)} ${y(from)} H${turn} V${y(to)} H${x2}`,
+    }
   }
 
   get arrowId() {
@@ -546,11 +703,7 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
 
   get bandStyle(): SafeString | null {
     const band = this.args.band
-    if (!band) return null
-    const left = this.x(band.from)
-    return htmlSafe(
-      `inset-inline-start: ${px(left)}; inline-size: ${px(Math.max(this.x(band.to) - left, 0))}`,
-    )
+    return band ? this.spanStyle(band) : null
   }
 
   @cached get marks(): MarkView[] {
@@ -589,21 +742,7 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
       this.select(id)
       return
     }
-    const last = this.barIds.length - 1
-    const next =
-      event.key === 'ArrowDown'
-        ? Math.min(index + 1, last)
-        : event.key === 'ArrowUp'
-          ? Math.max(index - 1, 0)
-          : event.key === 'PageDown'
-            ? Math.min(index + PAGE, last)
-            : event.key === 'PageUp'
-              ? Math.max(index - PAGE, 0)
-              : event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? last
-                  : null
+    const next = keyTarget(event.key, index, this.barIds.length - 1)
     if (next === null) return
     event.preventDefault()
     this.activate(this.barIds[next]!)
@@ -753,53 +892,8 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
             this.headerWidth
           }}
         >
-          <div class='lt-timeline-head' role='rowgroup'>
-            <div class='lt-timeline-row' role='row' aria-rowindex='1'>
-              <div class='lt-timeline-corner' role='columnheader'>
-                <span {{visuallyHidden}}>{{this.itemHeader}}</span>
-                <span class='lt-timeline-axis-label' aria-hidden='true'>{{this.axisLabel}}</span>
-              </div>
-              <div class='lt-timeline-axis' role='columnheader'>
-                <span {{visuallyHidden}}>{{this.axisLabel}}</span>
-                {{#each this.tickViews key='key' as |tick|}}
-                  <span class='lt-timeline-tick' aria-hidden='true' style={{tick.style}}>
-                    {{tick.label}}
-                  </span>
-                {{/each}}
-              </div>
-            </div>
-          </div>
-          <div class='lt-timeline-layer' aria-hidden='true' style={{this.sizerStyle}}>
-            {{#each this.tickViews key='key' as |tick|}}
-              <span class='lt-timeline-gridline' style={{tick.style}}></span>
-            {{/each}}
-            <svg class='lt-timeline-links' style={{this.linkStyle}}>
-              <defs>
-                <marker
-                  id={{this.arrowId}}
-                  viewBox='0 0 6 6'
-                  refX='6'
-                  refY='3'
-                  markerWidth='6'
-                  markerHeight='6'
-                  markerUnits='userSpaceOnUse'
-                  orient='auto'
-                >
-                  <path class='lt-timeline-arrow' d='M0 0 L6 3 L0 6 z' />
-                </marker>
-              </defs>
-              {{#each this.links key='key' as |link|}}
-                <path
-                  class='lt-timeline-link'
-                  d={{link.d}}
-                  marker-end={{this.arrowUrl}}
-                  data-link={{link.key}}
-                  data-from={{link.from}}
-                  data-to={{link.to}}
-                />
-              {{/each}}
-            </svg>
-          </div>
+          <AxisRow @timeline={{this.parts}} />
+          <TrackLayer @timeline={{this.parts}} />
           <div class='lt-timeline-body' role='rowgroup' style={{this.sizerStyle}}>
             {{#each this.views key='key' as |view|}}
               {{#if (isGroup view)}}
@@ -814,82 +908,18 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
                   </div>
                 </div>
               {{else if (isBar view)}}
-                <div
-                  class='lt-timeline-row'
-                  role='row'
-                  aria-rowindex={{rowIndex view.rowIndex}}
-                  data-row-id={{view.id}}
-                  data-held={{if view.held ''}}
-                  style={{view.style}}
-                >
-                  <div class='lt-timeline-title' role='rowheader'>
-                    {{#if (has-block)}}
-                      {{yield view.item}}
-                    {{else}}
-                      {{view.label}}
-                    {{/if}}
-                  </div>
-                  <div
-                    class='lt-timeline-cell'
-                    role='gridcell'
-                    tabindex={{this.tabIndexFor view.id}}
-                    aria-selected={{this.isSelected view.id}}
-                    aria-label={{view.text}}
-                    data-bar-id={{view.id}}
-                    data-start={{view.start}}
-                    data-end={{view.end}}
-                    data-tone={{view.tone}}
-                    data-critical={{if view.critical ''}}
-                    {{this.focusOnRender view.id}}
-                  >
-                    <span
-                      class='lt-timeline-bar'
-                      aria-hidden='true'
-                      data-tone={{view.tone}}
-                      data-critical={{if view.critical ''}}
-                      style={{view.barStyle}}
-                    >{{view.label}}</span>
-                    {{#if view.range}}
-                      <span
-                        class='lt-timeline-range'
-                        aria-hidden='true'
-                        data-from={{view.range.from}}
-                        data-to={{view.range.to}}
-                        style={{view.rangeStyle}}
-                      ></span>
-                    {{/if}}
-                  </div>
-                </div>
+                <BarRow @timeline={{this.parts}} @view={{view}}>
+                  {{#if (has-block)}}
+                    {{yield view.item}}
+                  {{else}}
+                    {{view.label}}
+                  {{/if}}
+                </BarRow>
               {{/if}}
             {{/each}}
           </div>
           {{#if @band}}
-            <div class='lt-timeline-foot' role='rowgroup'>
-              <div class='lt-timeline-row' role='row' aria-rowindex={{this.bandRowIndex}}>
-                <div class='lt-timeline-title lt-timeline-band-title' role='rowheader'>
-                  <span class='lt-timeline-band-label'>{{@band.label}}</span>
-                  {{#if @band.note}}
-                    <span class='lt-timeline-band-note'>{{@band.note}}</span>
-                  {{/if}}
-                </div>
-                <div
-                  class='lt-timeline-cell lt-timeline-band-cell'
-                  role='gridcell'
-                  data-from={{@band.from}}
-                  data-to={{@band.to}}
-                >
-                  <span class='lt-timeline-band' aria-hidden='true' style={{this.bandStyle}}></span>
-                  {{#each this.marks key='key' as |mark|}}
-                    <span
-                      class='lt-timeline-mark'
-                      data-shape={{mark.shape}}
-                      data-at={{mark.at}}
-                      style={{mark.style}}
-                    ><span class='lt-timeline-mark-label'>{{mark.label}}</span></span>
-                  {{/each}}
-                </div>
-              </div>
-            </div>
+            <BandRow @timeline={{this.parts}} @band={{@band}} />
           {{/if}}
         </div>
       </div>
