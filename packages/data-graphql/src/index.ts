@@ -85,7 +85,10 @@ export function relayDataSource<Node, Data = unknown>(
         signal,
         body: JSON.stringify({ query: options.query, variables }),
       })
-      const body: unknown = await response.json().catch(() => null)
+      const body: unknown = await response.json().catch((error: unknown) => {
+        if (signal.aborted) throw error
+        return null
+      })
       if (!response.ok) throw new RelayDataSourceError(`HTTP ${response.status}`, body)
       // The body is server data: check the shape before the grid reads it.
       if (!is.plainObject(body)) throw new RelayDataSourceError('The response is not JSON.', body)
