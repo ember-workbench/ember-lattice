@@ -1,39 +1,33 @@
 import { createAtom, latticeLocale } from '@ember-lattice/core'
 import type { LatticeLocale } from '@ember-lattice/core'
-import { isBoolean, isNumber, isString } from '@sindresorhus/is'
-import {
-  createRefContext,
-  fromR1C1,
-  printStored,
-  scanStored,
-  shrinkDeleted,
-  toA1,
-  toR1C1,
-  toStored,
-} from '@ember-lattice/formula'
+import { isNumber } from '@sindresorhus/is'
+import { createRefContext, toA1, toStored } from '@ember-lattice/formula'
 import type {
   CellChange,
   CellRef,
   CellStyle,
   CellValue,
   FormulaEngine,
-  IdRef,
   RefContext,
   SheetOp,
 } from '@ember-lattice/formula'
+import { applyOp, setCell } from './apply-op.ts'
+import { conditionalFormat } from './conditional.ts'
 import { formatValue } from './format/index.ts'
 import type { Formatted } from './format/index.ts'
+import { parseInput, setCellOp } from './input.ts'
+import { find, replaceOps } from './search.ts'
+import type { SearchOptions } from './search.ts'
 import { Sheet } from './sheet.ts'
 import { applySizes } from './sizes.ts'
 import type {
-  Area,
   ConditionalResult,
-  ConditionalRule,
   InputResult,
-  Validation,
   WorkbookDoc,
   WorkbookOp,
+  WorkbookSheetData,
 } from './types.ts'
+import { validateCell } from './validation.ts'
 
 const ENGINE_OPS = new Set<string>([
   'setCell',
@@ -51,53 +45,20 @@ const ENGINE_OPS = new Set<string>([
   'renameSheet',
 ])
 
-/** The most cells of one range that a formula rule reads for tracking. */
-const READ_LIMIT = 1000
-
 const isEngineOp = (op: WorkbookOp): op is SheetOp => ENGINE_OPS.has(op.type)
 
-const sameArea = (a: Area, b: Area) =>
-  a.start.row === b.start.row &&
-  a.start.col === b.start.col &&
-  a.end.row === b.end.row &&
-  a.end.col === b.end.col
-
-/** The cells of a ref. A ref to whole columns or rows has no row or no column. */
-function areaOf(sheet: Sheet, ref: IdRef): Area {
-  const end = ref.end ?? ref.start
-  return {
-    start: { row: ref.start.row ?? sheet.rows[0] ?? '', col: ref.start.col ?? sheet.cols[0] ?? '' },
-    end: { row: end.row ?? sheet.rows.at(-1) ?? '', col: end.col ?? sheet.cols.at(-1) ?? '' },
+function loadSheet(data: WorkbookSheetData): Sheet {
+  const sheet = new Sheet(data.id, data.name, [...data.rows], [...data.cols])
+  for (const { row, col, ...cell } of data.cells) {
+    sheet.setCell(row, col, { ...cell, computed: cell.formula ? undefined : cell.value })
   }
-}
-
-/** Reads typed text: a formula, a number, a boolean or text. */
-function parseInput(text: string): { value?: CellValue; formula?: string } {
-  if (text === '') return {}
-  if (text.startsWith('=') && text.length > 1) return { formula: text }
-  const n = Number(text.trim())
-  if (text.trim() !== '' && Number.isFinite(n)) return { value: n }
-  const upper = text.toUpperCase()
-  if (upper === 'TRUE' || upper === 'FALSE') return { value: upper === 'TRUE' }
-  return { value: text }
-}
-
-function literal(value: CellValue): string {
-  if (isNumber(value)) return String(value)
-  if (isBoolean(value)) return value ? 'TRUE' : 'FALSE'
-  if (isString(value)) return `"${value.replace(/"/g, '""')}"`
-  return value === null ? '""' : value.error
-}
-
-function mix(a: string, b: string, t: number): string {
-  const ch = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)
-  return (
-    '#' +
-    [0, 1, 2]
-      .map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t))
-      .map(v => v.toString(16).padStart(2, '0'))
-      .join('')
-  )
+  if (data.frozen) sheet.frozen = data.frozen
+  sheet.colSizes = applySizes('col', {}, data.colSizes ?? {})
+  sheet.rowSizes = applySizes('row', {}, data.rowSizes ?? {})
+  sheet.merges = data.merges ?? []
+  sheet.rules = data.rules ?? []
+  sheet.validations = data.validations ?? []
+  return sheet
 }
 
 /**
@@ -148,19 +109,7 @@ export class Workbook {
   async load(doc: WorkbookDoc): Promise<void> {
     this.styles = new Map(Object.entries(doc.styles ?? {}))
     this.#styleIds = new Map([...this.styles].map(([id, style]) => [JSON.stringify(style), id]))
-    this.sheets = doc.sheets.map(data => {
-      const sheet = new Sheet(data.id, data.name, [...data.rows], [...data.cols])
-      for (const { row, col, ...cell } of data.cells) {
-        sheet.setCell(row, col, { ...cell, computed: cell.formula ? undefined : cell.value })
-      }
-      if (data.frozen) sheet.frozen = data.frozen
-      sheet.colSizes = applySizes('col', {}, data.colSizes ?? {})
-      sheet.rowSizes = applySizes('row', {}, data.rowSizes ?? {})
-      sheet.merges = data.merges ?? []
-      sheet.rules = data.rules ?? []
-      sheet.validations = data.validations ?? []
-      return sheet
-    })
+    this.sheets = doc.sheets.map(loadSheet)
     this.names = Object.fromEntries((doc.names ?? []).map(n => [n.name, n.ref]))
     await this.engine.load({
       sheets: doc.sheets.map(({ id, name, rows, cols, cells }) => ({
@@ -184,8 +133,8 @@ export class Workbook {
       if (op.type === 'setCell') {
         const at = `${op.sheet} ${op.row} ${op.col}`
         if (!read.has(at)) read.set(at, this.sheet(op.sheet).cell(op.row, op.col)?.computed)
-        this.#apply(op, read.get(at))
-      } else this.#apply(op)
+        setCell(this, op, read.get(at))
+      } else applyOp(this, op)
     }
     const engineOps = ops.filter(isEngineOp)
     if (engineOps.length === 0) return []
@@ -199,175 +148,6 @@ export class Workbook {
       const s = this.sheets.find(x => x.id === sheet)
       s?.updateCell(row, col, { computed: value })
     }
-  }
-
-  #apply(op: WorkbookOp, read?: CellValue) {
-    switch (op.type) {
-      case 'setCell': {
-        const sheet = this.sheet(op.sheet)
-        sheet.updateCell(op.row, op.col, {
-          value: op.formula ? undefined : op.value,
-          formula: op.formula,
-          computed: op.formula ? read : op.value,
-        })
-        return
-      }
-      case 'insertRows':
-      case 'insertCols': {
-        const sheet = this.sheet(op.sheet)
-        const key = op.type === 'insertRows' ? 'rows' : 'cols'
-        const ids = [...sheet[key]]
-        const at = op.before === null ? ids.length : ids.indexOf(op.before)
-        if (at < 0) throw new Error(`Lattice: no row or column "${op.before}"`)
-        ids.splice(at, 0, ...op.ids)
-        sheet[key] = ids
-        return
-      }
-      case 'deleteRows':
-      case 'deleteCols':
-        return this.#delete(op)
-      case 'setFormat':
-      case 'setStyle': {
-        const sheet = this.sheet(op.range.sheet)
-        const change =
-          op.type === 'setFormat'
-            ? { format: op.format ?? undefined }
-            : { style: op.style ? this.styleId(op.style) : undefined }
-        for (const [row, col] of sheet.cellsOf(op.range)) sheet.updateCell(row, col, change)
-        return
-      }
-      case 'merge': {
-        const sheet = this.sheet(op.range.sheet)
-        sheet.merges = [...sheet.merges, { start: op.range.start, end: op.range.end }]
-        return
-      }
-      case 'unmerge': {
-        const sheet = this.sheet(op.range.sheet)
-        sheet.merges = sheet.merges.filter(m => !sameArea(m, op.range))
-        return
-      }
-      case 'setName': {
-        // A map, so a name such as `__proto__` is a plain key.
-        const names = new Map(Object.entries(this.names))
-        if (op.ref === null) names.delete(op.name)
-        else names.set(op.name, op.ref)
-        this.names = Object.fromEntries(names)
-        return
-      }
-      case 'addSheet':
-        this.sheets = [...this.sheets, new Sheet(op.id, op.name, [...op.rows], [...op.cols])]
-        return
-      case 'removeSheet':
-        this.sheets = this.sheets.filter(s => s.id !== op.id)
-        return
-      case 'renameSheet':
-        this.sheet(op.id).name = op.name
-        return
-      case 'setNote':
-        this.sheet(op.sheet).updateCell(op.row, op.col, { note: op.note ?? undefined })
-        return
-      case 'freeze':
-        this.sheet(op.sheet).frozen = { rows: op.rows, cols: op.cols }
-        return
-      case 'resizeCols': {
-        const sheet = this.sheet(op.sheet)
-        sheet.colSizes = applySizes('col', sheet.colSizes, op.sizes)
-        return
-      }
-      case 'resizeRows': {
-        const sheet = this.sheet(op.sheet)
-        sheet.rowSizes = applySizes('row', sheet.rowSizes, op.sizes)
-        return
-      }
-      case 'addRule': {
-        const sheet = this.sheet(op.sheet)
-        sheet.rules = [...sheet.rules, op.rule]
-        return
-      }
-      case 'removeRule': {
-        const sheet = this.sheet(op.sheet)
-        sheet.rules = sheet.rules.filter(r => r.id !== op.id)
-        return
-      }
-      case 'addValidation': {
-        const sheet = this.sheet(op.sheet)
-        sheet.validations = [...sheet.validations, op.validation]
-        return
-      }
-      case 'removeValidation': {
-        const sheet = this.sheet(op.sheet)
-        sheet.validations = sheet.validations.filter(v => v.id !== op.id)
-      }
-    }
-  }
-
-  #delete(op: Extract<SheetOp, { type: 'deleteRows' | 'deleteCols' }>) {
-    const sheet = this.sheet(op.sheet)
-    const rows = op.type === 'deleteRows'
-    const deletion = { sheet: op.sheet, [rows ? 'rows' : 'cols']: op.ids }
-    const ctx = this.refs()
-    // Move range ends inward, as Excel does, with the order from before the delete.
-    for (const s of this.sheets) {
-      for (const [row, col, cell] of [...s.entries()]) {
-        if (!cell.formula) continue
-        const formula = shrinkDeleted(cell.formula, s.id, ctx, deletion)
-        if (formula !== cell.formula) s.updateCell(row, col, { formula })
-      }
-    }
-    this.names = Object.fromEntries(
-      Object.entries(this.names).map(([name, ref]) => [
-        name,
-        shrinkDeleted(ref, op.sheet, ctx, deletion),
-      ]),
-    )
-    const gone = new Set(op.ids)
-    const shrink = (area: Area): Area | undefined => {
-      const key = rows ? 'row' : 'col'
-      const ids = rows ? sheet.rows : sheet.cols
-      const from = ids.indexOf(area.start[key])
-      const to = ids.indexOf(area.end[key])
-      const keep = ids.slice(from, to + 1).filter(id => !gone.has(id))
-      if (keep.length === 0) return undefined
-      return {
-        start: { ...area.start, [key]: keep[0] },
-        end: { ...area.end, [key]: keep[keep.length - 1] },
-      }
-    }
-    const shrinkAll = <T extends { range: Area }>(items: T[]) =>
-      items.flatMap(item => {
-        const range = shrink(item.range)
-        return range ? [{ ...item, range }] : []
-      })
-    // The formula of a rule is for the top-left cell of its range, so it moves with that cell.
-    const moved = (range: Area, formula: string) => {
-      const start = shrink(range)?.start ?? range.start
-      return this.#formulaAt(sheet, range, formula, start.row, start.col)
-    }
-    for (const s of this.sheets) {
-      const text = (range: Area, formula: string) =>
-        shrinkDeleted(s === sheet ? moved(range, formula) : formula, s.id, ctx, deletion)
-      if (s.rules.some(r => r.kind === 'formula')) {
-        s.rules = s.rules.map(r =>
-          r.kind === 'formula' ? { ...r, formula: text(r.range, r.formula) } : r,
-        )
-      }
-      if (s.validations.some(v => v.rule.kind === 'formula')) {
-        s.validations = s.validations.map(v =>
-          v.rule.kind === 'formula'
-            ? { ...v, rule: { ...v.rule, formula: text(v.range, v.rule.formula) } }
-            : v,
-        )
-      }
-    }
-    sheet.merges = sheet.merges.flatMap(m => shrink(m) ?? [])
-    sheet.rules = shrinkAll(sheet.rules)
-    sheet.validations = shrinkAll(sheet.validations)
-    sheet.dropCells(rows ? gone : new Set(), rows ? new Set() : gone)
-    const drop = Object.fromEntries(op.ids.map(id => [id, null]))
-    if (rows) sheet.rowSizes = applySizes('row', sheet.rowSizes, drop)
-    else sheet.colSizes = applySizes('col', sheet.colSizes, drop)
-    if (rows) sheet.rows = sheet.rows.filter(id => !gone.has(id))
-    else sheet.cols = sheet.cols.filter(id => !gone.has(id))
   }
 
   /** The ID of a style. Equal styles get the same ID. */
@@ -417,12 +197,7 @@ export class Workbook {
       const check = await this.validate(sheet, row, col, input.value, locale)
       if (!check.ok) return check
     }
-    const formula = input.formula && toStored(input.formula, sheet, this.refs())
-    await this.apply([
-      formula
-        ? { type: 'setCell', sheet, row, col, formula }
-        : { type: 'setCell', sheet, row, col, value: input.value ?? null },
-    ])
+    await this.apply([setCellOp({ sheet, row, col }, input, f => toStored(f, sheet, this.refs()))])
     return { ok: true }
   }
 
@@ -437,103 +212,9 @@ export class Workbook {
     return ref === undefined ? undefined : toA1(ref, this.sheets[0]?.id ?? '', this.refs())
   }
 
-  /** A stored formula for the top-left cell of `area`, moved to the cell at `row`, `col`. */
-  #formulaAt(sheet: Sheet, area: Area, formula: string, row: string, col: string): string {
-    const ctx = this.refs()
-    const from = {
-      row: sheet.rows.indexOf(area.start.row),
-      col: sheet.cols.indexOf(area.start.col),
-    }
-    const to = { row: sheet.rows.indexOf(row), col: sheet.cols.indexOf(col) }
-    const moved = fromR1C1(toR1C1(toA1(formula, sheet.id, ctx), from), to)
-    return toStored(moved, sheet.id, ctx)
-  }
-
   /** The conditional format of a cell: styles, a color scale fill and a data bar. */
   async conditionalFormat(sheetId: string, row: string, col: string): Promise<ConditionalResult> {
-    const sheet = this.sheet(sheetId)
-    const value = sheet.cell(row, col)?.computed
-    const out: ConditionalResult = {}
-    const rules = sheet.rules.filter(rule => sheet.contains(rule.range, row, col))
-    // All the tracked reads are before the first `await`: a read after it does not count.
-    const formulas = new Map<ConditionalRule, string>()
-    for (const rule of rules) {
-      if (rule.kind !== 'formula') continue
-      const formula = this.#formulaAt(sheet, rule.range, rule.formula, row, col)
-      this.#readRefs(sheet, formula)
-      formulas.set(rule, formula)
-    }
-    for (const rule of rules) {
-      if (rule.kind === 'colorScale' || rule.kind === 'dataBar') {
-        if (!isNumber(value)) continue
-        const t = this.#position(sheet, rule, value)
-        if (rule.kind === 'dataBar') out.bar = { length: t, color: rule.color }
-        else if (rule.mid) {
-          out.fill = t < 0.5 ? mix(rule.min, rule.mid, t * 2) : mix(rule.mid, rule.max, t * 2 - 1)
-        } else out.fill = mix(rule.min, rule.max, t)
-        continue
-      }
-      if (await this.#ruleMatches(sheet, rule, value, formulas.get(rule))) {
-        out.style = { ...out.style, ...rule.style }
-      }
-    }
-    return out
-  }
-
-  /**
-   * Reads the cells of a formula, so a tracked reader runs again when one of them changes.
-   * shortcut: only the first `READ_LIMIT` cells of a range. Each visible cell reads its own refs.
-   */
-  #readRefs(sheet: Sheet, formula: string) {
-    for (const t of scanStored(formula)) {
-      if (t.kind !== 'ref') continue
-      const target = this.sheets.find(s => s.id === (t.ref.sheet ?? sheet.id))
-      if (!target) continue
-      let left = READ_LIMIT
-      for (const [row, col] of target.cellsOf(areaOf(target, t.ref))) {
-        if (left-- === 0) break
-        void target.cell(row, col)?.computed
-      }
-    }
-  }
-
-  /** Where a value is between the minimum and the maximum of the rule range, from 0 to 1. */
-  #position(sheet: Sheet, rule: ConditionalRule, value: number): number {
-    const values = [...sheet.cellsOf(rule.range)]
-      .map(([r, c]) => sheet.cell(r, c)?.computed)
-      .filter(isNumber)
-    // Not `Math.min(...values)`: a large range has more values than a call can have arguments.
-    const min = values.reduce((a, b) => Math.min(a, b))
-    const max = values.reduce((a, b) => Math.max(a, b))
-    return max === min ? 1 : (value - min) / (max - min)
-  }
-
-  async #ruleMatches(
-    sheet: Sheet,
-    rule: Extract<ConditionalRule, { style: CellStyle }>,
-    value: CellValue | undefined,
-    formula = '',
-  ): Promise<boolean> {
-    if (rule.kind === 'formula') {
-      return (await this.engine.evaluate(sheet.id, formula)) === true
-    }
-    if (!isNumber(value) && !isString(value)) return false
-    if (rule.kind === 'between') return isNumber(value) && value >= rule.min && value <= rule.max
-    const v = rule.value
-    switch (rule.op) {
-      case '>':
-        return value > v
-      case '<':
-        return value < v
-      case '>=':
-        return value >= v
-      case '<=':
-        return value <= v
-      case '=':
-        return value === v
-      case '<>':
-        return value !== v
-    }
+    return conditionalFormat(this, this.sheet(sheetId), row, col)
   }
 
   /** Checks a value against the data validation of a cell. `locale` gives the default notes. */
@@ -544,114 +225,24 @@ export class Workbook {
     value: CellValue,
     locale: LatticeLocale = latticeLocale(undefined, undefined, this.locale),
   ): Promise<InputResult> {
-    const sheet = this.sheet(sheetId)
-    for (const validation of sheet.validations) {
-      if (!sheet.contains(validation.range, row, col)) continue
-      if (!(await this.#valid(sheet, validation, value, row, col))) {
-        return { ok: false, message: validation.message ?? this.#message(validation, locale) }
-      }
-    }
-    return { ok: true }
-  }
-
-  #message(validation: Validation, l: LatticeLocale): string {
-    const rule = validation.rule
-    if (rule.kind === 'list')
-      return l.t('sheet.validation.oneOf', { values: rule.values.join(', ') })
-    if (rule.kind === 'range') {
-      return l.t('sheet.validation.range', { min: rule.min ?? '-∞', max: rule.max ?? '∞' })
-    }
-    return l.t('sheet.validation.invalid')
-  }
-
-  async #valid(sheet: Sheet, v: Validation, value: CellValue, row: string, col: string) {
-    const rule = v.rule
-    if (rule.kind === 'list') {
-      // The typed option `TRUE` is the value `true`, and `1.0` is 1.
-      return rule.values.some(v => v === String(value) || parseInput(v).value === value)
-    }
-    if (rule.kind === 'range') {
-      return (
-        isNumber(value) &&
-        (rule.min === undefined || value >= rule.min) &&
-        (rule.max === undefined || value <= rule.max)
-      )
-    }
-    const formula = scanStored(this.#formulaAt(sheet, v.range, rule.formula, row, col))
-      .map(t => {
-        if (t.kind === 'text') return t.text
-        const self = !t.ref.end && (t.ref.sheet ?? sheet.id) === sheet.id && t.ref.start.row === row
-        return self && t.ref.start.col === col ? literal(value) : printStored(t.ref)
-      })
-      .join('')
-    return (await this.engine.evaluate(sheet.id, formula)) === true
-  }
-
-  #searchText(sheet: Sheet, row: string, col: string, formulas: boolean): string {
-    const cell = sheet.cell(row, col)
-    return formulas && cell?.formula
-      ? this.formulaText(sheet.id, row, col)
-      : this.display(sheet.id, row, col).text
+    return validateCell(this, { sheet: this.sheet(sheetId), row, col }, value, locale)
   }
 
   /**
    * Finds cells whose shown text holds `query`. With `formulas`, a formula cell is searched by
    * its A1 text. Results are in sheet, row and column order.
    */
-  find(query: string, options: { matchCase?: boolean; formulas?: boolean } = {}): CellRef[] {
-    const norm = (s: string) => (options.matchCase ? s : s.toLowerCase())
-    const q = norm(query)
-    const out: CellRef[] = []
-    for (const sheet of this.sheets) {
-      const rowIndex = new Map(sheet.rows.map((id, i) => [id, i]))
-      const colIndex = new Map(sheet.cols.map((id, i) => [id, i]))
-      const hits = [...sheet.entries()]
-        // The engine can report a value for a cell that is gone in the meantime.
-        .filter(([row, col]) => rowIndex.has(row) && colIndex.has(col))
-        .filter(([row, col]) =>
-          norm(this.#searchText(sheet, row, col, !!options.formulas)).includes(q),
-        )
-        .map(([row, col]) => ({ row, col }))
-        .sort(
-          (a, b) =>
-            rowIndex.get(a.row)! - rowIndex.get(b.row)! ||
-            colIndex.get(a.col)! - colIndex.get(b.col)!,
-        )
-      out.push(...hits.map(h => ({ sheet: sheet.id, ...h })))
-    }
-    return out
+  find(query: string, options: SearchOptions = {}): CellRef[] {
+    return find(this, query, options)
   }
 
   /**
    * Replaces `query` in the raw text of values and, with `formulas`, in the A1 text of formulas.
    * The stored ID form is never searched. Gives the count of changed cells.
    */
-  async replace(
-    query: string,
-    replacement: string,
-    options: { matchCase?: boolean; formulas?: boolean } = {},
-  ): Promise<number> {
+  async replace(query: string, replacement: string, options: SearchOptions = {}): Promise<number> {
     if (query === '') return 0
-    const flags = options.matchCase ? 'g' : 'gi'
-    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
-    const ops: SheetOp[] = []
-    for (const ref of this.find(query, options)) {
-      const sheet = this.sheet(ref.sheet)
-      const cell = sheet.cell(ref.row, ref.col)
-      if (cell?.formula && !options.formulas) continue
-      const text = this.formulaText(ref.sheet, ref.row, ref.col)
-      // A function, so `$$` and `$&` in the replacement are plain text.
-      const next = text.replace(pattern, () => replacement)
-      // The query can be only in the shown text, for example the comma of `1,234`.
-      if (next === text) continue
-      const input = parseInput(next)
-      const formula = input.formula && toStored(input.formula, ref.sheet, this.refs())
-      ops.push(
-        formula
-          ? { type: 'setCell', ...ref, formula }
-          : { type: 'setCell', ...ref, value: input.value ?? null },
-      )
-    }
+    const ops = replaceOps(this, query, replacement, options)
     if (ops.length) await this.apply(ops)
     return ops.length
   }

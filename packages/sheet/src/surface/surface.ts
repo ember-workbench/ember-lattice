@@ -19,8 +19,9 @@ import type { ColumnDef, LatticeLocale } from '@ember-lattice/core'
 import { GridStateHandle, rowNumberColumn } from '@ember-lattice/ember'
 import type { GridCellRef, GridRow, LatticeColumnMeta } from '@ember-lattice/ember'
 import { columnLabel, fromR1C1, toR1C1, toStored } from '@ember-lattice/formula'
-import type { CellRef, CellValue, RangeRef } from '@ember-lattice/formula'
+import type { CellRef, RangeRef } from '@ember-lattice/formula'
 import type { Area, InputResult, WorkbookOp } from '../types.ts'
+import { parseInput, setCellOp } from '../input.ts'
 import type { SheetBook, SheetModel } from './model.ts'
 import SheetCell from './sheet-cell.gts'
 import { editorFor } from './sheet-editor.gts'
@@ -92,17 +93,6 @@ const WATCH_AFTER = 120
 /** The px before and after the first column in view that the engine watches. */
 const WATCH_LEFT = 1000
 const WATCH_RIGHT = 4000
-
-/** Reads typed text, as `Workbook.setInput` does: a formula, a number, a boolean or text. */
-function parseInput(text: string): { value?: CellValue; formula?: string } {
-  if (text === '') return {}
-  if (text.startsWith('=') && text.length > 1) return { formula: text }
-  const n = Number(text.trim())
-  if (text.trim() !== '' && Number.isFinite(n)) return { value: n }
-  const upper = text.toUpperCase()
-  if (upper === 'TRUE' || upper === 'FALSE') return { value: upper === 'TRUE' }
-  return { value: text }
-}
 
 /** Removes the cached table value of a cell, so the next read gets the new editor text. */
 function forget(row: unknown, col: string) {
@@ -460,10 +450,7 @@ export class SheetSurface {
         throw new Error(check.message)
       }
     }
-    const formula = input.formula && toStored(input.formula, sheet, this.workbook.refs())
-    return formula
-      ? { type: 'setCell', sheet, row, col, formula }
-      : { type: 'setCell', sheet, row, col, value: input.value ?? null }
+    return setCellOp({ sheet, row, col }, input, f => toStored(f, sheet, this.workbook.refs()))
   }
 
   /**
