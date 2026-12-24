@@ -27,6 +27,8 @@ const row = (ariaRow: number) =>
 const grid = () => GridHarness.named(ember(), 'People')
 /** The name in a body row (0-based), or null when the row is not rendered. */
 const nameIn = (rowIndex: number) => grid().cellText(rowIndex, 'name')
+const median = (values: number[]) =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!
 
 function setup(count: number) {
   const inner = arrayDataSource(people(count), peopleAllowList)
@@ -92,34 +94,52 @@ module('Data | viewport row model', function (hooks) {
     await until(async () => (await nameIn(0)) === 'Person 0')
     const frames: number[] = []
     let running = true
+    let n = 0
+    let rendered = 0
+    // The cost of each frame that has updates: from its start to the first task after it. That is
+    // the render, the layout and the paint.
+    const costs: number[] = []
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = (event: MessageEvent<number>) => costs.push(performance.now() - event.data)
     const tick = (time: number) => {
       frames.push(time)
+      if (n > rendered) port2.postMessage(performance.now())
+      rendered = n
       if (running) requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-    let n = 0
-    // 10 updates every 10 ms: 1,000 updates a second, on the rows in view.
+    // 10 updates every 10 ms: 1,000 updates a second, on the rows in view. A slow browser fires the
+    // timer late, so each call sends all the updates that are due.
+    const started = performance.now()
     const timer = setInterval(() => {
-      const update = Array.from({ length: 10 }, (_, k) => {
-        const id = (n + k) % 12
-        return { id, name: `Live ${n + k}`, team: 'red', salary: n }
-      })
-      n += 10
-      inner.push({ v: 1, update })
+      const due = performance.now() - started
+      while (n < due) {
+        const update = Array.from({ length: 10 }, (_, k) => {
+          const id = (n + k) % 12
+          return { id, name: `Live ${n + k}`, team: 'red', salary: n }
+        })
+        n += 10
+        inner.push({ v: 1, update })
+      }
     }, 10)
     await new Promise(resolve => setTimeout(resolve, 2000))
     clearInterval(timer)
     running = false
+    port1.close()
     const gaps = frames.slice(1).map((t, i) => t - frames[i]!)
     const dropped = gaps.reduce(
       (sum, gap) => sum + Math.max(Math.round(gap / (1000 / 60)) - 1, 0),
       0,
     )
     const longest = Math.max(...gaps)
+    const cost = median(costs)
     console.log(
-      `viewport live updates: ${n} updates, ${frames.length} frames, ${dropped} dropped, longest ${longest.toFixed(1)} ms`,
+      `viewport live updates: ${n} updates, ${frames.length} frames, ${dropped} dropped, longest ${longest.toFixed(1)} ms, median cost ${cost.toFixed(1)} ms`,
     )
     assert.true(n >= 1500, `${n} updates sent`)
+    // The speed gate: the updates of one frame must fit in the frame (16.7 ms). The median ignores
+    // one long stop of a CI runner, which makes a gate on the number of updates or frames unstable.
+    assert.true(cost < 15, `the updates of one frame take ${cost.toFixed(1)} ms`)
     assert.ok(true, `dropped frames: ${dropped} (not a gate)`)
     await until(async () => /^Live/.test((await nameIn(0)) ?? ''))
     await a11yAuditChecked()
