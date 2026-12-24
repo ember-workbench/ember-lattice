@@ -138,6 +138,9 @@ export function createRowsHandler(
     if (mysql) return sql`(${e} is null) ${k.nulls === 'first' ? sql`desc` : sql`asc`}, ${e} ${dir}`
     return sql`${e} ${dir} ${k.nulls === 'first' ? sql`nulls first` : sql`nulls last`}`
   }
+  /** A sort value for the cursor. `pg` cuts a timestamp to milliseconds, so it comes as ISO text. */
+  const cursorValue = (k: SortKey): Sql =>
+    pg && k.type === 'date' ? sql`to_json(${id(k.column)}) #>> '{}'` : id(k.column)
   const orderBy = (keys: SortKey[]): Sql => comma(keys.map(orderItem))
   const flip = (k: SortKey): SortKey => ({
     ...k,
@@ -404,7 +407,7 @@ export function createRowsHandler(
           : allowList.map(c => c.name)
         const cols = [
           ...names.map((n, i) => sql`${id(n)} as ${sql.id(`$c${i}`)}`),
-          ...leafKeys.map((k, i) => sql`${id(k.column)} as ${sql.id(`$k${i}`)}`),
+          ...leafKeys.map((k, i) => sql`${cursorValue(k)} as ${sql.id(`$k${i}`)}`),
           ...(tree ? [sql`${tree.children(matchScope)} as ${sql.id('$t')}`] : []),
         ]
         // A tree level names the outer table, so the `$count` subquery can refer to its key.
