@@ -115,7 +115,7 @@ export function table_toggleAllRowsSelected<TFeatures extends TableFeatures, TDa
     // We don't use `mutateRowIsSelected` here for performance reasons.
     // All of the rows are flat already, so it wouldn't be worth it
     if (value) {
-      const subtreeCache = new Map<string, boolean>()
+      const subtreeCache = startSelectAllPass(table)
       preGroupedFlatRows.forEach(row => {
         if (isRowSelectableInSelectAll(row, subtreeCache)) {
           rowSelection[row.id] = true
@@ -310,7 +310,7 @@ export function table_getIsAllRowsSelected<TFeatures extends TableFeatures, TDat
   if (isAllRowsSelected) {
     // The cheap map lookup runs first so already-selected rows skip the
     // capability checks entirely
-    const subtreeCache = new Map<string, boolean>()
+    const subtreeCache = startSelectAllPass(table)
     if (
       preGroupedFlatRows.some(
         row => !isRowSelected(row, rowSelection) && isRowSelectableInSelectAll(row, subtreeCache),
@@ -340,7 +340,7 @@ export function table_getIsAllPageRowsSelected<
 >(table: Table_Internal<TFeatures, TData>) {
   const paginationFlatRows = table.getPaginatedRowModel().flatRows
   const rowSelection = table.atoms.rowSelection?.get() ?? {}
-  const subtreeCache = new Map<string, boolean>()
+  const subtreeCache = startSelectAllPass(table)
 
   // Single pass, cheap map lookup first: an unselected row only matters if
   // select-all could have reached it, and once one selected eligible row is
@@ -746,6 +746,17 @@ function mutateRowIsSelected<TFeatures extends TableFeatures, TData extends RowD
       ),
     )
   }
+}
+
+/**
+ * Lattice: the grouped row model writes the parent id in each row. Builds that model first, or a
+ * pass directly after a change of the grouping reads the id of a group that is gone.
+ */
+function startSelectAllPass<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): Map<string, boolean> {
+  if (table.options.enableSubRowSelection !== true) table.getPrePaginatedRowModel()
+  return new Map()
 }
 
 /**
