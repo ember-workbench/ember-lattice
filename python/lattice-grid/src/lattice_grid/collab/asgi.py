@@ -12,7 +12,7 @@ import json
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any, NoReturn
 
-from lattice_grid.collab.server import DocServer
+from lattice_grid.collab.server import Connection, DocServer
 from lattice_grid.collab.wire import Json
 
 Scope = MutableMapping[str, Any]
@@ -53,32 +53,31 @@ class CollabWebSocket:
         writer = asyncio.ensure_future(write())
         conn = self.server.connect(out.put_nowait)
 
-        def reject(reason: str) -> None:
-            out.put_nowait({"v": 1, "type": "reject", "docId": "", "opId": None, "reason": reason})
-
         try:
-            while True:
-                event = await receive()
-                if event["type"] == "websocket.disconnect":
-                    break
-                if event["type"] != "websocket.receive":
-                    continue
-                raw = event.get("text")
-                if raw is None:
-                    try:
-                        raw = bytes(event.get("bytes") or b"").decode("utf-8")
-                    except UnicodeDecodeError:
-                        reject("bad_message")
-                        continue
-                if len(raw) > self.max_bytes:
-                    reject("too_large")
-                    continue
-                try:
-                    data = json.loads(raw, parse_constant=_no_constant)
-                except (ValueError, RecursionError):
-                    reject("bad_message")
-                    continue
-                conn.receive(data)
+            while (event := await receive())["type"] != "websocket.disconnect":
+                if event["type"] == "websocket.receive":
+                    self._receive(event, conn, out)
         finally:
             conn.close()
             writer.cancel()
+
+    def _receive(
+        self, event: MutableMapping[str, Any], conn: Connection, out: asyncio.Queue[Json]
+    ) -> None:
+        data, reason = self._parse(event)
+        if reason is None:
+            conn.receive(data)
+        else:
+            out.put_nowait({"v": 1, "type": "reject", "docId": "", "opId": None, "reason": reason})
+
+    def _parse(self, event: MutableMapping[str, Any]) -> tuple[Any, str | None]:
+        """The JSON of a message, or the reason to refuse it."""
+        raw = event.get("text")
+        try:
+            if raw is None:
+                raw = bytes(event.get("bytes") or b"").decode("utf-8")
+            if len(raw) > self.max_bytes:
+                return None, "too_large"
+            return json.loads(raw, parse_constant=_no_constant), None
+        except (ValueError, RecursionError):
+            return None, "bad_message"

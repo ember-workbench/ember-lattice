@@ -31,18 +31,18 @@ class Key:
 
 def json_value(type_: str, v: object) -> object:
     """A database value as a JSON value of the protocol type."""
-    if v is None:
-        return None
     if type_ == "boolean":
-        return bool(v)
-    if isinstance(v, Decimal):
-        return int(v) if v == v.to_integral_value() else float(v)
+        return None if v is None else bool(v)
     if isinstance(v, datetime | date):
         return v.isoformat()
-    if isinstance(v, float) and not math.isfinite(v):
-        # JSON has no NaN and no Infinity. `JSON.stringify` writes null.
-        return None
-    return v
+    return _json_number(v) if isinstance(v, Decimal | float) else v
+
+
+def _json_number(v: Decimal | float) -> int | float | None:
+    if isinstance(v, Decimal):
+        return int(v) if v == v.to_integral_value() else float(v)
+    # JSON has no NaN and no Infinity. `JSON.stringify` writes null.
+    return v if math.isfinite(v) else None
 
 
 def _zoned(dt: datetime, column: sa.DateTime) -> datetime:

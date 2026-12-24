@@ -41,6 +41,20 @@ class Listing:
     count: Callable[[], int]
 
 
+def _bad_cursor(rng: CursorRange) -> ProtocolValidationError:
+    path = "range.after" if rng.after is not None else "range.before"
+    return ProtocolValidationError([ProtocolIssue(path, "bad_cursor", "bad cursor")])
+
+
+def _tuple_of(rng: CursorRange) -> list[object] | None:
+    """The JSON list of a cursor, or None when it is not one."""
+    try:
+        raw = json.loads(rng.after or rng.before or "")
+    except (ValueError, RecursionError):
+        return None
+    return raw if isinstance(raw, list) else None
+
+
 class Pager:
     def __init__(self, exprs: Exprs, conn: sa.Connection, want_count: bool) -> None:
         self.x, self.conn, self.want_count = exprs, conn, want_count
@@ -62,25 +76,33 @@ class Pager:
         return out
 
     def _cursor_page(self, li: Listing, rng: CursorRange) -> dict[str, Any]:
-        if rng.after is None and rng.before is None:
-            page, has_next = self._fetch(li, None, "after", rng.limit)
-            has_prev = False
-        else:
-            at = self.decode(li.keys, rng)
-            way = "after" if rng.before is None else "before"
-            page, more = self._fetch(li, at, way, rng.limit)
-            behind = self._exists(li, at, "before" if way == "after" else "after")
-            has_next, has_prev = (more, behind) if way == "after" else (behind, more)
-        cursor: dict[str, str] = {}
-        if page and has_next:
-            cursor["next"] = self._encode(li, page[-1])
-        if page and has_prev:
-            cursor["prev"] = self._encode(li, page[0])
+        first = rng.after is None and rng.before is None
+        page, has_next, has_prev = self._page_at(li, rng)
+        cursor = self._ends(li, page, has_next, has_prev)
         out: dict[str, Any] = {"rows": [li.row(r) for r in page], "cursor": cursor}
-        if self.want_count or not has_next:
-            is_all = rng.after is None and rng.before is None and not has_next
-            out["count"] = len(page) if is_all else li.count()
+        if first and not has_next:
+            out["count"] = len(page)
+        elif self.want_count or not has_next:
+            out["count"] = li.count()
         return out
+
+    def _ends(
+        self, li: Listing, page: list[sa.Row[Any]], has_next: bool, has_prev: bool
+    ) -> dict[str, str]:
+        """The cursors of a page: one for each side that has more rows."""
+        ends = (("next", has_next, -1), ("prev", has_prev, 0))
+        return {name: self._encode(li, page[i]) for name, more, i in ends if page and more}
+
+    def _page_at(self, li: Listing, rng: CursorRange) -> tuple[list[sa.Row[Any]], bool, bool]:
+        """The page next to the cursor, and True for more rows after and before it."""
+        if rng.after is None and rng.before is None:
+            return *self._fetch(li, None, "after", rng.limit), False
+        at = self.decode(li.keys, rng)
+        if rng.before is None:
+            page, more = self._fetch(li, at, "after", rng.limit)
+            return page, more, self._exists(li, at, "before")
+        page, more = self._fetch(li, at, "before", rng.limit)
+        return page, self._exists(li, at, "after"), more
 
     def _fetch(
         self, li: Listing, at: list[object] | None, way: str, limit: int
@@ -104,19 +126,13 @@ class Pager:
 
     def decode(self, keys: Sequence[Key], rng: CursorRange) -> list[object]:
         """Check each cursor value against the type of its sort column, and make it a bind value."""
-        path, cursor = (
-            ("range.after", rng.after) if rng.after is not None else ("range.before", rng.before)
-        )
-        bad = ProtocolValidationError([ProtocolIssue(path, "bad_cursor", "bad cursor")])
-        try:
-            raw = json.loads(cursor or "")
-        except (ValueError, RecursionError):
-            raise bad from None
-        if not isinstance(raw, list) or len(raw) != len(keys):
-            raise bad
+        raw = _tuple_of(rng)
+        if raw is None or len(raw) != len(keys):
+            raise _bad_cursor(rng)
         out = [self._decode_value(k, v) for k, v in zip(keys, raw, strict=True)]
-        if any(b is None and v is not None for b, v in zip(out, raw, strict=True)):
-            raise bad
+        # Only null gives None: a different value that gives None is bad.
+        if [v is None for v in out] != [v is None for v in raw]:
+            raise _bad_cursor(rng)
         return out
 
     def _decode_value(self, k: Key, v: object) -> object:

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal, TypeVar
+from dataclasses import replace
+from typing import Any, Literal
 
 from lattice_grid._filter import FilterParser
 from lattice_grid._reader import BAD_STRING, MISSING, Reader, as_scalar, one_of
@@ -17,6 +18,7 @@ from lattice_grid._types import (
     CursorRange,
     FilterNode,
     Group,
+    GroupKey,
     OffsetRange,
     ParseResult,
     Pivot,
@@ -43,11 +45,13 @@ _REQUEST_KEYS = (
     "tree",
 )
 
-T = TypeVar("T")
-
 
 def aggregate_fits_type(fn: str, type_: str) -> bool:
     return type_ == "number" if fn in ("sum", "avg") else True
+
+
+def _allows(col: Mapping[str, Any], fn: str) -> bool:
+    return fn in (col.get("aggregate") or ()) and aggregate_fits_type(fn, str(col["type"]))
 
 
 def _is_output_name(s: str) -> bool:
@@ -75,42 +79,37 @@ class _Parser:
         o = self.r.obj(data, "", _REQUEST_KEYS)
         if o is None:
             return None
-        v = o.get("v", MISSING)
-        if isinstance(v, bool) or not isinstance(v, int | float) or v != 1:
-            self.r.err("v", "invalid", "must be 1")
-
+        self.version(o.get("v", MISSING))
         range_ = self.range(o.get("range", MISSING))
         sort = self.sort(o.get("sort", MISSING))
         filter_ = self.filter(o.get("filter", MISSING))
         group = self.group(o.get("group", MISSING))
         taken = group.by if group else ()
         aggregate = self.aggregates(o.get("aggregate", MISSING), "aggregate", taken)
-
-        def optional(key: str, read: Callable[[object], T | None]) -> T | None:
-            return read(o[key]) if key in o else None
-
-        search = optional("search", lambda x: self.r.string(x, "search", LIMITS.max_search))
-        pivot = optional("pivot", self.pivot)
-        columns = optional("columns", self.projection)
-        count = optional("count", self.count)
-        flat = bool(taken) or pivot is not None or bool(aggregate)
-        tree = optional("tree", lambda x: self.tree(x, flat))
-
+        optional = self.optional(o, bool(taken) or bool(aggregate))
         # A part that is None has an issue, so the request goes no further.
         if range_ is None or sort is None or group is None or aggregate is None:
             return None
-        return RowsRequest(
-            range=range_,
-            sort=sort,
-            filter=filter_,
-            group=group,
-            aggregate=aggregate,
-            search=search,
-            pivot=pivot,
-            columns=columns,
-            count=count,
-            tree=tree,
-        )
+        return RowsRequest(range_, sort, filter_, group, aggregate, **optional)
+
+    def optional(self, o: dict[Any, Any], grouped: bool) -> dict[str, Any]:
+        """The optional parts that the request has. A part with an issue is None."""
+        out: dict[str, Any] = {}
+
+        def read(key: str, parse: Callable[[object], object]) -> None:
+            if key in o:
+                out[key] = parse(o[key])
+
+        read("search", lambda x: self.r.string(x, "search", LIMITS.max_search))
+        read("pivot", self.pivot)
+        read("columns", self.projection)
+        read("count", self.count)
+        read("tree", lambda x: self.tree(x, grouped or out.get("pivot") is not None))
+        return out
+
+    def version(self, v: object) -> None:
+        if isinstance(v, bool) or not isinstance(v, int | float) or v != 1:
+            self.r.err("v", "invalid", "must be 1")
 
     def filter(self, data: object) -> FilterNode | None:
         """None for no filter, and for a filter that has an issue."""
@@ -149,22 +148,29 @@ class _Parser:
         o = self.r.obj(data, "range", ["after", "before", "limit"])
         if o is None:
             return None
-        limit = safe_int(o.get("limit"))
-        if limit is None or not 1 <= limit <= LIMITS.max_page:
-            message = f"needs an integer from 1 to {LIMITS.max_page}"
-            self.r.err("range.limit", "bad_range", message)
-            return None
+        limit = self.limit(o.get("limit"))
         sides = [k for k in ("after", "before") if k in o]
-        if len(sides) == 2:
-            self.r.err("range", "bad_range", "use after or before, not both")
-            return None
-        if not self.has_key:
-            self.r.err("range", "bad_range", "cursor paging needs a key column")
+        if limit is None or not self.can_page(sides):
             return None
         if not sides:
             return CursorRange(limit)
         cursor = self.r.string(o[sides[0]], f"range.{sides[0]}", LIMITS.max_cursor)
         return None if cursor is None else CursorRange(limit, **{sides[0]: cursor})
+
+    def limit(self, data: object) -> int | None:
+        limit = safe_int(data)
+        if limit is not None and 1 <= limit <= LIMITS.max_page:
+            return limit
+        message = f"needs an integer from 1 to {LIMITS.max_page}"
+        self.r.err("range.limit", "bad_range", message)
+        return None
+
+    def can_page(self, sides: list[str]) -> bool:
+        if len(sides) == 2:
+            self.r.err("range", "bad_range", "use after or before, not both")
+        elif not self.has_key:
+            self.r.err("range", "bad_range", "cursor paging needs a key column")
+        return len(sides) < 2 and self.has_key
 
     def sort(self, data: object) -> tuple[SortItem, ...] | None:
         items = self.r.array(data, "sort", LIMITS.max_sort)
@@ -203,11 +209,15 @@ class _Parser:
         keys = self.r.array(o.get("keys", MISSING), "group.keys", LIMITS.max_group_by)
         if by is None or keys is None:
             return None
+        values = self.group_keys(keys, by)
+        return None if values is None else Group(by, values)
+
+    def group_keys(self, keys: list[Any], by: tuple[str, ...]) -> tuple[GroupKey, ...] | None:
         if len(keys) > len(by):
             self.r.err("group.keys", "too_many_keys", "keys.length must be at most by.length")
             return None
         values = [self.group_key(k, by[i], f"group.keys[{i}]") for i, k in enumerate(keys)]
-        return None if any(v is MISSING for v in values) else Group(by, tuple(values))
+        return None if any(v is MISSING for v in values) else tuple(values)
 
     def group_key(self, data: object, column: str, path: str) -> Any:
         """A `GroupKey` (None is null), or `MISSING`."""
@@ -263,15 +273,16 @@ class _Parser:
             return None
         if col is None:
             return None
-        name = str(col["name"])
-        if fn not in (col.get("aggregate") or ()) or not aggregate_fits_type(fn, str(col["type"])):
-            message = f'"{fn}" is not allowed on "{name}"'
+        a = Aggregate(str(col["name"]), fn)
+        if not _allows(col, fn):
+            message = f'"{fn}" is not allowed on "{a.column}"'
             self.r.err(f"{path}.fn", "aggregate_not_allowed", message)
             return None
-        if "as" not in o:
-            return Aggregate(name, fn)
-        as_ = self.output_name(o["as"], f"{path}.as")
-        return None if as_ is None else Aggregate(name, fn, as_)
+        return self.named(a, o["as"], f"{path}.as") if "as" in o else a
+
+    def named(self, a: Aggregate, data: object, path: str) -> Aggregate | None:
+        name = self.output_name(data, path)
+        return None if name is None else replace(a, as_=name)
 
     def output_name(self, data: object, path: str) -> str | None:
         if isinstance(data, str) and bad_string(data):
@@ -287,6 +298,25 @@ class _Parser:
         o = self.r.obj(data, "tree", ["keys"])
         if o is None:
             return None
+        found = self.tree_columns()
+        if found is None:
+            return None
+        if flat:
+            self.r.err("tree", "invalid", "tree data cannot have group, pivot or aggregate")
+            return None
+        keys = self.tree_keys(o.get("keys", MISSING), *found)
+        return None if keys is None else Tree(keys)
+
+    def tree_keys(self, data: object, type_: str, is_path: bool) -> tuple[Scalar, ...] | None:
+        items = self.tree_items(data)
+        if items is None:
+            return None
+        keys = [self.tree_key(k, type_, is_path, f"tree.keys[{i}]") for i, k in enumerate(items)]
+        out = tuple(k for k in keys if k is not None)
+        return out if len(out) == len(items) else None
+
+    def tree_columns(self) -> tuple[str, bool] | None:
+        """The type of the key column, and True for a path column."""
         cols = self.r.columns.values()
         key = next((c for c in cols if c.get("key") is True), None)
         tree_col = next((c for c in cols if c.get("parent") is True or c.get("path") is True), None)
@@ -294,19 +324,7 @@ class _Parser:
             message = "tree data needs a key column and a parent or path column"
             self.r.err("tree", "invalid", message)
             return None
-        if flat:
-            self.r.err("tree", "invalid", "tree data cannot have group, pivot or aggregate")
-            return None
-        items = self.tree_items(o.get("keys", MISSING))
-        if items is None:
-            return None
-        is_path = tree_col.get("path") is True
-        keys = [
-            self.tree_key(k, str(key["type"]), is_path, f"tree.keys[{i}]")
-            for i, k in enumerate(items)
-        ]
-        out = tuple(k for k in keys if k is not None)
-        return Tree(out) if len(out) == len(items) else None
+        return str(key["type"]), tree_col.get("path") is True
 
     def tree_items(self, data: object) -> list[Any] | None:
         if isinstance(data, list) and len(data) > LIMITS.max_tree_depth:

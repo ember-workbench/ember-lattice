@@ -43,6 +43,18 @@ class _Conn:
             # The socket is gone. The other links must still get their messages.
             self.close()
 
+    def reject(self, doc_id: str, op_id: str | None, reason: str) -> None:
+        self.send({"v": 1, "type": "reject", "docId": doc_id, "opId": op_id, "reason": reason})
+
+    def attach(self, doc: _OpenDoc, join: Json) -> None:
+        """Puts the link on a doc. A link has one doc and one client ID at a time."""
+        if self.doc is not doc or self.client_id != join["clientId"]:
+            self.leave()
+        self.doc = doc
+        self.client_id = join["clientId"]
+        self.name = join.get("name", join["clientId"])
+        doc.conns[id(self)] = self
+
     def leave(self) -> None:
         """Takes the link off its doc, and tells the other clients."""
         doc, client_id = self.doc, self.client_id
@@ -234,81 +246,56 @@ class DocServer:
     async def _join(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
         if conn.closed:
             return
-        # A link has one doc and one client ID at a time.
-        if conn.doc is not doc or conn.client_id != m["clientId"]:
-            conn.leave()
-        conn.doc = doc
-        conn.client_id = m["clientId"]
-        conn.name = m.get("name", m["clientId"])
-        doc.conns[id(conn)] = conn
-        since: int | None = m["sinceSeq"]
-        missed = (
-            [] if since is None or since > doc.seq else await self._store.entries(doc.id, since)
-        )
-        # A store can drop old entries: then the client loads a snapshot.
-        if since is None or len(missed) != doc.seq - since:
-            conn.send(
-                {
-                    "v": 1,
-                    "type": "snapshot",
-                    "docId": doc.id,
-                    "seq": doc.seq,
-                    "doc": doc.model.to_doc(),
-                }
-            )
-        else:
-            for e in missed:
-                conn.send({"v": 1, "type": "ops", "docId": doc.id, **e})
-        for client_id, p in doc.presence.items():
+        conn.attach(doc, m)
+        missed = await self._missed(doc, m["sinceSeq"])
+        if missed is None:
+            now = {"seq": doc.seq, "doc": doc.model.to_doc()}
+            conn.send({"v": 1, "type": "snapshot", "docId": doc.id, **now})
+        for e in missed or ():
+            conn.send({"v": 1, "type": "ops", "docId": doc.id, **e})
+        for client_id, p in list(doc.presence.items()):
             if client_id != m["clientId"]:
-                conn.send(
-                    {
-                        "v": 1,
-                        "type": "presence",
-                        "docId": doc.id,
-                        "clientId": client_id,
-                        "name": p.name,
-                    }
-                    | p.state
-                )
+                conn.send(_presence_message(doc, client_id, p))
+
+    async def _missed(self, doc: _OpenDoc, since: int | None) -> list[LogEntry] | None:
+        """The entries after `since`, or None when the client must load a snapshot."""
+        if since is None:
+            return None
+        missed = [] if since > doc.seq else await self._store.entries(doc.id, since)
+        # A store can drop old entries: then the client loads a snapshot.
+        return missed if len(missed) == doc.seq - since else None
 
     async def _submit(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
-        seen = doc.done.get(_key(m["clientId"], m["opId"]))
+        op_id = m["opId"]
+        seen = doc.done.get(_key(m["clientId"], op_id))
         if seen is not None:
-            conn.send({"v": 1, "type": "ack", "docId": doc.id, "opId": m["opId"], "seq": seen})
+            conn.send({"v": 1, "type": "ack", "docId": doc.id, "opId": op_id, "seq": seen})
             return
-        ops: list[Json] = []
-        read: dict[str, Any] = {}
-        for op in m["ops"]:
-            fit = doc.model.normalize(op)
-            if fit is None:
-                continue
-            doc.model.apply(fit, read)
-            ops.append(fit)
+        ops = _apply_fitting(doc.model, m["ops"])
         if not ops:
-            conn.send(
-                {"v": 1, "type": "reject", "docId": doc.id, "opId": m["opId"], "reason": "conflict"}
-            )
+            conn.reject(doc.id, op_id, "conflict")
             return
-        try:
-            # Notes, panes and sizes are model ops only: the engine does not know them.
-            engine_ops = [o for o in ops if o["type"] not in _MODEL_OPS]
-            changes = doc.engine.apply(engine_ops) if engine_ops else []
-        except Exception:
+        changes = _recalc(doc.engine, ops)
+        if changes is None:
             # The engine refused an op. Go back to the state of the log, and reject the submit.
             await self._restore(doc)
-            conn.send(
-                {"v": 1, "type": "reject", "docId": doc.id, "opId": m["opId"], "reason": "invalid"}
-            )
+            conn.reject(doc.id, op_id, "invalid")
             return
         doc.model.take(changes)
         entry: LogEntry = {
             "seq": doc.seq + 1,
             "clientId": m["clientId"],
-            "opId": m["opId"],
+            "opId": op_id,
             "ops": ops,
             "changes": changes,
         }
+        await self._append(doc, entry)
+        for c in list(doc.conns.values()):
+            c.send({"v": 1, "type": "ops", "docId": doc.id, **entry})
+        if doc.seq % self._snapshot_every == 0:
+            await self._save_snapshot(doc)
+
+    async def _append(self, doc: _OpenDoc, entry: LogEntry) -> None:
         try:
             await self._store.append(doc.id, entry)
         except BaseException:
@@ -316,65 +303,78 @@ class DocServer:
             doc.stale = True
             raise
         doc.seq = entry["seq"]
-        doc.done[_key(m["clientId"], m["opId"])] = doc.seq
-        for c in list(doc.conns.values()):
-            c.send({"v": 1, "type": "ops", "docId": doc.id, **entry})
-        if doc.seq % self._snapshot_every == 0:
-            try:
-                await self._store.save_snapshot(
-                    doc.id, {"seq": doc.seq, "doc": doc.model.to_doc(), "axes": doc.model.axes()}
-                )
-            except Exception:
-                # The clients have the ops, and the log has them too. A later snapshot can save.
-                _log.exception('Lattice: the snapshot %d of "%s" did not save', doc.seq, doc.id)
+        doc.done[_key(entry["clientId"], entry["opId"])] = doc.seq
+
+    async def _save_snapshot(self, doc: _OpenDoc) -> None:
+        snapshot = {"seq": doc.seq, "doc": doc.model.to_doc(), "axes": doc.model.axes()}
+        try:
+            await self._store.save_snapshot(doc.id, snapshot)
+        except Exception:
+            # The clients have the ops, and the log has them too. A later snapshot can save.
+            _log.exception('Lattice: the snapshot %d of "%s" did not save', doc.seq, doc.id)
 
     def _presence(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
         client_id = conn.client_id or ""
-        name = conn.name or client_id
         state = {"cursor": m["cursor"], "selection": m["selection"], "editing": m["editing"]}
-        doc.presence[client_id] = _Presence(name, state, conn)
+        p = doc.presence[client_id] = _Presence(conn.name or client_id, state, conn)
         for c in list(doc.conns.values()):
             if c.client_id != client_id:
-                c.send(
-                    {
-                        "v": 1,
-                        "type": "presence",
-                        "docId": doc.id,
-                        "clientId": client_id,
-                        "name": name,
-                    }
-                    | state
-                )
+                c.send(_presence_message(doc, client_id, p))
 
     async def _handle(self, conn: _Conn, data: object) -> None:
-        def reject(doc_id: str, op_id: str | None, reason: str) -> None:
-            conn.send({"v": 1, "type": "reject", "docId": doc_id, "opId": op_id, "reason": reason})
-
-        parsed = parse_client_message(data)
-        m = parsed.message
+        m = parse_client_message(data).message
         if m is None:
             raw = data.get("docId") if type(data) is dict else None
-            return reject(raw if isinstance(raw, str) else "", None, "bad_message")
+            conn.reject(raw if isinstance(raw, str) else "", None, "bad_message")
+            return
         op_id = m["opId"] if m["type"] == "submit" else None
         try:
-            doc = await self._get(m["docId"])
-            if doc is None:
-                return reject(m["docId"], op_id, "unknown_doc")
-            if m["type"] == "join":
-
-                async def join() -> None:
-                    await self._join(conn, doc, m)
-
-                return await self._serial(doc, join)
-            joined = conn.doc is doc
-            if not joined or (m["type"] == "submit" and m["clientId"] != conn.client_id):
-                return reject(m["docId"], op_id, "not_joined")
-            if m["type"] == "submit":
-
-                async def submit() -> None:
-                    await self._submit(conn, doc, m)
-
-                return await self._serial(doc, submit)
-            return self._presence(conn, doc, m)
+            reason = await self._dispatch(conn, m)
         except Exception:
-            return reject(m["docId"], op_id, "server_error")
+            reason = "server_error"
+        if reason is not None:
+            conn.reject(m["docId"], op_id, reason)
+
+    async def _dispatch(self, conn: _Conn, m: Json) -> str | None:
+        """Runs one message. Gives the reason when the server does not take it."""
+        doc = await self._get(m["docId"])
+        if doc is None:
+            return "unknown_doc"
+        if m["type"] == "join":
+            await self._serial(doc, lambda: self._join(conn, doc, m))
+        elif conn.doc is not doc:
+            return "not_joined"
+        elif m["type"] == "presence":
+            self._presence(conn, doc, m)
+        elif m["clientId"] != conn.client_id:
+            return "not_joined"
+        else:
+            await self._serial(doc, lambda: self._submit(conn, doc, m))
+        return None
+
+
+def _presence_message(doc: _OpenDoc, client_id: str, p: _Presence) -> Json:
+    head = {"v": 1, "type": "presence", "docId": doc.id, "clientId": client_id, "name": p.name}
+    return head | p.state
+
+
+def _apply_fitting(model: DocModel, submitted: list[Json]) -> list[Json]:
+    """Applies the ops that fit the model now, and gives them."""
+    ops: list[Json] = []
+    read: dict[str, Any] = {}
+    for op in submitted:
+        fit = model.normalize(op)
+        if fit is not None:
+            model.apply(fit, read)
+            ops.append(fit)
+    return ops
+
+
+def _recalc(engine: FormulaEngine, ops: list[Json]) -> list[Json] | None:
+    """The changes of the engine, or None when the engine refused an op."""
+    # Notes, panes and sizes are model ops only: the engine does not know them.
+    engine_ops = [o for o in ops if o["type"] not in _MODEL_OPS]
+    try:
+        return engine.apply(engine_ops) if engine_ops else []
+    except Exception:
+        return None

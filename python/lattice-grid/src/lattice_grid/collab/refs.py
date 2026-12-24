@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 _WORD = re.compile(r"[\w.$]", re.ASCII)
+# A character before which no ref starts.
+_IN_NAME = re.compile(r"[\w.$'\]}]", re.ASCII)
 _ID = re.compile(r"[\w.-]+", re.ASCII)
 _PART = r"(\$?)([\w.-]*),(\$?)([\w.-]*)"
 _STORED = re.compile(r"\{\{(?:([\w.-]+)!)?" + _PART + "(?::" + _PART + r")?\}\}", re.ASCII)
@@ -72,46 +74,54 @@ def _part(col_abs: str, col: str, row_abs: str, row: str) -> IdPart:
     return IdPart(row_abs=row_abs == "$", col_abs=col_abs == "$", row=row or None, col=col or None)
 
 
+def _string_end(stored: str, i: int) -> int:
+    """The index after the string literal that starts at `i`. `""` in a string is a quote."""
+    n = len(stored)
+    j = i + 1
+    while j < n and not (stored[j] == '"' and stored[j + 1 : j + 2] != '"'):
+        j += 2 if stored[j] == '"' else 1
+    return j + 1
+
+
+def _word_end(stored: str, i: int) -> int:
+    """The index after the name at `i`, so that `ABCD1` or `Tax2` is never read in part."""
+    j = i + 1
+    if _WORD.match(stored[i]):
+        while j < len(stored) and _WORD.match(stored[j]):
+            j += 1
+    return j
+
+
+def _ref_at(stored: str, i: int) -> Token | None:
+    """The ref that starts at `i`. A ref does not start in a name."""
+    m = None if i > 0 and _IN_NAME.match(stored[i - 1]) else _STORED.match(stored, i)
+    if m is None:
+        return None
+    g = [v or "" for v in m.groups()]
+    end = _part(g[5], g[6], g[7], g[8]) if m.group(6) is not None else None
+    return Token(m.group(0), IdRef(_part(g[1], g[2], g[3], g[4]), end, g[0] or None))
+
+
+def _text_end(stored: str, i: int) -> int:
+    """The index after the string, the name or the other character at `i`."""
+    return _string_end(stored, i) if stored[i] == '"' else _word_end(stored, i)
+
+
 def scan_stored(stored: str) -> list[Token]:
     """Splits a stored formula into text and ref tokens. Refs are never in a string literal."""
     tokens: list[Token] = []
-    text = ""
-    i = 0
-    n = len(stored)
-    while i < n:
-        ch = stored[i]
-        if ch == '"':
-            j = i + 1
-            while j < n and not (stored[j] == '"' and stored[j + 1 : j + 2] != '"'):
-                j += 2 if stored[j] == '"' else 1
-            text += stored[i : j + 1]
-            i = j + 1
+    start = i = 0
+    while i < len(stored):
+        ref = None if stored[i] == '"' else _ref_at(stored, i)
+        if ref is None:
+            i = _text_end(stored, i)
             continue
-        prev = stored[i - 1] if i > 0 else ""
-        if not (prev and _WORD.match(prev)) and prev not in ("'", "]", "}"):
-            m = _STORED.match(stored, i)
-            if m:
-                if text:
-                    tokens.append(Token(text))
-                text = ""
-                g = [v or "" for v in m.groups()]
-                ref = IdRef(
-                    sheet=g[0] or None,
-                    start=_part(g[1], g[2], g[3], g[4]),
-                    end=_part(g[5], g[6], g[7], g[8]) if m.group(6) is not None else None,
-                )
-                tokens.append(Token(m.group(0), ref))
-                i = m.end()
-                continue
-        # Skip the rest of a name, so that `ABCD1` or `Tax2` is never read in part.
-        j = i + 1
-        if _WORD.match(ch):
-            while j < n and _WORD.match(stored[j]):
-                j += 1
-        text += stored[i:j]
-        i = j
-    if text:
-        tokens.append(Token(text))
+        if start < i:
+            tokens.append(Token(stored[start:i]))
+        tokens.append(ref)
+        start = i = i + len(ref.text)
+    if start < len(stored):
+        tokens.append(Token(stored[start:]))
     return tokens
 
 
@@ -151,41 +161,82 @@ def quote_sheet(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
+def _a1_axis(id_: str | None, is_abs: bool, label: str) -> str:
+    """The text of a row or a column, or an empty text when the part has none."""
+    return "" if id_ is None else ("$" if is_abs else "") + label
+
+
 def _a1_part(p: IdPart, axes: SheetAxes) -> str | None:
-    col = row = ""
-    if p.col is not None:
-        c = axes.index("col", p.col)
-        if c < 0:
-            return None
-        col = ("$" if p.col_abs else "") + column_label(c)
-    if p.row is not None:
-        r = axes.index("row", p.row)
-        if r < 0:
-            return None
-        row = ("$" if p.row_abs else "") + str(r + 1)
-    return col + row
+    c = 0 if p.col is None else axes.index("col", p.col)
+    r = 0 if p.row is None else axes.index("row", p.row)
+    if c < 0 or r < 0:
+        return None
+    col = _a1_axis(p.col, p.col_abs, column_label(c))
+    return col + _a1_axis(p.row, p.row_abs, str(r + 1))
+
+
+def _a1_ref(ref: IdRef, sheet_id: str, ctx: RefContext) -> str:
+    """The A1 text of a ref, or ``#REF!`` when its sheet, row or column is gone."""
+    axes = ctx.by_id.get(ref.sheet or sheet_id)
+    parts = [] if axes is None else [_a1_part(p, axes) for p in (ref.start, ref.end) if p]
+    if axes is None or None in parts:
+        return REF_ERROR
+    sheet = "" if ref.sheet is None else f"{quote_sheet(axes.name)}!"
+    # The end `{{c1,r1:,}}` has no text.
+    return sheet + ":".join(p for p in (parts[0], *filter(None, parts[1:])) if p is not None)
 
 
 def to_a1(stored: str, sheet_id: str, ctx: RefContext) -> str:
     """Converts a stored formula on `sheet_id` to A1 text. A lost ref prints as ``#REF!``."""
-    out: list[str] = []
-    for t in scan_stored(stored):
-        if t.ref is None:
-            out.append(t.text)
-            continue
-        axes = ctx.by_id.get(t.ref.sheet or sheet_id)
-        start = None if axes is None else _a1_part(t.ref.start, axes)
-        end = None if axes is None or t.ref.end is None else _a1_part(t.ref.end, axes)
-        if axes is None or start is None or (t.ref.end and end is None):
-            out.append(REF_ERROR)
-            continue
-        sheet = "" if t.ref.sheet is None else f"{quote_sheet(axes.name)}!"
-        out.append(sheet + start + (f":{end}" if end else ""))
-    return "".join(out)
+    return "".join(
+        t.text if t.ref is None else _a1_ref(t.ref, sheet_id, ctx) for t in scan_stored(stored)
+    )
 
 
-def _with(part: IdPart, key: str, id_: str) -> IdPart:
+@dataclass(frozen=True)
+class _Deletion:
+    """The rows and the columns that a delete removes from a sheet."""
+
+    sheet: str
+    rows: frozenset[str] = frozenset()
+    cols: frozenset[str] = frozenset()
+
+
+def _first_kept(ids: list[str], places: range, gone: frozenset[str]) -> str | None:
+    """The first ID at the places that the delete keeps. A place can be out of the list."""
+    return next((ids[i] for i in places if 0 <= i < len(ids) and ids[i] not in gone), None)
+
+
+def _shrink_axis(ref: IdRef, key: str, gone: frozenset[str], axes: SheetAxes) -> IdRef:
+    """Moves the deleted ends of a range inward on one axis. A range with no ID left stays."""
+    end = ref.end
+    a, b = _id(ref.start, key), _id(end, key) if end else None
+    if end is None or a is None or b is None:
+        return ref
+    ids = axes.ids(key)
+    lo, hi = axes.index(key, a), axes.index(key, b)
+    first = _first_kept(ids, range(lo, hi + 1), gone) if a in gone else None
+    last = _first_kept(ids, range(hi, lo - 1, -1), gone) if b in gone else None
+    return replace(ref, start=_with(ref.start, key, first), end=_with(end, key, last))
+
+
+def _id(part: IdPart, key: str) -> str | None:
+    return part.row if key == "row" else part.col
+
+
+def _with(part: IdPart, key: str, id_: str | None) -> IdPart:
+    """The part with a new ID on one axis. None is no change."""
+    if id_ is None:
+        return part
     return replace(part, row=id_) if key == "row" else replace(part, col=id_)
+
+
+def _shrink_ref(ref: IdRef, deletion: _Deletion, ctx: RefContext) -> str:
+    axes = ctx.by_id.get(deletion.sheet)
+    if axes is not None:
+        ref = _shrink_axis(ref, "row", deletion.rows, axes)
+        ref = _shrink_axis(ref, "col", deletion.cols, axes)
+    return print_stored(ref)
 
 
 def shrink_deleted(
@@ -198,46 +249,12 @@ def shrink_deleted(
 ) -> str:
     """Moves each range end that a delete removes to the nearest row or column that stays in the
     range, as Excel does. Call it with the context from before the delete."""
-    deletion = {"row": set(rows), "col": set(cols)}
-    out: list[str] = []
-    for t in scan_stored(stored):
+    deletion = _Deletion(sheet, frozenset(rows), frozenset(cols))
+
+    def text(t: Token) -> str:
         ref = t.ref
-        if ref is None or (ref.sheet or sheet_id) != sheet or ref.end is None:
-            out.append(t.text)
-            continue
-        start, end = ref.start, ref.end
-        axes = ctx.by_id.get(sheet)
-        for key, gone in deletion.items():
-            a = start.row if key == "row" else start.col
-            b = end.row if key == "row" else end.col
-            if not gone or axes is None or a is None or b is None:
-                continue
-            ids = axes.ids(key)
-            lo = axes.index(key, a)
-            hi = axes.index(key, b)
+        if ref is None or ref.end is None or (ref.sheet or sheet_id) != sheet:
+            return t.text
+        return _shrink_ref(ref, deletion, ctx)
 
-            def pick(
-                i: int,
-                step: int,
-                ids: list[str] = ids,
-                lo: int = lo,
-                hi: int = hi,
-                gone: set[str] = gone,
-            ) -> str | None:
-                while (i <= hi) if step > 0 else (i >= lo):
-                    id_ = ids[i] if 0 <= i < len(ids) else None
-                    if id_ is not None and id_ not in gone:
-                        return id_
-                    i += step
-                return None
-
-            if a in gone:
-                picked = pick(lo, 1)
-                if picked is not None:
-                    start = _with(start, key, picked)
-            if b in gone:
-                picked = pick(hi, -1)
-                if picked is not None:
-                    end = _with(end, key, picked)
-        out.append(print_stored(replace(ref, start=start, end=end)))
-    return "".join(out)
+    return "".join(text(t) for t in scan_stored(stored))

@@ -42,6 +42,24 @@ class PivotCells:
     cells: list[tuple[str, Aggregate, Expr]] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Parts:
+    """The aggregates of a request, each with the columns of its partition."""
+
+    totals: list[Part]
+    aggs: list[Part]
+    pivot: list[Part]
+
+
+def _parts(req: RowsRequest, group: tuple[str, ...]) -> Parts:
+    """`group` has the column of the group level, or nothing for leaf rows."""
+    return Parts(
+        totals=[(a, ()) for a in req.aggregate],
+        aggs=[(a, group) for a in req.aggregate],
+        pivot=[(a, group + req.pivot.by) for a in req.pivot.values] if req.pivot else [],
+    )
+
+
 class Run:
     def __init__(self, source: Source, req: RowsRequest, conn: sa.Connection) -> None:
         self.source, self.req, self.conn = source, req, conn
@@ -57,28 +75,27 @@ class Run:
 
     def response(self) -> dict[str, Any]:
         req = self.req
-        by, level = req.group.by, len(req.group.keys)
-        group_col = by[level] if level < len(by) else None
-        group = (group_col,) if group_col is not None else ()
-        totals: list[Part] = [(a, ()) for a in req.aggregate]
-        aggs: list[Part] = [(a, group) for a in req.aggregate]
-        pivot_by = group + (req.pivot.by if req.pivot else ())
-        values: list[Part] = [(a, pivot_by) for a in req.pivot.values] if req.pivot else []
-        sq = self.scope.rows([*totals, *aggs, *values], self.tree.conditions() if self.tree else [])
+        level = req.group.by[len(req.group.keys) :][:1]
+        parts = _parts(req, level)
+        conditions = self.tree.conditions() if self.tree else []
+        sq = self.scope.rows([*parts.totals, *parts.aggs, *parts.pivot], conditions)
 
-        pivot = self.pivot(sq, req.pivot, values) if req.pivot is not None else PivotCells()
-        if group_col is not None:
-            body = self.groups(sq, group_col, aggs, pivot)
-        elif req.pivot is not None:
-            body = self.pivot_row(sq, aggs, pivot)
-        else:
-            body = self.leaves(sq)
+        pivot = self.pivot(sq, req.pivot, parts.pivot) if req.pivot else None
+        body = self.body(sq, level, parts, pivot)
         out = {"rows": body.pop("rows"), **body}
-        if req.pivot is not None:
+        if pivot:
             out["pivotColumns"] = pivot.columns
-        if totals:
-            out["total"] = self.total(sq, totals)
+        if parts.totals:
+            out["total"] = self.total(sq, parts.totals)
         return out
+
+    def body(
+        self, sq: sa.Subquery, level: tuple[str, ...], parts: Parts, pivot: PivotCells | None
+    ) -> dict[str, Any]:
+        """Group rows for a group level, else one pivot row, else leaf rows."""
+        if level:
+            return self.groups(sq, level[0], parts.aggs, pivot or PivotCells())
+        return self.pivot_row(sq, parts.aggs, pivot) if pivot else self.leaves(sq)
 
     def total(self, sq: sa.Subquery, totals: list[Part]) -> dict[str, Any]:
         cols = [self.scope.aggregate(p, sq).label(f"a{i}") for i, p in enumerate(totals)]
@@ -117,8 +134,7 @@ class Run:
     def groups(
         self, sq: sa.Subquery, col: str, aggs: list[Part], pivot: PivotCells
     ) -> dict[str, Any]:
-        s = next((x for x in self.req.sort if x.column == col), None)
-        key = Key(col, s.dir, s.nulls or "last") if s else Key(col, "asc", "last")
+        sort = (k for k in self.leaf_keys if k.column == col)
         sel = (
             sa.select(
                 sq.c[col].label("k"),
@@ -136,7 +152,9 @@ class Run:
         def count() -> int:
             return self.count_of(sa.select(sq.c[col]).group_by(sq.c[col]).subquery("g"))
 
-        listing = Listing(sel, sq, [key], lambda r: [r[0]], row, count)
+        listing = Listing(
+            sel, sq, [next(sort, Key(col, "asc", "last"))], lambda r: [r[0]], row, count
+        )
         return self.pager.page(listing, self.req.range)
 
     def summary(self, values: Sequence[Any], aggs: list[Part], pivot: PivotCells) -> dict[str, Any]:

@@ -72,14 +72,21 @@ def parse_date(s: str) -> datetime | None:
     if not m:
         return None
     *parts, fraction, zone = m.groups()
-    year, month, day, hour, minute, second = (int(p or 0) for p in parts)
+    fields = [int(p) if p else 0 for p in parts]
     offset = _offset_minutes(zone)
-    exists = _date_exists(year, month, day) and _time_exists(
-        hour, minute, second, int(fraction or 0)
-    )
-    if not exists or offset is None:
+    if offset is None or not _fields_exist(fields, int(fraction or 0)):
         return None
-    milliseconds = int((fraction or "")[:3].ljust(3, "0"))
+    return _instant(fields, int((fraction or "")[:3].ljust(3, "0")), offset)
+
+
+def _fields_exist(fields: list[int], fraction: int) -> bool:
+    year, month, day, hour, minute, second = fields
+    return _date_exists(year, month, day) and _time_exists(hour, minute, second, fraction)
+
+
+def _instant(fields: list[int], milliseconds: int, offset: int) -> datetime:
+    """The UTC instant. The day and the hour can be past the end: hour 24 is the next midnight."""
+    year, month, day, hour, minute, second = fields
     try:
         return datetime(year, month, 1, tzinfo=UTC) + timedelta(
             days=day - 1,
