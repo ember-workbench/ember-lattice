@@ -241,8 +241,9 @@ export function columnType<T, D extends object & { meta?: object }>(
     aggregationFn: {
       aggregate: (context: AggregateContext) => {
         const values = context.rows.map(r => context.getValue(r))
+        // A value that is not of the type has no part in the sum, as in a sort and a filter.
         return sum
-          ? sum(values as (T | null | undefined)[])
+          ? sum(values.filter(v => !isEmpty(v) && type.isValue(v)) as T[])
           : values.filter(v => !isEmpty(v)).length
       },
     },
