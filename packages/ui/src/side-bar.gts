@@ -10,6 +10,7 @@ import { ColumnFilter } from './filter/column-filter.gts'
 import type { PivotState } from './pivot-state.ts'
 import { localeOf } from './locale.ts'
 import type { LocaleArgs } from './locale.ts'
+import { canFilter } from './filter/can-filter.ts'
 import type { UiTable } from './types.ts'
 
 export type SideBarPanel = 'columns' | 'filters'
@@ -35,7 +36,7 @@ export class SideBar extends Component<SideBarSignature> {
   }
 
   get filterColumns() {
-    return this.args.table.getAllLeafColumns().filter(c => !!c.setFilterValue)
+    return this.args.table.getAllLeafColumns().filter(canFilter)
   }
 
   select = (value: string) => (this.panel = value)

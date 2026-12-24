@@ -10,6 +10,7 @@ import DropdownMenu from '@ember-joinery/ember/components/dropdown-menu'
 import Icon from '@ember-joinery/ember/components/icon'
 import Popover from '@ember-joinery/ember/components/popover'
 import { ColumnFilter } from './filter/column-filter.gts'
+import { canFilter } from './filter/can-filter.ts'
 import { headerText } from './types.ts'
 import type { UiColumn } from './types.ts'
 import { localeOf } from './locale.ts'
@@ -60,7 +61,7 @@ export class ColumnMenu extends Component<ColumnMenuSignature> {
   }
 
   get canFilter() {
-    return !!this.args.column.setFilterValue
+    return canFilter(this.args.column)
   }
 
   get groupLabel() {
