@@ -5,6 +5,7 @@ import is from '@sindresorhus/is'
 import { compareBigInt, constructFilterFn, toBigInt } from '@ember-lattice/core'
 import { matchesFilter } from '@ember-lattice/protocol'
 import type { AllowList, ColumnType, FilterLeaf, FilterNode } from '@ember-lattice/protocol'
+import { toProtocol } from './protocol-value.ts'
 import { filterKind } from '../types.ts'
 import type { FilterKind, UiColumn, UiTable } from '../types.ts'
 
@@ -114,9 +115,6 @@ function prepare(node: FilterNode, row: FilterRow): Prepared {
   }
   return p
 }
-
-/** A `Date` value is an ISO string in the protocol. */
-const toProtocol = (v: unknown) => (is.date(v) ? v.toISOString() : v)
 
 /** True when the tree keeps the engine row: the protocol's `matchesFilter`. */
 export function rowMatches(node: FilterNode, row: FilterRow): boolean {
