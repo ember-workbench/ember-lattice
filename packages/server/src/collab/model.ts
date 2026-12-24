@@ -134,7 +134,7 @@ export class DocModel {
         // As `Workbook.load`: a plain value is its own computed value.
         const cell: CellState = { ...rest }
         if (!cell.formula && cell.computed === undefined) cell.computed = cell.value
-        if (style !== undefined && styles[style]) cell.style = styles[style]
+        if (style !== undefined && Object.hasOwn(styles, style)) cell.style = styles[style]
         this.#put(sheet, row, col, cell)
       }
       this.sheets.push(sheet)
