@@ -74,16 +74,35 @@ abstract class LatticeSheet extends Component<Signature> {
     void waitForPromise(this.build(sheets))
   })
 
+  /** The sheets of the last `build`. A load of older sheets can end after it. */
+  private latest: readonly SheetSpec[] = []
+
+  /** Ends the engine of a workbook when its sheet leaves the page. */
+  ownEngine = modifier((_el: HTMLElement, [book]: [Workbook]) => {
+    return () => book.engine.dispose?.()
+  })
+
+  /** The one workbook to render. A `Sheet` keeps the workbook that it starts with. */
+  get books() {
+    return this.book ? [this.book] : []
+  }
+
   async build(sheets: readonly SheetSpec[]) {
+    this.latest = sheets
+    const book = new Workbook(this.engine())
+    await this.fill(book, sheets)
+    if (this.isDestroying || this.latest !== sheets) book.engine.dispose?.()
+    else this.book = book
+  }
+
+  private async fill(book: Workbook, sheets: readonly SheetSpec[]) {
     const { doc, formulas, dropped } = toWorkbook(sheets)
     if (dropped.length > 0) this.args.report(`Cells outside the sheet: ${dropped.join(', ')}`)
-    const book = new Workbook(this.engine())
     await book.load(doc)
     for (const f of formulas) {
       const result = await book.setInput(f.sheet, f.row, f.col, f.formula ?? '')
       if (!result.ok) this.args.report(`${f.row} ${f.col}: ${result.message}`)
     }
-    if (!this.isDestroying) this.book = book
   }
 
   get style() {
@@ -92,9 +111,14 @@ abstract class LatticeSheet extends Component<Signature> {
 
   <template>
     <div style={{this.style}} {{this.load @props.sheets}} ...attributes>
-      {{#if this.book}}
-        <Sheet @workbook={{this.book}} @label={{@props.label}} @editing={{this.editing}} />
-      {{/if}}
+      {{#each this.books key='@identity' as |book|}}
+        <Sheet
+          @workbook={{book}}
+          @label={{@props.label}}
+          @editing={{this.editing}}
+          {{this.ownEngine book}}
+        />
+      {{/each}}
     </div>
   </template>
 }
