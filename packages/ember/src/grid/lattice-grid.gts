@@ -23,6 +23,7 @@ import {
 } from '@ember-lattice/virtual'
 import type { ComponentLike } from '@glint/template'
 import { CellStateStore } from './cell-state.ts'
+import { engineRows, shownRanges } from './range-rows.ts'
 import { inRange, toHtml, toTsv, tsvRowCount } from './clipboard.ts'
 import { moveCell } from './keyboard.ts'
 import { GridStateHandle } from './state-host.ts'
@@ -358,11 +359,11 @@ const isOpen = (expanded: string | undefined) => expanded === 'true'
 
 const px = (n: number) => `${n}px`
 const sizeOf = (column: GridColumn) => column.getSize?.() ?? DEFAULT_COLUMN_SIZE
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 /** The limits of a user resize: `minSize` and `maxSize` of the column, in the limits of the grid. */
 const minSizeOf = (column: GridColumn) => column.columnDef.minSize ?? MIN_COLUMN_SIZE
 const maxSizeOf = (column: GridColumn) =>
   Math.min(column.columnDef.maxSize ?? MAX_COLUMN_SIZE, MAX_COLUMN_SIZE)
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 const textOf = (value: unknown) => (is.string(value) ? value : null)
 
 /** The header text: the string `header` of the column def, or its result, or the column ID. */
@@ -1323,6 +1324,11 @@ export default class LatticeGrid<T = unknown>
     return { rows: out, details }
   }
 
+  /** True for the index of a detail row: it has no cells of columns. */
+  private isDetail(index: number) {
+    return !this.rowModel && this.display.details.has(index)
+  }
+
   get fullWidthComponent() {
     return this.args.fullWidthRow
   }
@@ -2214,6 +2220,15 @@ export default class LatticeGrid<T = unknown>
       })
       .join('\n')
 
+  /** The indexes of `count` rows from a row, with no detail row, up to the last row. */
+  private dataRowsFrom(index: number, count: number): number[] {
+    const rows: number[] = []
+    for (let i = index; i < this.rowCount && rows.length < count; i++) {
+      if (!this.isDetail(i)) rows.push(i)
+    }
+    return rows
+  }
+
   /** Pastes TSV at the start corner of the last range, through `@editing` (one undo step). */
   pasteText = async (text: string) => {
     const editing = this.args.editing
@@ -2221,14 +2236,12 @@ export default class LatticeGrid<T = unknown>
     if (!editing || !origin) return
     const { minRowIndex: row, minColumnIndex: col } = origin
     // With `@rowModel`, a paste that reaches a row that is not loaded is refused as a whole.
-    const last = Math.min(row + tsvRowCount(text), this.rowCount)
-    for (let i = row; i < last; i++) {
-      if (!this.rowAt(i)) {
-        this.liveMessage = this.l.t('grid.pasteRefused')
-        return
-      }
+    const rows = this.dataRowsFrom(row, tsvRowCount(text))
+    if (rows.some(index => !this.rowAt(index))) {
+      this.liveMessage = this.l.t('grid.pasteRefused')
+      return
     }
-    await editing.paste(text, (r, c) => this.cellRefAt(row + r, col + c))
+    await editing.paste(text, (r, c) => this.cellRefAt(rows[r] ?? -1, col + c))
   }
 
   // Live region -------------------------------------------------------------------------------
@@ -2365,10 +2378,24 @@ export default class LatticeGrid<T = unknown>
   /** The grid range with `@rowModel`: two corners as 0-based row and column indexes. */
   @tracked private _range: { anchor: [number, number]; focus: [number, number] } | null = null
 
+  /**
+   * The ranges of the engine, by the row indexes of the grid. The engine counts all its rows; the
+   * grid can show fewer (an external filter, a page), more (detail rows) or in another order
+   * (pinned rows).
+   */
+  private get engineSelection(): GridRange[] {
+    const bounds = this.table.getCellSelectionBounds?.() ?? []
+    if (bounds.length === 0) return []
+    const order = engineRows(this.table)
+    const { rows } = this.display
+    if (!order || order === rows) return [...bounds]
+    return bounds.flatMap(range => shownRanges(range, order, this.clientIndexes, rows))
+  }
+
   /** The cell ranges, or the active cell as a range when there is no range. */
   @cached get selection(): GridRange[] {
-    const ranges = this.engineRanges ? (this.table.getCellSelectionBounds?.() ?? []) : []
-    if (ranges.length > 0) return [...ranges]
+    const ranges = this.engineRanges ? this.engineSelection : []
+    if (ranges.length > 0) return ranges
     const own = this.rowModel ? this._range : null
     if (own) {
       const [r1, c1] = own.anchor
@@ -2386,6 +2413,11 @@ export default class LatticeGrid<T = unknown>
     const col = this.activeCell.col - 1
     if (index < 0) return []
     return [{ minRowIndex: index, maxRowIndex: index, minColumnIndex: col, maxColumnIndex: col }]
+  }
+
+  private inSelection({ row, col }: CellPosition) {
+    const index = row - this.headerRowCount - 1
+    return this.selection.some(range => inRange(range, index, col - 1))
   }
 
   /** `aria-selected` of a cell: in a range (or the active cell when there is no range). */
@@ -2415,11 +2447,6 @@ export default class LatticeGrid<T = unknown>
     // shortcut: no fill handle with `@rowModel`; the fill grows an engine range.
     if (!this.args.editing || !this.engineRanges) return false
     const range = this.selection[this.selection.length - 1]
-  private inSelection({ row, col }: CellPosition) {
-    const index = row - this.headerRowCount - 1
-    return this.selection.some(range => inRange(range, index, col - 1))
-  }
-
     return range?.maxRowIndex === index && range.maxColumnIndex === ariaCol - 1
   }
 
@@ -2435,6 +2462,7 @@ export default class LatticeGrid<T = unknown>
     const rows: GridEditCell[][] = []
     // shortcut: a range of all rows makes one array of all its cells; stream it if copies of 1M rows are slow.
     for (let i = range.minRowIndex; i <= range.maxRowIndex; i++) {
+      if (this.isDetail(i)) continue
       const row: GridEditCell[] = []
       for (let c = range.minColumnIndex; c <= range.maxColumnIndex; c++) {
         const cell = this.cellRefAt(i, c)
