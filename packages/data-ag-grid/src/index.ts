@@ -119,12 +119,17 @@ function firstValue(node: FilterNode): Scalar | undefined {
   return undefined
 }
 
-/** The AG Grid filter type of a node on one column: from the allow-list, else from its first value. */
+/**
+ * The AG Grid filter type of a node on one column: from the allow-list, else from its values. A
+ * number can come from a later condition. A boolean comes only from the first condition, because a
+ * boolean filter has no `ne` and no column model.
+ */
 function filterType(column: string, node: FilterNode, types: Map<string, ColumnType>): string {
   const type = types.get(column)
   if (type) return type === 'string' ? 'text' : type
-  const value = firstValue(node)
-  return is.number(value) ? 'number' : is.boolean(value) ? 'boolean' : 'text'
+  if (is.number(firstValue(node))) return 'number'
+  const leaf = firstLeaf(node)!
+  return 'value' in leaf && is.boolean(leaf.value) ? 'boolean' : 'text'
 }
 
 /** The column of a node, when the whole node is on one column. */

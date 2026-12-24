@@ -153,6 +153,28 @@ describe('toAgGridRequest', () => {
     })
   })
 
+  it('keeps the column model of a boolean column that starts with a condition with no value', () => {
+    const blankOr = (op: 'eq' | 'ne'): FilterNode => ({
+      op: 'or',
+      nodes: [
+        { column: 'active', op: 'blank' },
+        { column: 'active', op, value: true },
+      ],
+    })
+    const model = (type: string) => ({
+      active: {
+        filterType: 'text',
+        operator: 'OR',
+        conditions: [
+          { filterType: 'text', type: 'blank' },
+          { filterType: 'text', type, filter: true },
+        ],
+      },
+    })
+    expect(toAgGridRequest(req({ filter: blankOr('ne') })).filterModel).toEqual(model('notEqual'))
+    expect(toAgGridRequest(req({ filter: blankOr('eq') })).filterModel).toEqual(model('equals'))
+  })
+
   it('gives an advanced model for what a column model cannot hold', () => {
     const model = (filter: FilterNode) => toAgGridRequest(req({ filter }), { columns }).filterModel
     const lt: FilterNode = { column: 'salary', op: 'lt', value: 90 }
