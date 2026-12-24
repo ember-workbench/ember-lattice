@@ -74,6 +74,189 @@ export function column_getIsResizing<
   return column.table.atoms.columnResizing?.get()?.isResizingColumn === column.id
 }
 
+/** The pointer moves of one resize, from its start to its end. */
+interface ResizeGesture {
+  onMove: (clientXPos?: number) => void
+  onEnd: (clientXPos?: number) => void
+}
+
+/** Writes the new size of each leaf column of the header. */
+function writeColumnSizes(
+  sizes: ColumnSizingState,
+  columnSizingStart: columnResizingState['columnSizingStart'],
+  deltaOffset: number,
+  deltaPercentage: number,
+): void {
+  for (let i = 0; i < columnSizingStart.length; i++) {
+    const [columnId, headerSize] = columnSizingStart[i]!
+    const size =
+      headerSize > 0
+        ? headerSize + headerSize * deltaPercentage
+        : deltaOffset / columnSizingStart.length
+    sizes[columnId] = Math.round(Math.max(size, 0) * 100) / 100
+  }
+}
+
+function resizeTo<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  newColumnSizing: ColumnSizingState,
+  eventType: 'move' | 'end',
+  clientXPos?: number,
+): void {
+  if (typeof clientXPos !== 'number') {
+    return
+  }
+
+  const isCommit = table.options.columnResizeMode === 'onChange' || eventType === 'end'
+
+  // one notification flush per tick instead of two
+  table._reactivity.batch(() => {
+    table_setColumnResizing(table, old => {
+      const deltaDirection = table.options.columnResizeDirection === 'rtl' ? -1 : 1
+      const deltaOffset = (clientXPos - (old.startOffset ?? 0)) * deltaDirection
+      const startSize = old.startSize ?? 0
+      const deltaPercentage = Math.max(startSize > 0 ? deltaOffset / startSize : 0, -0.999999)
+
+      // new sizes are only read at commit and are recomputed from
+      // absolute positions each time, so skip them on onEnd-mode moves
+      if (isCommit) {
+        writeColumnSizes(newColumnSizing, old.columnSizingStart, deltaOffset, deltaPercentage)
+      }
+
+      return {
+        ...old,
+        deltaOffset,
+        deltaPercentage,
+      }
+    })
+
+    if (isCommit) {
+      table_setColumnSizing(table, old =>
+        Object.assign(makeObjectMap<number>(), old, newColumnSizing),
+      )
+    }
+  })
+}
+
+function createResizeGesture<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): ResizeGesture {
+  const newColumnSizing: ColumnSizingState = makeObjectMap()
+
+  // Pointer devices can report at several times the display refresh rate,
+  // and every update between frames is overwritten by the next one. Apply
+  // the first move of a frame immediately, then coalesce the rest into one
+  // update per animation frame.
+  let moveRafId: number | null = null
+  let hasPendingMove = false
+  let latestMoveX: number | undefined
+
+  const flushMove = () => {
+    if (hasPendingMove) {
+      hasPendingMove = false
+      resizeTo(table, newColumnSizing, 'move', latestMoveX)
+      moveRafId = requestAnimationFrame(flushMove)
+    } else {
+      moveRafId = null
+    }
+  }
+
+  const onMove = (clientXPos?: number) => {
+    latestMoveX = clientXPos
+    if (typeof requestAnimationFrame !== 'function') {
+      resizeTo(table, newColumnSizing, 'move', clientXPos)
+      return
+    }
+    if (moveRafId !== null) {
+      hasPendingMove = true
+      return
+    }
+    resizeTo(table, newColumnSizing, 'move', clientXPos)
+    moveRafId = requestAnimationFrame(flushMove)
+  }
+
+  const onEnd = (clientXPos?: number) => {
+    if (moveRafId !== null) {
+      cancelAnimationFrame(moveRafId)
+      moveRafId = null
+      hasPendingMove = false
+    }
+
+    // batch the 'end' commit and the reset into one notification flush
+    table._reactivity.batch(() => {
+      // touchend events carry no touch position, so fall back to the last
+      // observed move position for the final commit
+      resizeTo(table, newColumnSizing, 'end', clientXPos ?? latestMoveX)
+
+      table_setColumnResizing(table, old => ({
+        ...old,
+        isResizingColumn: false,
+        startOffset: null,
+        startSize: null,
+        deltaOffset: null,
+        deltaPercentage: null,
+        columnSizingStart: [],
+      }))
+    })
+  }
+
+  return { onMove, onEnd }
+}
+
+function followMouse(contextDocument: Document | null, { onMove, onEnd }: ResizeGesture): void {
+  const mouseEvents = {
+    moveHandler: (e: MouseEvent) => onMove(e.clientX),
+    upHandler: (e: MouseEvent) => {
+      contextDocument?.removeEventListener('mousemove', mouseEvents.moveHandler)
+      contextDocument?.removeEventListener('mouseup', mouseEvents.upHandler)
+      onEnd(e.clientX)
+    },
+  }
+
+  const passiveIfSupported = passiveEventSupported() ? { passive: false } : false
+  contextDocument?.addEventListener('mousemove', mouseEvents.moveHandler, passiveIfSupported)
+  contextDocument?.addEventListener('mouseup', mouseEvents.upHandler, passiveIfSupported)
+}
+
+function followTouch(contextDocument: Document | null, { onMove, onEnd }: ResizeGesture): void {
+  const touchEvents = {
+    moveHandler: (touchEvent: TouchEvent) => {
+      if (touchEvent.cancelable) {
+        touchEvent.preventDefault()
+        touchEvent.stopPropagation()
+      }
+      onMove(touchEvent.touches[0]!.clientX)
+      return false
+    },
+    upHandler: (e: TouchEvent) => {
+      removeTouchEvents()
+      if (e.cancelable) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      onEnd(e.touches[0]?.clientX)
+    },
+    // the browser fires touchcancel instead of touchend when it takes over
+    // the gesture (system gesture, scroll takeover, tab switch); without
+    // this the non-passive touchmove listener stays on the document forever
+    cancelHandler: () => {
+      removeTouchEvents()
+      onEnd()
+    },
+  }
+
+  const removeTouchEvents = () => {
+    contextDocument?.removeEventListener('touchmove', touchEvents.moveHandler)
+    contextDocument?.removeEventListener('touchend', touchEvents.upHandler)
+    contextDocument?.removeEventListener('touchcancel', touchEvents.cancelHandler)
+  }
+
+  const passiveIfSupported = passiveEventSupported() ? { passive: false } : false
+  contextDocument?.addEventListener('touchmove', touchEvents.moveHandler, passiveIfSupported)
+  contextDocument?.addEventListener('touchend', touchEvents.upHandler, passiveIfSupported)
+  contextDocument?.addEventListener('touchcancel', touchEvents.cancelHandler, passiveIfSupported)
+}
+
 /**
  * Creates the pointer/touch start handler for resizing a header.
  *
@@ -99,11 +282,9 @@ export function header_getResizeHandler<
       return
     }
 
-    if (isTouchStartEvent(event)) {
-      // lets not respond to multiple touches (e.g. 2 or 3 fingers)
-      if (event.touches.length > 1) {
-        return
-      }
+    // lets not respond to multiple touches (e.g. 2 or 3 fingers)
+    if (isTouchStartEvent(event) && event.touches.length > 1) {
+      return
     }
 
     const startSize = header_getSize(header)
@@ -116,171 +297,13 @@ export function header_getResizeHandler<
       ? Math.round(event.touches[0]!.clientX)
       : (event as MouseEvent).clientX
 
-    const newColumnSizing: ColumnSizingState = makeObjectMap()
-
-    const updateOffset = (eventType: 'move' | 'end', clientXPos?: number) => {
-      if (typeof clientXPos !== 'number') {
-        return
-      }
-
-      const table = column.table
-      const isCommit = table.options.columnResizeMode === 'onChange' || eventType === 'end'
-
-      // one notification flush per tick instead of two
-      table._reactivity.batch(() => {
-        table_setColumnResizing(table, old => {
-          const deltaDirection = table.options.columnResizeDirection === 'rtl' ? -1 : 1
-          const deltaOffset = (clientXPos - (old.startOffset ?? 0)) * deltaDirection
-          const startSize = old.startSize ?? 0
-          const deltaPercentage = Math.max(startSize > 0 ? deltaOffset / startSize : 0, -0.999999)
-
-          // new sizes are only read at commit and are recomputed from
-          // absolute positions each time, so skip them on onEnd-mode moves
-          if (isCommit) {
-            const columnSizingStart = old.columnSizingStart
-            for (let i = 0; i < columnSizingStart.length; i++) {
-              const entry = columnSizingStart[i]!
-              const headerSize = entry[1]
-              newColumnSizing[entry[0]] =
-                Math.round(
-                  Math.max(
-                    headerSize > 0
-                      ? headerSize + headerSize * deltaPercentage
-                      : deltaOffset / columnSizingStart.length,
-                    0,
-                  ) * 100,
-                ) / 100
-            }
-          }
-
-          return {
-            ...old,
-            deltaOffset,
-            deltaPercentage,
-          }
-        })
-
-        if (isCommit) {
-          table_setColumnSizing(table, old =>
-            Object.assign(makeObjectMap<number>(), old, newColumnSizing),
-          )
-        }
-      })
-    }
-
-    // Pointer devices can report at several times the display refresh rate,
-    // and every update between frames is overwritten by the next one. Apply
-    // the first move of a frame immediately, then coalesce the rest into one
-    // update per animation frame.
-    let moveRafId: number | null = null
-    let hasPendingMove = false
-    let latestMoveX: number | undefined
-
-    const flushMove = () => {
-      if (hasPendingMove) {
-        hasPendingMove = false
-        updateOffset('move', latestMoveX)
-        moveRafId = requestAnimationFrame(flushMove)
-      } else {
-        moveRafId = null
-      }
-    }
-
-    const onMove = (clientXPos?: number) => {
-      latestMoveX = clientXPos
-      if (typeof requestAnimationFrame !== 'function') {
-        updateOffset('move', clientXPos)
-        return
-      }
-      if (moveRafId !== null) {
-        hasPendingMove = true
-        return
-      }
-      updateOffset('move', clientXPos)
-      moveRafId = requestAnimationFrame(flushMove)
-    }
-
-    const onEnd = (clientXPos?: number) => {
-      if (moveRafId !== null) {
-        cancelAnimationFrame(moveRafId)
-        moveRafId = null
-        hasPendingMove = false
-      }
-
-      // batch the 'end' commit and the reset into one notification flush
-      column.table._reactivity.batch(() => {
-        // touchend events carry no touch position, so fall back to the last
-        // observed move position for the final commit
-        updateOffset('end', clientXPos ?? latestMoveX)
-
-        table_setColumnResizing(column.table, old => ({
-          ...old,
-          isResizingColumn: false,
-          startOffset: null,
-          startSize: null,
-          deltaOffset: null,
-          deltaPercentage: null,
-          columnSizingStart: [],
-        }))
-      })
-    }
-
+    const gesture = createResizeGesture(column.table)
     const contextDocument = _contextDocument || (typeof document !== 'undefined' ? document : null)
 
-    const mouseEvents = {
-      moveHandler: (e: MouseEvent) => onMove(e.clientX),
-      upHandler: (e: MouseEvent) => {
-        contextDocument?.removeEventListener('mousemove', mouseEvents.moveHandler)
-        contextDocument?.removeEventListener('mouseup', mouseEvents.upHandler)
-        onEnd(e.clientX)
-      },
-    }
-
-    const touchEvents = {
-      moveHandler: (touchEvent: TouchEvent) => {
-        if (touchEvent.cancelable) {
-          touchEvent.preventDefault()
-          touchEvent.stopPropagation()
-        }
-        onMove(touchEvent.touches[0]!.clientX)
-        return false
-      },
-      upHandler: (e: TouchEvent) => {
-        removeTouchEvents()
-        if (e.cancelable) {
-          e.preventDefault()
-          e.stopPropagation()
-        }
-        onEnd(e.touches[0]?.clientX)
-      },
-      // the browser fires touchcancel instead of touchend when it takes over
-      // the gesture (system gesture, scroll takeover, tab switch); without
-      // this the non-passive touchmove listener stays on the document forever
-      cancelHandler: () => {
-        removeTouchEvents()
-        onEnd()
-      },
-    }
-
-    const removeTouchEvents = () => {
-      contextDocument?.removeEventListener('touchmove', touchEvents.moveHandler)
-      contextDocument?.removeEventListener('touchend', touchEvents.upHandler)
-      contextDocument?.removeEventListener('touchcancel', touchEvents.cancelHandler)
-    }
-
-    const passiveIfSupported = passiveEventSupported() ? { passive: false } : false
-
     if (isTouchStartEvent(event)) {
-      contextDocument?.addEventListener('touchmove', touchEvents.moveHandler, passiveIfSupported)
-      contextDocument?.addEventListener('touchend', touchEvents.upHandler, passiveIfSupported)
-      contextDocument?.addEventListener(
-        'touchcancel',
-        touchEvents.cancelHandler,
-        passiveIfSupported,
-      )
+      followTouch(contextDocument, gesture)
     } else {
-      contextDocument?.addEventListener('mousemove', mouseEvents.moveHandler, passiveIfSupported)
-      contextDocument?.addEventListener('mouseup', mouseEvents.upHandler, passiveIfSupported)
+      followMouse(contextDocument, gesture)
     }
 
     table_setColumnResizing(column.table, old => ({

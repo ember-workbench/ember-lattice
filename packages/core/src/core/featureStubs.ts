@@ -172,6 +172,21 @@ export function getCanGlobalFilter(column: object): boolean {
   return (column as Partial<Column_GlobalFiltering>).getCanGlobalFilter?.() ?? false
 }
 
+/**
+ * The columns that a facet reads. The global context aggregates values across every column that
+ * participates in global filtering.
+ */
+export function getFacetedColumnIds<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  columnId: string,
+): Array<string> {
+  if (columnId !== '__global__') return [columnId]
+  return table
+    .getAllLeafColumns()
+    .filter(column => getCanGlobalFilter(column))
+    .map(column => column.id)
+}
+
 // Row expanding
 
 /**

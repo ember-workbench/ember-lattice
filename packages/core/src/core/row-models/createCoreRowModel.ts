@@ -39,12 +39,12 @@ export function createCoreRowModel<TFeatures extends TableFeatures, TData extend
 }
 
 function accessRows<TFeatures extends TableFeatures, TData extends RowData>(
-  table: Table_Internal<TFeatures, TData>,
-  rowModel: RowModel<TFeatures, TData>,
+  build: { table: Table_Internal<TFeatures, TData>; rowModel: RowModel<TFeatures, TData> },
   originalRows: ReadonlyArray<TData>,
   depth = 0,
   parentRow?: Row<TFeatures, TData>,
 ): Array<Row<TFeatures, TData>> {
+  const { table, rowModel } = build
   const rows = [] as Array<Row<TFeatures, TData>>
 
   for (let i = 0; i < originalRows.length; i++) {
@@ -73,7 +73,7 @@ function accessRows<TFeatures extends TableFeatures, TData extends RowData>(
 
       // Then recursively access them
       if (row.originalSubRows?.length) {
-        row.subRows = accessRows(table, rowModel, row.originalSubRows, depth + 1, row)
+        row.subRows = accessRows(build, row.originalSubRows, depth + 1, row)
       }
     }
   }
@@ -95,7 +95,7 @@ function _createCoreRowModel<TFeatures extends TableFeatures, TData extends RowD
     rowsById: makeObjectMap(),
   }
 
-  rowModel.rows = accessRows(table, rowModel, data)
+  rowModel.rows = accessRows({ table, rowModel }, data)
 
   return rowModel
 }

@@ -162,6 +162,14 @@ export function stateSlicesEqual(a: unknown, b: unknown): boolean {
   return stateSlicesEqualAtDepth(a, b, MAX_STATE_COMPARE_DEPTH)
 }
 
+/** False when only one of the two is an array, or when the lengths of two arrays differ. */
+function haveSameArrayLength(a: object, b: object): boolean {
+  if (!Array.isArray(a) && !Array.isArray(b)) {
+    return true
+  }
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+}
+
 function stateSlicesEqualAtDepth(a: unknown, b: unknown, depth: number): boolean {
   if (Object.is(a, b)) {
     return true
@@ -169,10 +177,8 @@ function stateSlicesEqualAtDepth(a: unknown, b: unknown, depth: number): boolean
   if (depth <= 0 || !isPlainContainer(a) || !isPlainContainer(b)) {
     return false
   }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-      return false
-    }
+  if (!haveSameArrayLength(a, b)) {
+    return false
   }
 
   const keysA = getEnumerableOwnKeys(a)
@@ -185,10 +191,10 @@ function stateSlicesEqualAtDepth(a: unknown, b: unknown, depth: number): boolean
   const recordB = b as Record<PropertyKey, unknown>
   for (let i = 0; i < keysA.length; i++) {
     const key = keysA[i]!
-    if (!Object.prototype.propertyIsEnumerable.call(b, key)) {
-      return false
-    }
-    if (!stateSlicesEqualAtDepth(recordA[key], recordB[key], depth - 1)) {
+    if (
+      !Object.prototype.propertyIsEnumerable.call(b, key) ||
+      !stateSlicesEqualAtDepth(recordA[key], recordB[key], depth - 1)
+    ) {
       return false
     }
   }
@@ -383,6 +389,22 @@ const pad = (str: number | string, num: number) => {
   return str
 }
 
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The debug flags have computed names, such as `debugRows` or `debugRowSelectionFeature`. */
+function isMemoDebugged(options: object, fnName: string, feature: string | undefined): boolean {
+  const optionsByKey = options as Record<string, unknown>
+  const { parentName } = getFunctionNameInfo(fnName, '.')
+  const parents = parentName === 'table' ? parentName : `${parentName}s`
+
+  // Reads each flag: the options can be tracked
+  const debugAll = optionsByKey['debugAll']
+  const debugByParent = optionsByKey[`debug${capitalize(parents)}`]
+  const debugByFeature = feature ? optionsByKey[`debug${capitalize(feature)}`] : false
+
+  return Boolean(debugAll || debugByParent || debugByFeature)
+}
+
 /**
  * Creates a table-aware memoized function.
  *
@@ -408,23 +430,7 @@ export function tableMemo<
   let debug: boolean | undefined
 
   if (isDevelopingApp()) {
-    const { debugAll } = table.options
-    const { parentName } = getFunctionNameInfo(fnName, '.')
-
-    // The debug flags have computed names, such as `debugRows` or `debugRowSelectionFeature`.
-    const optionsByKey = table.options as object as Record<string, unknown>
-    const debugByParent =
-      optionsByKey[
-        `debug${(parentName != 'table' ? parentName + 's' : parentName).replace(
-          parentName,
-          parentName.charAt(0).toUpperCase() + parentName.slice(1),
-        )}`
-      ]
-    const debugByFeature = feature
-      ? optionsByKey[`debug${feature.charAt(0).toUpperCase() + feature.slice(1)}`]
-      : false
-
-    debug = Boolean(debugAll || debugByParent || debugByFeature)
+    debug = isMemoDebugged(table.options, fnName, feature)
   }
 
   function logTime(time: number, depsChanged: boolean) {

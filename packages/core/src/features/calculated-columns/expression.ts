@@ -140,24 +140,7 @@ class Parser {
     const tok = this.tokens[this.i++]!
     if (tok.t === 'num' || tok.t === 'str') return { kind: 'literal', value: tok.v }
     if (tok.t === 'name') {
-      if (!this.isOp('(')) return { kind: 'ref', name: tok.v }
-      const fn = FUNCTIONS.find(f => f === tok.v.toUpperCase())
-      if (!fn) throw new ExpressionError('#NAME?', `unknown function ${tok.v}`)
-      this.i++
-      const args: Expression[] = []
-      if (!this.isOp(')')) {
-        args.push(this.comparison())
-        while (this.isOp(',')) {
-          this.i++
-          args.push(this.comparison())
-        }
-      }
-      this.expect(')')
-      const [min, max] = ARITY[fn]
-      if (args.length < min || args.length > max) {
-        throw new ExpressionError('#PARSE!', `${fn} takes ${min} to ${max} arguments`)
-      }
-      return { kind: 'call', fn, args }
+      return this.isOp('(') ? this.call(tok.v) : { kind: 'ref', name: tok.v }
     }
     if (tok.t === 'op' && tok.v === '(') {
       const e = this.comparison()
@@ -165,6 +148,26 @@ class Parser {
       return e
     }
     throw new ExpressionError('#PARSE!', 'a value expected')
+  }
+
+  private call(name: string): Expression {
+    const fn = FUNCTIONS.find(f => f === name.toUpperCase())
+    if (!fn) throw new ExpressionError('#NAME?', `unknown function ${name}`)
+    this.i++
+    const args: Expression[] = []
+    if (!this.isOp(')')) {
+      args.push(this.comparison())
+      while (this.isOp(',')) {
+        this.i++
+        args.push(this.comparison())
+      }
+    }
+    this.expect(')')
+    const [min, max] = ARITY[fn]
+    if (args.length < min || args.length > max) {
+      throw new ExpressionError('#PARSE!', `${fn} takes ${min} to ${max} arguments`)
+    }
+    return { kind: 'call', fn, args }
   }
 }
 
@@ -293,7 +296,10 @@ function call(fn: FunctionName, args: Expression[], ev: (n: Expression) => unkno
   const nums = values.map(toNumber)
   const bad = nums.find(v => v instanceof ExpressionError)
   if (bad) return bad
-  const n = nums as number[]
+  return callNumeric(fn, nums as number[])
+}
+
+function callNumeric(fn: Exclude<FunctionName, 'IF' | 'CONCAT'>, n: number[]): number {
   if (fn === 'ABS') return Math.abs(n[0]!)
   if (fn === 'MIN') return Math.min(...n)
   if (fn === 'MAX') return Math.max(...n)

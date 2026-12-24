@@ -521,12 +521,8 @@ function compareBetween(
     return true
   }
 
-  if (hasMin) {
-    const numericMin = Number(min)
-    const numericMax = Number(max)
-    if (!isNaN(numericMin) && !isNaN(numericMax) && numericMin > numericMax) {
-      return true
-    }
+  if (hasMin && Number(min) > Number(max)) {
+    return true
   }
 
   return inclusive

@@ -115,6 +115,10 @@ export function table_reset<TFeatures extends TableFeatures, TData extends RowDa
   }
 }
 
+function dataProperty(value: unknown): PropertyDescriptor {
+  return { value, enumerable: true, configurable: true, writable: true }
+}
+
 /**
  * Merges new table options with the current resolved options.
  *
@@ -156,24 +160,9 @@ export function table_mergeOptions<TFeatures extends TableFeatures, TData extend
 
   return Object.defineProperties(Object.create(Object.getPrototypeOf(mergedOptions)), {
     ...descriptors,
-    features: {
-      value: features,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    },
-    atoms: {
-      value: atoms,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    },
-    initialState: {
-      value: initialState,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    },
+    features: dataProperty(features),
+    atoms: dataProperty(atoms),
+    initialState: dataProperty(initialState),
   }) as TableOptions<TFeatures, TData>
 }
 
