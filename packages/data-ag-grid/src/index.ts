@@ -89,11 +89,25 @@ const SIMPLE = {
   notBlank: 'notBlank',
 } as const
 
-/** The AG Grid filter type of a column: from the allow-list, else from the value. */
-function filterType(leaf: FilterLeaf, types: Map<string, ColumnType>): string {
-  const type = types.get(leaf.column)
+/** The first value in a node: a range or a set gives its first item, and `blank` gives none. */
+function firstValue(node: FilterNode): Scalar | undefined {
+  if ('column' in node) {
+    if (!('value' in node)) return undefined
+    return is.array(node.value) ? node.value[0] : node.value
+  }
+  const nodes = node.op === 'not' ? [node.node] : node.nodes
+  for (const inner of nodes) {
+    const value = firstValue(inner)
+    if (!is.nullOrUndefined(value)) return value
+  }
+  return undefined
+}
+
+/** The AG Grid filter type of a node on one column: from the allow-list, else from its first value. */
+function filterType(column: string, node: FilterNode, types: Map<string, ColumnType>): string {
+  const type = types.get(column)
   if (type) return type === 'string' ? 'text' : type
-  const value = 'value' in leaf ? leaf.value : undefined
+  const value = firstValue(node)
   return is.number(value) ? 'number' : is.boolean(value) ? 'boolean' : 'text'
 }
 
@@ -179,7 +193,7 @@ function filterModel(
     const m =
       column === undefined || Object.hasOwn(model, column) || !first
         ? undefined
-        : columnModel(part, filterType(first, types))
+        : columnModel(part, filterType(first.column, part, types))
     if (!m) return advanced(node, types)
     model[column!] = m
   }
@@ -208,7 +222,7 @@ function advanced(node: FilterNode, types: Map<string, ColumnType>): AdvancedFil
       values: setValues(node.value),
     }
   }
-  const ft = filterType(leaf, types)
+  const ft = filterType(leaf.column, node, types)
   const conditions = condition(node, ft).map(
     c =>
       ({
