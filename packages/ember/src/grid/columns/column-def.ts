@@ -159,6 +159,42 @@ const OPTIONS = [
   ['aggregate', 'aggregationFn'],
 ] as const
 
+type Values = Record<string, unknown>
+
+/** The keys of `values` that have a value. */
+const given = (values: Values) =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
+
+/** The `meta.lattice` keys of the args and the blocks of a declaration. */
+function latticeMetaOf(args: LatticeColumnArgs, blocks: DeclaredBlocks): Values {
+  const lattice = given(Object.fromEntries(LATTICE_KEYS.map(key => [key, args[key]])))
+  if (args.headerEnd) lattice['header'] = args.headerEnd
+  if (args.cellKind) lattice['cellKind'] = args.cellKind
+  if (blocks.cell) lattice['cellBlock'] = true
+  if (blocks.header) lattice['headerBlock'] = true
+  if (blocks.headerEnd) lattice['headerEndBlock'] = true
+  if (blocks.editor) lattice['editorBlock'] = true
+  return lattice
+}
+
+/** The `meta` of a column def: the args win over `@meta`, and `@meta` over `@columnDef`. */
+function metaOf(args: LatticeColumnArgs, blocks: DeclaredBlocks): Values {
+  const own = (args.columnDef?.['meta'] ?? {}) as Values
+  const meta: Values = { ...own, ...args.meta }
+  if (args.type) meta['columnType'] = args.type
+  const extra: Record<string, Values> = { lattice: latticeMetaOf(args, blocks) }
+  const open = args as unknown as Values
+  for (const [key, names] of PACKAGE_KEYS) {
+    const values = given(Object.fromEntries(names.map(name => [name, open[name]])))
+    if (Object.keys(values).length > 0) extra[key] = { ...extra[key], ...values }
+  }
+  for (const [key, values] of Object.entries(extra)) {
+    const merged = { ...(own[key] as Values | undefined), ...values }
+    if (Object.keys(merged).length > 0) meta[key] = merged
+  }
+  return meta
+}
+
 /** The column def of one `<g.Column>`. An arg that the app does not give is not in the def. */
 export function columnDefOf(args: LatticeColumnArgs, blocks: DeclaredBlocks): GridColumnDef {
   const def: GridColumnDef = { ...args.columnDef, id: args.id, header: args.label }
@@ -170,34 +206,7 @@ export function columnDefOf(args: LatticeColumnArgs, blocks: DeclaredBlocks): Gr
   for (const [arg, option] of OPTIONS) {
     if (args[arg] !== undefined) def[option] = args[arg]
   }
-
-  const lattice: LatticeColumnMeta = {}
-  for (const key of LATTICE_KEYS) {
-    if (args[key] !== undefined) Object.assign(lattice, { [key]: args[key] })
-  }
-  if (args.headerEnd) lattice.header = args.headerEnd
-  if (args.cellKind) lattice.cellKind = args.cellKind
-  if (blocks.cell) lattice.cellBlock = true
-  if (blocks.header) lattice.headerBlock = true
-  if (blocks.headerEnd) lattice.headerEndBlock = true
-  if (blocks.editor) lattice.editorBlock = true
-
-  const own = (args.columnDef?.['meta'] ?? {}) as Record<string, unknown>
-  const meta: Record<string, unknown> = { ...own, ...args.meta }
-  if (args.type) meta['columnType'] = args.type
-  const extra: Record<string, Record<string, unknown>> = {
-    lattice: lattice as Record<string, unknown>,
-  }
-  const open = args as unknown as Record<string, unknown>
-  for (const [key, names] of PACKAGE_KEYS) {
-    for (const name of names) {
-      if (open[name] !== undefined) (extra[key] ??= {})[name] = open[name]
-    }
-  }
-  for (const [key, values] of Object.entries(extra)) {
-    const merged = { ...(own[key] as Record<string, unknown> | undefined), ...values }
-    if (Object.keys(merged).length > 0) meta[key] = merged
-  }
+  const meta = metaOf(args, blocks)
   if (Object.keys(meta).length > 0) def.meta = meta
   return def
 }
