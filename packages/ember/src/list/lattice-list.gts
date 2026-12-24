@@ -19,6 +19,7 @@ import type { LatticeLocale, LatticeLocaleTextOverride } from '@ember-lattice/co
 import { VirtualScroll, VirtualizerState, defaultRangeExtractor } from '@ember-lattice/virtual'
 import type { Range, VirtualizerStateOptions } from '@ember-lattice/virtual'
 import { Typeahead, getNextMatch, isTypeaheadKey } from '@ember-joinery/primitives/typeahead'
+import { isOutside } from '../virtual-range.ts'
 import { ListHandle } from './list-handle.ts'
 import type { ListScrollOptions, ListUserScroll } from './list-handle.ts'
 
@@ -80,6 +81,16 @@ export interface LatticeListSignature<T> {
   Blocks: { default: [item: T, index: number] }
 }
 
+/** The items and the layout that the virtualizer gets. */
+interface ListLayout<T> {
+  items: ReadonlyArray<T>
+  ids: ReadonlyArray<string>
+  estimate: number | ((item: T, index: number) => number)
+  /** The index of the item that stays rendered out of range, or -1. */
+  held: number
+  lanes: number
+}
+
 interface ItemView<T> {
   id: string
   item: T
@@ -123,6 +134,43 @@ const DEFAULT_MIN_CARD_WIDTH = 240
 const ITEM_ROLE = { list: 'listitem', feed: 'article', listbox: 'option' } as const
 
 const px = (n: number) => `${n}px`
+
+type ItemPlace = Omit<ItemView<unknown>, 'style'>
+
+const samePlace = (a: ItemPlace, b: ItemPlace) =>
+  a.item === b.item &&
+  a.index === b.index &&
+  a.held === b.held &&
+  a.lane === b.lane &&
+  a.start === b.start &&
+  a.lanes === b.lanes
+
+const placeStyle = ({ start, lane, lanes }: ItemPlace) =>
+  htmlSafe(
+    `transform: translateY(${px(start)})` +
+      (lane === undefined
+        ? ''
+        : `; inline-size: calc(100% / ${lanes}); inset-inline-start: calc(100% * ${lane} / ${lanes})`),
+  )
+
+/** The index that a listbox key moves to, or null for another key. */
+function listboxTarget(key: string, index: number, last: number): number | null {
+  switch (key) {
+    case 'ArrowDown':
+      return Math.min(index + 1, last)
+    case 'ArrowUp':
+      return Math.max(index - 1, 0)
+    case 'Home':
+      return 0
+    case 'End':
+      return last
+    default:
+      return null
+  }
+}
+
+const isSelectAll = (event: KeyboardEvent) =>
+  (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a'
 const inc = (n: number) => n + 1
 
 export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
@@ -133,7 +181,13 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   @tracked private _activeId: string | null = null
 
   state = new VirtualizerState<HTMLElement>(
-    this.options(this.items, this.ids, this.estimate, -1, this.lanes),
+    this.options({
+      items: this.items,
+      ids: this.ids,
+      estimate: this.estimate,
+      held: -1,
+      lanes: this.lanes,
+    }),
   )
 
   /** The width of the scroller, for the `cards` layout. */
@@ -247,13 +301,13 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
     return this.args.selection?.has(id) ? 'true' : 'false'
   }
 
-  private options(
-    items: ReadonlyArray<T>,
-    ids: ReadonlyArray<string>,
-    estimate: number | ((item: T, index: number) => number),
-    held: number,
-    lanes: number,
-  ): VirtualizerStateOptions<HTMLElement> {
+  private options({
+    items,
+    ids,
+    estimate,
+    held,
+    lanes,
+  }: ListLayout<T>): VirtualizerStateOptions<HTMLElement> {
     return {
       count: ids.length,
       estimateSize: is.function(estimate)
@@ -296,7 +350,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
     const range = virtualizer.range
     const active = this.role === 'listbox' ? this.tabStopId : this._activeId
     const lanes = this.lanes
-    const last = this.viewMemo
+    const reach = this.overscan * lanes
     const next = new Map<string, ItemView<T>>()
     const views: Array<ItemView<T>> = []
     for (const virtual of items) {
@@ -305,42 +359,27 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
       const id = String(virtual.key)
       const index = this.indexById.get(id)
       if (index === undefined) continue
-      const reach = this.overscan * lanes
-      const outside =
-        range !== null &&
-        (virtual.index < range.startIndex - reach || virtual.index > range.endIndex + reach)
-      const item = this.items[index] as T
-      const held = id === active && outside
-      const lane = lanes > 1 ? virtual.lane : undefined
-      const old = last.get(id)
-      const view =
-        old?.item === item &&
-        old.index === index &&
-        old.held === held &&
-        old.lane === lane &&
-        old.start === virtual.start &&
-        old.lanes === lanes
-          ? old
-          : {
-              id,
-              item,
-              index,
-              held,
-              lane,
-              start: virtual.start,
-              lanes,
-              style: htmlSafe(
-                `transform: translateY(${px(virtual.start)})` +
-                  (lanes > 1
-                    ? `; inline-size: calc(100% / ${lanes}); inset-inline-start: calc(100% * ${virtual.lane} / ${lanes})`
-                    : ''),
-              ),
-            }
+      const held = id === active && isOutside(virtual.index, range, reach)
+      const view = this.viewAt({
+        id,
+        item: this.items[index] as T,
+        index,
+        held,
+        lane: lanes > 1 ? virtual.lane : undefined,
+        start: virtual.start,
+        lanes,
+      })
       next.set(id, view)
       views.push(view)
     }
-    last.replace(next)
+    this.viewMemo.replace(next)
     return views
+  }
+
+  /** The view of the last render when its item has the same place, else a new view. */
+  private viewAt(place: Omit<ItemView<T>, 'style'>): ItemView<T> {
+    const old = this.viewMemo.get(place.id)
+    return old && samePlace(old, place) ? old : { ...place, style: placeStyle(place) }
   }
 
   // The handle and the scroll of the user (ADR 0030) ------------------------------------------
@@ -366,7 +405,13 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
       virtualizer.options.getItemKey(index) !== id
     ) {
       this.state.setOptions(
-        this.options(this.items, this.ids, this.estimate, this.heldIndex, this.lanes),
+        this.options({
+          items: this.items,
+          ids: this.ids,
+          estimate: this.estimate,
+          held: this.heldIndex,
+          lanes: this.lanes,
+        }),
       )
     }
     virtualizer.scrollToIndex(index, { align, behavior })
@@ -480,7 +525,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
         number,
       ],
     ) => {
-      this.state.setOptions(this.options(items, ids, estimate, held, lanes))
+      this.state.setOptions(this.options({ items, ids, estimate, held, lanes }))
     },
   )
 
@@ -653,33 +698,23 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   /** The APG listbox keys. */
   private listboxKey(event: KeyboardEvent, index: number) {
     const id = this.ids[index] ?? ''
-    const last = this.ids.length - 1
-    const ctrl = event.ctrlKey || event.metaKey
-    if (ctrl && event.key.toLowerCase() === 'a' && this.multiselect) {
+    if (this.multiselect && isSelectAll(event)) {
       event.preventDefault()
       this.args.onSelectionChange?.(new Set(this.ids))
-      return
-    }
-    if (event.key === ' ' && !this.typeahead.isTyping) {
+    } else if (event.key === ' ' && !this.typeahead.isTyping) {
       event.preventDefault()
       this.select(id, this.multiselect ? 'toggle' : 'only')
-      return
-    }
-    if (isTypeaheadKey(event)) {
+    } else if (isTypeaheadKey(event)) {
       event.preventDefault()
       this.typeaheadKey(event.key, this.itemElement(id) ?? undefined)
-      return
+    } else {
+      this.moveKey(event, index)
     }
-    const next =
-      event.key === 'ArrowDown'
-        ? Math.min(index + 1, last)
-        : event.key === 'ArrowUp'
-          ? Math.max(index - 1, 0)
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null
+  }
+
+  /** The arrows, Home and End move the active option. With Shift, they also select it. */
+  private moveKey(event: KeyboardEvent, index: number) {
+    const next = listboxTarget(event.key, index, this.ids.length - 1)
     if (next === null) return
     event.preventDefault()
     this.activate(next)
