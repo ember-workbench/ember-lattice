@@ -402,7 +402,7 @@ describe('a typed filter with a tree of leaves', () => {
   it('sorts the values that are not of the type after the others', () => {
     const { sortFn } = columnType(numberType, { accessorKey: 'v' })
     const values = ['x', 2, null, 1]
-    const sorted = values.toSorted((a, b) => sortFn(row(a), row(b), 'v'))
+    const sorted = [...values].sort((a, b) => sortFn(row(a), row(b), 'v'))
     expect(sorted).toEqual([1, 2, 'x', null])
     expect(sortFn(row(''), row('x'), 'v')).toBe(0)
   })
