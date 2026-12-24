@@ -136,18 +136,21 @@ function persistTable(table: TableLike, options: PersistOptions): Persistence {
     )
   }
 
+  // One queue for each store: a slow save must not end after a newer one and win.
+  const queues = stores.map(() => Promise.resolve())
   const save = async () => {
     timer = undefined
     const state = current()
     if (stopped || sameJson(state, last)) return
     last = state
     await Promise.all(
-      stores.map(store =>
-        Promise.resolve()
-          .then(() => store.save(key, state))
-          .catch((error: unknown) => {
-            warn(`Lattice state: a store did not save "${key}". ${String(error)}`)
-          }),
+      stores.map(
+        (store, index) =>
+          (queues[index] = queues[index]!.then(() => store.save(key, state)).catch(
+            (error: unknown) => {
+              warn(`Lattice state: a store did not save "${key}". ${String(error)}`)
+            },
+          )),
       ),
     )
   }
