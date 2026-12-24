@@ -113,21 +113,21 @@ export function urlStore(options: UrlStoreOptions = {}): StateStore {
     const text = read(key)
     return text === undefined ? undefined : decodeState(text, { warn })
   }
+  const writeUrl = (key: string, text: string | null) => {
+    const url = new URL(win().location.href)
+    if (text === null) url.searchParams.delete(key)
+    else url.searchParams.set(key, text)
+    win().history.replaceState(win().history.state, '', url.href)
+    // `replaceState` fires no event. Without this, Back to the text of before the save tells nothing.
+    for (const entry of known) if (entry.key === key) entry.text = read(key)
+  }
   return {
     load,
     save(key, state) {
       const text = isEmptyState(state) ? null : encodeState(state)
       if ((read(key) ?? null) === text) return
-      if (router) {
-        router.replaceWith({ queryParams: { [key]: text } })
-        return
-      }
-      const url = new URL(win().location.href)
-      if (text === null) url.searchParams.delete(key)
-      else url.searchParams.set(key, text)
-      win().history.replaceState(win().history.state, '', url.href)
-      // `replaceState` fires no event. Without this, Back to the text of before the save tells nothing.
-      for (const entry of known) if (entry.key === key) entry.text = read(key)
+      if (router) router.replaceWith({ queryParams: { [key]: text } })
+      else writeUrl(key, text)
     },
     subscribe(key, listener) {
       const entry = { key, text: read(key) }

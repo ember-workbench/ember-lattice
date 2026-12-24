@@ -1,5 +1,6 @@
 import is from '@sindresorhus/is'
 import { SCHEMA_VERSION } from './grid-state.ts'
+import { consoleWarn } from './internal.ts'
 import type { GridState } from './grid-state.ts'
 
 type Raw = Record<string, unknown>
@@ -59,41 +60,49 @@ const VALID: Record<string, (x: unknown) => boolean> = {
     x === null || (is.plainObject(x) && is.string(x['rowId']) && is.string(x['columnId'])),
 }
 
-/**
- * Upgrades `input` to the current schema, one version at a time, then checks each key.
- * An unknown key or a key with a bad value drops only that key, with a dev warning. A value
- * that is not a state at all gives `undefined`. It never throws: the input can come from a URL.
- */
-export function migrate(input: unknown, options: MigrateOptions = {}): GridState | undefined {
-  const {
-    migrations: steps = migrations,
-    version = SCHEMA_VERSION,
-    warn = (message: string) => console.warn(message),
-  } = options
-  if (!is.plainObject(input) || !is.integer(input['v']) || input['v'] < 1) return undefined
-  let state: Raw = input
+type Warn = (message: string) => void
+
+/** Runs the migrations from the version of `input`. Gives undefined, with a warning, when one fails. */
+function upgrade(input: Raw, options: Required<MigrateOptions>): Raw | undefined {
+  const { migrations: steps, version, warn } = options
+  let state: unknown = input
   try {
-    for (let v = input['v']; v < version; v++) {
+    for (let v = input['v'] as number; v < version; v++) {
       const step = steps[v]
-      if (step) state = step(state)
+      if (step) state = step(state as Raw)
       else warn(`Lattice state: no migration from version ${v}; the keys are checked as they are.`)
     }
   } catch (error) {
     warn(`Lattice state: a migration failed, so the state is not used. ${String(error)}`)
     return undefined
   }
-  if (!is.plainObject(state)) {
-    warn('Lattice state: a migration did not give a state, so the state is not used.')
-    return undefined
-  }
+  if (is.plainObject(state)) return state
+  warn('Lattice state: a migration did not give a state, so the state is not used.')
+  return undefined
+}
+
+function isValid(key: string, value: unknown, warn: Warn): boolean {
+  // `hasOwn`: the name of a key can come from a URL, for example `constructor`.
+  const check = Object.hasOwn(VALID, key) ? VALID[key] : undefined
+  if (!check) warn(`Lattice state: unknown key "${key}" is dropped.`)
+  else if (check(value)) return true
+  else warn(`Lattice state: key "${key}" has a bad value and is dropped.`)
+  return false
+}
+
+/**
+ * Upgrades `input` to the current schema, one version at a time, then checks each key.
+ * An unknown key or a key with a bad value drops only that key, with a dev warning. A value
+ * that is not a state at all gives `undefined`. It never throws: the input can come from a URL.
+ */
+export function migrate(input: unknown, options: MigrateOptions = {}): GridState | undefined {
+  const { migrations: steps = migrations, version = SCHEMA_VERSION, warn = consoleWarn } = options
+  if (!is.plainObject(input) || !is.integer(input['v']) || input['v'] < 1) return undefined
+  const state = upgrade(input, { migrations: steps, version, warn })
+  if (!state) return undefined
   const out: Raw = { v: version }
   for (const [key, value] of Object.entries(state)) {
-    if (key === 'v') continue
-    // `hasOwn`: the name of a key can come from a URL, for example `constructor`.
-    const check = Object.hasOwn(VALID, key) ? VALID[key] : undefined
-    if (!check) warn(`Lattice state: unknown key "${key}" is dropped.`)
-    else if (!check(value)) warn(`Lattice state: key "${key}" has a bad value and is dropped.`)
-    else out[key] = value
+    if (key !== 'v' && isValid(key, value, warn)) out[key] = value
   }
   return out as unknown as GridState
 }

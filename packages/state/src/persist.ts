@@ -102,6 +102,51 @@ export function persistGridState(
   }
 }
 
+type Warn = (message: string) => void
+
+/** The state of the first store that has one. A store that fails gives a warning. */
+function loadFirst(key: string, stores: StateStore[], warn: Warn): Loaded | Promise<Loaded> {
+  const failed = (error: unknown) =>
+    warn(`Lattice state: a store did not load "${key}". ${String(error)}`)
+  const loadFrom = (index: number): Loaded | Promise<Loaded> => {
+    const store = stores[index]
+    if (!store) return undefined
+    let result: Loaded | Promise<Loaded>
+    try {
+      result = store.load(key)
+    } catch (error) {
+      failed(error)
+      return loadFrom(index + 1)
+    }
+    if (!is.promise(result)) return result ?? loadFrom(index + 1)
+    return result.then(
+      state => state ?? loadFrom(index + 1),
+      (error: unknown) => {
+        failed(error)
+        return loadFrom(index + 1)
+      },
+    )
+  }
+  return loadFrom(0)
+}
+
+/** Saves a state to all the stores. */
+function saver(key: string, stores: StateStore[], warn: Warn) {
+  // One queue for each store: a slow save must not end after a newer one and win.
+  const queues = stores.map(() => Promise.resolve())
+  return (state: GridState) =>
+    Promise.all(
+      stores.map(
+        (store, index) =>
+          (queues[index] = queues[index]!.then(() => store.save(key, state)).catch(
+            (error: unknown) => {
+              warn(`Lattice state: a store did not save "${key}". ${String(error)}`)
+            },
+          )),
+      ),
+    )
+}
+
 function persistTable(table: TableLike, options: PersistOptions): Persistence {
   const { key, stores, host, wait = 300, warn = consoleWarn } = options
   // A slice with no value, such as `globalFilter`, is a default too: a state without it clears it.
@@ -120,43 +165,13 @@ function persistTable(table: TableLike, options: PersistOptions): Persistence {
     last = current()
   }
 
-  const loadFrom = (index: number): Loaded | Promise<Loaded> => {
-    const store = stores[index]
-    if (!store) return undefined
-    let result: Loaded | Promise<Loaded>
-    try {
-      result = store.load(key)
-    } catch (error) {
-      warn(`Lattice state: a store did not load "${key}". ${String(error)}`)
-      return loadFrom(index + 1)
-    }
-    if (!is.promise(result)) return result ?? loadFrom(index + 1)
-    return result.then(
-      state => state ?? loadFrom(index + 1),
-      (error: unknown) => {
-        warn(`Lattice state: a store did not load "${key}". ${String(error)}`)
-        return loadFrom(index + 1)
-      },
-    )
-  }
-
-  // One queue for each store: a slow save must not end after a newer one and win.
-  const queues = stores.map(() => Promise.resolve())
+  const saveAll = saver(key, stores, warn)
   const save = async () => {
     timer = undefined
     const state = current()
     if (stopped || sameJson(state, last)) return
     last = state
-    await Promise.all(
-      stores.map(
-        (store, index) =>
-          (queues[index] = queues[index]!.then(() => store.save(key, state)).catch(
-            (error: unknown) => {
-              warn(`Lattice state: a store did not save "${key}". ${String(error)}`)
-            },
-          )),
-      ),
-    )
+    await saveAll(state)
   }
 
   const schedule = () => {
@@ -165,7 +180,7 @@ function persistTable(table: TableLike, options: PersistOptions): Persistence {
     timer = setTimeout(() => void save(), wait)
   }
 
-  const loaded = loadFrom(0)
+  const loaded = loadFirst(key, stores, warn)
   let ready: Promise<void>
   if (is.promise(loaded)) {
     const before = current()
