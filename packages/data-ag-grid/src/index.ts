@@ -14,6 +14,7 @@ import {
   type FilterNode,
   type IServerSideGetRowsRequest,
   type LoadSuccessParams,
+  type OffsetRange,
   type PivotColumn,
   type RowsRequest,
   type RowsResponse,
@@ -36,6 +37,32 @@ const valueCol = (a: Aggregate): ColumnVO => {
   return { ...col(a.column), aggFunc: a.fn }
 }
 
+/** The offset range of a request that AG Grid can express. */
+function offsetRange(request: RowsRequest): OffsetRange {
+  const { range } = request
+  if (!('start' in range)) return fail('AG Grid has no cursor ranges: use an offset range')
+  if (request.search !== undefined) fail('AG Grid has no quick search in the request')
+  return range
+}
+
+function valueCols(request: RowsRequest): ColumnVO[] {
+  const values = [...request.aggregate, ...(request.pivot?.values ?? [])].map(valueCol)
+  if (new Set(values.map(v => v.id)).size !== values.length)
+    fail('AG Grid has one aggregate for each column')
+  return values
+}
+
+/** Tree data (ADR 0022): the tree path is the AG Grid `groupKeys`, with no row group columns. */
+const groupKeys = (request: RowsRequest) =>
+  (request.tree?.keys ?? request.group.keys).map(k =>
+    is.null(k) ? fail('AG Grid group keys are strings: a null key has no mapping') : String(k),
+  )
+
+const sortItem = (s: RowsRequest['sort'][number]) => {
+  if (s.nulls === 'first') fail('AG Grid has no nulls: "first" sort')
+  return { colId: s.column, sort: s.dir }
+}
+
 /**
  * Translate a Lattice `RowsRequest` into an AG Grid `IServerSideGetRowsRequest`. This is the
  * reverse of `fromAgGrid`. It throws `AgGridTranslationError` for a request that AG Grid cannot
@@ -46,13 +73,8 @@ export function toAgGridRequest(
   request: RowsRequest,
   options: ToAgGridOptions = {},
 ): IServerSideGetRowsRequest {
-  const { range } = request
-  if (!('start' in range)) fail('AG Grid has no cursor ranges: use an offset range')
-  const offset = range as { start: number; end: number }
-  if (request.search !== undefined) fail('AG Grid has no quick search in the request')
-  const values = [...request.aggregate, ...(request.pivot?.values ?? [])].map(valueCol)
-  if (new Set(values.map(v => v.id)).size !== values.length)
-    fail('AG Grid has one aggregate for each column')
+  const offset = offsetRange(request)
+  const values = valueCols(request)
   const types = new Map<string, ColumnType>((options.columns ?? []).map(c => [c.name, c.type]))
   return {
     startRow: offset.start,
@@ -61,15 +83,9 @@ export function toAgGridRequest(
     valueCols: values,
     pivotCols: (request.pivot?.by ?? []).map(col),
     pivotMode: request.pivot !== undefined,
-    // Tree data (ADR 0022): the tree path is the AG Grid `groupKeys`, with no row group columns.
-    groupKeys: (request.tree?.keys ?? request.group.keys).map(k =>
-      is.null(k) ? fail('AG Grid group keys are strings: a null key has no mapping') : String(k),
-    ),
+    groupKeys: groupKeys(request),
     filterModel: request.filter ? filterModel(request.filter, types) : null,
-    sortModel: request.sort.map(s => {
-      if (s.nulls === 'first') fail('AG Grid has no nulls: "first" sort')
-      return { colId: s.column, sort: s.dir }
-    }),
+    sortModel: request.sort.map(sortItem),
   }
 }
 
@@ -119,16 +135,22 @@ function columnOf(node: FilterNode): string | undefined {
   return names.size === 1 ? [...names][0] : undefined
 }
 
+type NotNode = Extract<FilterNode, { op: 'not' }>
+type JoinNode = Extract<FilterNode, { op: 'and' | 'or' }>
+type SetLeaf = Extract<FilterLeaf, { op: 'in' | 'notIn' }>
+
+type RangeLeaf = Extract<FilterLeaf, { op: 'between' | 'inRange' }>
+
+const isRangeLeaf = (node: FilterNode): node is RangeLeaf =>
+  node.op === 'between' || node.op === 'inRange'
+const isJoin = (node: FilterNode): node is JoinNode => node.op === 'and' || node.op === 'or'
+const isSetLeaf = (node: FilterNode): node is SetLeaf => node.op === 'in' || node.op === 'notIn'
+
 /** One condition: `{ type, filter, filterTo }`, without the filter type and colId. */
 function condition(node: FilterNode, ft: string): Rec[] {
-  if (node.op === 'not') {
-    const inner = node.node
-    if ('column' in inner && inner.op === 'contains')
-      return [{ type: 'notContains', filter: inner.value }]
-    return fail('a "not" node has an AG Grid mapping only around "contains"')
-  }
+  if (node.op === 'not') return notCondition(node)
   if (!('column' in node)) return fail('a nested and/or has no AG Grid condition')
-  if (node.op === 'between' || node.op === 'inRange') {
+  if (isRangeLeaf(node)) {
     // AG Grid inRange is exclusive by default, so a range is two conditions.
     const [lo, hi] = node.value
     return [
@@ -136,20 +158,25 @@ function condition(node: FilterNode, ft: string): Rec[] {
       cond(ft, node.op === 'between' ? 'lessThanOrEqual' : 'lessThan', hi),
     ]
   }
-  if (node.op === 'in' || node.op === 'notIn') return fail('a set filter is not a condition')
-  if (!('value' in node)) return [{ type: node.op }]
+  if (isSetLeaf(node)) return fail('a set filter is not a condition')
+  return [scalarCondition(node, ft)]
+}
+
+function notCondition({ node }: NotNode): Rec[] {
+  if ('column' in node && node.op === 'contains')
+    return [{ type: 'notContains', filter: node.value }]
+  return fail('a "not" node has an AG Grid mapping only around "contains"')
+}
+
+/** The condition of a leaf that has no value, or one scalar. */
+function scalarCondition(node: Exclude<FilterLeaf, SetLeaf | RangeLeaf>, ft: string): Rec {
+  if (!('value' in node)) return { type: node.op }
   if (ft === 'boolean') {
-    if (node.op === 'eq') return [{ type: String(node.value) }]
+    if (node.op === 'eq') return { type: String(node.value) }
     return fail(`a boolean filter has no "${node.op}"`)
   }
-  // The in, notIn and range ops returned above, so the value is one scalar.
-  return [
-    cond(
-      ft,
-      SIMPLE[node.op],
-      is.array(node.value) ? fail('a list value is not a condition') : node.value,
-    ),
-  ]
+  const value = is.array(node.value) ? fail('a list value is not a condition') : node.value
+  return cond(ft, SIMPLE[node.op], value)
 }
 
 function cond(ft: string, type: string, value: Scalar | undefined): Rec {
@@ -161,18 +188,11 @@ const setValues = (values: Scalar[]) => values.map(v => String(v))
 
 /** The column model of one column, or undefined when the column model cannot express it. */
 function columnModel(node: FilterNode, ft: string): Rec | undefined {
-  if ('column' in node && node.op === 'in')
-    return { filterType: 'set', values: setValues(node.value) }
-  if (ft === 'boolean' || ('column' in node && node.op === 'notIn')) return undefined
+  if (node.op === 'in') return { filterType: 'set', values: setValues(node.value) }
+  if (ft === 'boolean' || node.op === 'notIn') return undefined
   const join = node.op === 'and' || node.op === 'or' ? node : undefined
   const parts = join ? join.nodes : [node]
-  if (
-    parts.some(
-      p =>
-        p.op === 'and' || p.op === 'or' || ('column' in p && (p.op === 'in' || p.op === 'notIn')),
-    )
-  )
-    return undefined
+  if (parts.some(p => isJoin(p) || isSetLeaf(p))) return undefined
   const conditions = parts.flatMap(p => condition(p, ft)).map(c => ({ filterType: ft, ...c }))
   if (conditions.length === 1) return conditions[0]
   // A range in an OR is an AND inside an OR: the column model has one level.
@@ -189,13 +209,10 @@ function filterModel(
   const model: FilterModel = {}
   for (const part of top) {
     const column = columnOf(part)
-    const first = column === undefined ? undefined : firstLeaf(part)
-    const m =
-      column === undefined || Object.hasOwn(model, column) || !first
-        ? undefined
-        : columnModel(part, filterType(first.column, part, types))
+    if (column === undefined || Object.hasOwn(model, column)) return advanced(node, types)
+    const m = columnModel(part, filterType(column, part, types))
     if (!m) return advanced(node, types)
-    model[column!] = m
+    model[column] = m
   }
   return model
 }
@@ -206,7 +223,7 @@ function firstLeaf(node: FilterNode): FilterLeaf | undefined {
 }
 
 function advanced(node: FilterNode, types: Map<string, ColumnType>): AdvancedFilterModel {
-  if (node.op === 'and' || node.op === 'or') {
+  if (isJoin(node)) {
     return {
       filterType: 'join',
       type: node.op === 'and' ? 'AND' : 'OR',
@@ -214,7 +231,7 @@ function advanced(node: FilterNode, types: Map<string, ColumnType>): AdvancedFil
     }
   }
   const leaf = firstLeaf(node)!
-  if (node.op === 'in' || node.op === 'notIn') {
+  if (isSetLeaf(node)) {
     return {
       filterType: 'set',
       colId: leaf.column,
