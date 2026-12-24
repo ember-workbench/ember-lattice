@@ -277,7 +277,7 @@ function dateType_(name: 'date' | 'datetime', options: Intl.DateTimeFormatOption
   const type: ColumnType<DateLike> = {
     name,
     isValue: (v): v is DateLike =>
-      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(timeOf(v)),
+      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(new Date(timeOf(v)).getTime()),
     compare: (a, b) => timeOf(a) - timeOf(b),
     // ISO text: the date part for a date, the full UTC time for a date-time.
     plain: v => {
