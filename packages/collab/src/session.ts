@@ -444,9 +444,9 @@ export class CollabSession {
   async #step(from: CollabOp[][], to: CollabOp[][]): Promise<CollabOp[]> {
     this.#group = undefined
     while (from.length) {
-      const ops = from.pop()!
-      if (ops.length === 0) continue
-      const { work, applied } = this.#local(ops, to)
+      const { work, applied } = this.#local(from.pop()!, to)
+      // For example, another user deleted the row of the change: go on to the change before it.
+      if (applied.length === 0) continue
       await work
       return applied
     }
