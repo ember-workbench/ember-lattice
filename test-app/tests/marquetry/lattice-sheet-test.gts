@@ -168,4 +168,29 @@ module('Marquetry | LatticeSheet', function (hooks) {
     assert.false(fast.disposed)
     await a11yAuditChecked()
   })
+
+  test('an engine that cannot load is reported', async function (assert) {
+    class BrokenEngine extends HeldEngine {
+      override load() {
+        return Promise.reject(new Error('no wasm'))
+      }
+    }
+    const broken = new BrokenEngine()
+    const registry = createLatticeSheetRegistry({ engine: () => broken })
+    const errors: string[] = []
+    const onError = (error: Error) => errors.push(error.message)
+    const doc = spec()
+    await render(
+      <template>
+        <Render
+          @spec={{doc}}
+          @catalog={{latticeSheetCatalog}}
+          @registry={{registry}}
+          @onError={{onError}}
+        />
+      </template>,
+    )
+    assert.deepEqual(errors, ['The sheet did not load: no wasm'])
+    assert.true(broken.disposed)
+  })
 })
