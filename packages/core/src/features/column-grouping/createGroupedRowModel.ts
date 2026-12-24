@@ -36,6 +36,7 @@ export function createGroupedRowModel<
     let hasAutoResetDependencies = false
     let previousGrouping: unknown
     let previousPreGroupedRowModel: RowModel<TFeatures, TData> | undefined
+    let wasGrouped = false
 
     return tableMemo({
       feature: 'columnGroupingFeature',
@@ -48,7 +49,15 @@ export function createGroupedRowModel<
         // Lattice: the Values zone aggregates (`valuesAggregation.ts`).
         table.atoms.columnPivoting?.get()?.values,
       ],
-      fn: () => _createGroupedRowModel(table),
+      fn: () => {
+        // Lattice: a grouped pass writes the group id in the core rows. A row that a filter
+        // removes later is not in the next pass, and must not keep the id of a lost group.
+        if (wasGrouped) resetRowRelationships(table.getCoreRowModel().rows, 0, undefined)
+        const rowModel = table.getPreGroupedRowModel()
+        const grouped = _createGroupedRowModel(table)
+        wasGrouped = grouped !== rowModel
+        return grouped
+      },
       onAfterUpdate: () => {
         const grouping = table.atoms.grouping?.get()
         const preGroupedRowModel = table.getPreGroupedRowModel()
