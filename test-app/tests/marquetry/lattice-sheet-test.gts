@@ -15,6 +15,7 @@ import {
 } from '@ember-lattice/marquetry/sheet'
 import { MiniEngine } from 'test-app/sheet/mini-engine'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { until } from '../helpers/until.ts'
 
 const spec = (): Spec => ({
   root: 'sheet',
@@ -163,6 +164,11 @@ module('Marquetry | LatticeSheet', function (hooks) {
       this.disposed = true
     }
   }
+  class BrokenEngine extends HeldEngine {
+    override load() {
+      return Promise.reject(new Error('no wasm'))
+    }
+  }
 
   test('new sheets in the spec replace the sheet, and each old engine ends', async function (assert) {
     const engines: HeldEngine[] = []
@@ -220,12 +226,92 @@ module('Marquetry | LatticeSheet', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('the edits of the user stay when a different part of the spec changes', async function (assert) {
+    const engines: HeldEngine[] = []
+    const registry = createLatticeSheetRegistry({
+      engine: () => {
+        const engine = new HeldEngine()
+        engines.push(engine)
+        return engine
+      },
+    })
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    await sheet.select('A1')
+    await sheet.enterFormula('Mine')
+    assert.strictEqual(await sheet.text('A1'), 'Mine')
+    // The state, then a prop of the same element. The `sheets` are equal each time.
+    view.doc = { ...streamed('First'), state: { note: 'typed' } }
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine', 'after a change of the state')
+    const taller = streamed('First')
+    taller.elements['sheet']!.props = { ...taller.elements['sheet']!.props, height: 300 }
+    view.doc = taller
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine', 'after a change of the height')
+    assert.deepEqual(
+      engines.map(engine => engine.disposed),
+      [false],
+      'the first engine stays, and the component makes no other one',
+    )
+    await a11yAuditChecked()
+  })
+
+  test('the sheet shows while a model streams changes faster than a load', async function (assert) {
+    const engines = [new HeldEngine().hold(), new HeldEngine().hold(), new HeldEngine().hold()]
+    const queue = [...engines]
+    const registry = createLatticeSheetRegistry({ engine: () => queue.shift()! })
+    const view = new Streamed()
+    const done = render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    await until(() => Promise.resolve(queue.length === 2))
+    view.doc = streamed('Second')
+    await until(() => Promise.resolve(queue.length === 1))
+    view.doc = streamed('Third')
+    await until(() => Promise.resolve(queue.length === 0))
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    engines[0]!.release()
+    await until(async () => (await sheet.count()) === 1, { message: 'the first sheet' })
+    assert.strictEqual(await sheet.text('A1'), 'First', 'the newer loads did not end')
+    // The two loads end in one task, so the second sheet does not render.
+    engines[1]!.release()
+    engines[2]!.release()
+    await done
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Third')
+    assert.deepEqual(
+      engines.map(engine => engine.disposed),
+      [true, true, false],
+    )
+    await a11yAuditChecked()
+  })
+
+  test('a load that failed runs again on the next change of the spec', async function (assert) {
+    const engines = [new BrokenEngine(), new HeldEngine()]
+    const registry = createLatticeSheetRegistry({ engine: () => engines.shift()! })
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    assert.strictEqual(await sheet.count(), 0)
+    view.doc = { ...streamed('First'), state: { note: 'typed' } }
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'First')
+    await a11yAuditChecked()
+  })
+
   test('an engine that cannot load is reported', async function (assert) {
-    class BrokenEngine extends HeldEngine {
-      override load() {
-        return Promise.reject(new Error('no wasm'))
-      }
-    }
     const broken = new BrokenEngine()
     const registry = createLatticeSheetRegistry({ engine: () => broken })
     const errors: string[] = []

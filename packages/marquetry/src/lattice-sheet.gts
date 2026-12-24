@@ -4,6 +4,7 @@ import { getOwner } from '@ember/owner'
 import { htmlSafe } from '@ember/template'
 import { waitForPromise } from '@ember/test-waiters'
 import { modifier } from 'ember-modifier'
+import { deepEqual } from '@ember-marquetry/core'
 import { parseA1 } from '@ember-lattice/formula'
 import type { FormulaEngine } from '@ember-lattice/formula'
 import { Workbook } from '@ember-lattice/sheet'
@@ -84,18 +85,20 @@ abstract class LatticeSheet extends Component<Signature> {
   editing = new EditController({ onCellEdit: sheetCellEdit, owner: getOwner(this) })
   @tracked book: Workbook | null = null
 
-  /** Makes a new workbook each time the sheets of the spec change (a model streams them). */
+  /**
+   * Makes a new workbook when the sheets of the spec change (a model streams them). Each change of
+   * the state runs the modifier again: with equal sheets, the workbook and the edits of the user stay.
+   */
   load = modifier((_el: HTMLElement, [sheets]: [readonly SheetSpec[]]) => {
+    if (deepEqual(this.latest, sheets)) return
     void waitForPromise(this.build(sheets))
   })
 
-  /** The sheets of the last `build`. A load of older sheets can end after it. */
-  private latest: readonly SheetSpec[] = []
-
-  /** Ends the engine of a workbook when its sheet leaves the page. */
-  ownEngine = modifier((_el: HTMLElement, [book]: [Workbook]) => {
-    return () => book.engine.dispose?.()
-  })
+  /** The sheets of the last build. */
+  private latest?: readonly SheetSpec[]
+  /** The number of the last build, and of the build on the page. */
+  private started = 0
+  private shown = 0
 
   /** The one workbook to render. A `Sheet` keeps the workbook that it starts with. */
   get books() {
@@ -103,8 +106,9 @@ abstract class LatticeSheet extends Component<Signature> {
   }
 
   async build(sheets: readonly SheetSpec[]) {
-    this.latest = sheets
+    const build = ++this.started
     const book = new Workbook(this.engine())
+    this.latest = sheets
     try {
       await this.fill(book, sheets)
     } catch (error) {
@@ -112,10 +116,23 @@ abstract class LatticeSheet extends Component<Signature> {
         `The sheet did not load: ${error instanceof Error ? error.message : String(error)}`,
       )
       book.engine.dispose?.()
+      // The next change of the spec loads the same sheets again.
+      if (build === this.started) this.latest = undefined
       return
     }
-    if (this.isDestroying || this.latest !== sheets) book.engine.dispose?.()
-    else this.book = book
+    // A load of older sheets can end after a newer sheet is on the page.
+    if (this.isDestroying || build < this.shown) {
+      book.engine.dispose?.()
+      return
+    }
+    this.book?.engine.dispose?.()
+    this.shown = build
+    this.book = book
+  }
+
+  willDestroy() {
+    super.willDestroy()
+    this.book?.engine.dispose?.()
   }
 
   private async fill(book: Workbook, sheets: readonly SheetSpec[]) {
@@ -135,12 +152,7 @@ abstract class LatticeSheet extends Component<Signature> {
   <template>
     <div style={{this.style}} {{this.load @props.sheets}} ...attributes>
       {{#each this.books key='@identity' as |book|}}
-        <Sheet
-          @workbook={{book}}
-          @label={{@props.label}}
-          @editing={{this.editing}}
-          {{this.ownEngine book}}
-        />
+        <Sheet @workbook={{book}} @label={{@props.label}} @editing={{this.editing}} />
       {{/each}}
     </div>
   </template>
