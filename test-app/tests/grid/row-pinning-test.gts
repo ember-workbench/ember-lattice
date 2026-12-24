@@ -2,7 +2,7 @@
 // and bottom rows stay at the end of the view while the other rows scroll.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, findAll, render, scrollTo } from '@ember/test-helpers'
+import { find, findAll, render, scrollTo, waitUntil } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { GridHarness } from '@ember-lattice/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
@@ -66,6 +66,39 @@ module('Grid | pinned rows', function (hooks) {
     await grid.cell(0, 'region').focus()
     await grid.cell(0, 'region').press('ArrowDown')
     await grid.cell(1, 'region').isFocused().should.be.true()
+    await a11yAuditChecked()
+  })
+
+  test('a bottom row stays at the end of the view when the height of the grid changes', async function (assert) {
+    const sales = manySales(1, 50)
+    const pinned = { rowPinning: { top: [], bottom: ['s0-7'] } }
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{sales}}
+          @getRowId={{saleId}}
+          @features={{rowFeatures}}
+          @initialState={{pinned}}
+          @label="Sales"
+          @rowHeight={{32}}
+          as |g|
+        >
+          <SaleColumns @g={{g}} />
+        </LatticeGrid>
+      </template>,
+    )
+    const scroller = find('.lt-scroller') as HTMLElement
+    const gap = () => {
+      const view = scroller.getBoundingClientRect()
+      const scale = view.height / scroller.offsetHeight
+      const end = view.top + scroller.clientHeight * scale
+      return Math.abs(find(row(51))!.getBoundingClientRect().bottom - end)
+    }
+    assert.true(gap() < 1, `at the first height (${gap()})`)
+    const root = find('.lt-grid-root') as HTMLElement
+    root.style.blockSize = '250px'
+    await waitUntil(() => gap() < 1, { timeoutMessage: 'the row did not follow the height' })
+    assert.true(gap() < 1, 'at the new height')
     await a11yAuditChecked()
   })
 })

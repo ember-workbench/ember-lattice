@@ -1867,8 +1867,11 @@ export default class LatticeGrid<T = unknown>
         detach = host?.attach(this)
       }),
     )
-    // Flex columns follow the width of the scroller.
-    const resize = new ResizeObserver(() => this.scheduleFlex())
+    // Flex columns follow the width of the scroller, and the pinned bottom rows its height.
+    const resize = new ResizeObserver(() => {
+      this.scheduleFlex()
+      this.writeViewVars(scroller)
+    })
     resize.observe(scroller)
     const onScroll = () => {
       host?.notify()
