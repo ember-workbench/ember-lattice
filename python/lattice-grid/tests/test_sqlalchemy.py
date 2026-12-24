@@ -1,11 +1,13 @@
 """Behavior of the SQLAlchemy layer that the conformance suite does not cover."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, cast
 
 import pytest
 import sqlalchemy as sa
 
+from lattice_grid._sql.exprs import json_value
 from lattice_grid.sqlalchemy import RowsQuery, js_json
 from tests.conformance import suite
 
@@ -299,3 +301,9 @@ def test_a_float_that_json_cannot_hold_is_null() -> None:
         res = RowsQuery(t, columns=cols)(req(aggregate=aggregate), c)
     assert res["rows"] == [{"id": 1, "v": 1.5}, {"id": 2, "v": None}]
     assert res["total"] == {"top": None}
+
+
+@pytest.mark.parametrize("v", ["NaN", "Infinity", "-Infinity"])
+def test_a_numeric_that_json_cannot_hold_is_null(v: str) -> None:
+    assert json_value("number", Decimal(v)) is None
+    assert json_value("number", Decimal("2.50")) == 2.5

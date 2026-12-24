@@ -39,10 +39,12 @@ def json_value(type_: str, v: object) -> object:
 
 
 def _json_number(v: Decimal | float) -> int | float | None:
+    if not math.isfinite(v):
+        # JSON has no NaN and no Infinity. `JSON.stringify` writes null.
+        return None
     if isinstance(v, Decimal):
         return int(v) if v == v.to_integral_value() else float(v)
-    # JSON has no NaN and no Infinity. `JSON.stringify` writes null.
-    return v if math.isfinite(v) else None
+    return v
 
 
 def _zoned(dt: datetime, column: sa.DateTime) -> datetime:
