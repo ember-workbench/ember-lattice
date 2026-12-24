@@ -33,6 +33,29 @@ export function createPaginatedRowModel<
   }
 }
 
+function collectFlatRows<TFeatures extends TableFeatures, TData extends RowData>(
+  rows: Array<Row<TFeatures, TData>>,
+): Array<Row<TFeatures, TData>> {
+  const flatRows: Array<Row<TFeatures, TData>> = []
+
+  // The page rows can contain expanded sub-rows inline alongside their
+  // parents, so track seen ids to keep each row unique in flatRows.
+  const seenFlatRows = new Set<string>()
+
+  const handleRow = (row: Row<TFeatures, TData>) => {
+    if (seenFlatRows.has(row.id)) return
+    seenFlatRows.add(row.id)
+    flatRows.push(row)
+    if (row.subRows.length) {
+      row.subRows.forEach(handleRow)
+    }
+  }
+
+  rows.forEach(handleRow)
+
+  return flatRows
+}
+
 function _createPaginatedRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
   table: Table_Internal<TFeatures, TData>,
 ): RowModel<TFeatures, TData> {
@@ -70,22 +93,7 @@ function _createPaginatedRowModel<TFeatures extends TableFeatures, TData extends
     }
   }
 
-  paginatedRowModel.flatRows = []
-
-  // The page rows can contain expanded sub-rows inline alongside their
-  // parents, so track seen ids to keep each row unique in flatRows.
-  const seenFlatRows = new Set<string>()
-
-  const handleRow = (row: Row<TFeatures, TData>) => {
-    if (seenFlatRows.has(row.id)) return
-    seenFlatRows.add(row.id)
-    paginatedRowModel.flatRows.push(row)
-    if (row.subRows.length) {
-      row.subRows.forEach(handleRow)
-    }
-  }
-
-  paginatedRowModel.rows.forEach(handleRow)
+  paginatedRowModel.flatRows = collectFlatRows(paginatedRowModel.rows)
 
   return paginatedRowModel
 }

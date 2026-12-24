@@ -35,15 +35,63 @@ function getRangeKind(value: unknown): 'date' | 'number' | undefined {
   return undefined
 }
 
-function compareRangeValues(left: RangeValue, right: RangeValue) {
-  const leftValue = left instanceof Date ? left.getTime() : left
-  const rightValue = right instanceof Date ? right.getTime() : right
-  return leftValue - rightValue
-}
-
 /** Comparable representation of a range value; `Date`s compare by time. */
 function toRangeNumber(value: RangeValue): number {
   return value instanceof Date ? value.getTime() : value
+}
+
+/** The smallest and the largest of the values of one kind. The first valid value sets the kind. */
+interface ValueRange {
+  kind: 'date' | 'number' | undefined
+  min: RangeValue | undefined
+  max: RangeValue | undefined
+  minNumber: number
+  maxNumber: number
+}
+
+function emptyRange(): ValueRange {
+  return { kind: undefined, min: undefined, max: undefined, minNumber: 0, maxNumber: 0 }
+}
+
+function addToRange(range: ValueRange, value: unknown): void {
+  const kind = getRangeKind(value)
+  if (!kind) return
+  const valueNumber = toRangeNumber(value as RangeValue)
+  if (range.kind === undefined) {
+    range.kind = kind
+    range.min = range.max = value as RangeValue
+    range.minNumber = range.maxNumber = valueNumber
+    return
+  }
+  if (kind !== range.kind) return
+  if (valueNumber - range.minNumber < 0) {
+    range.min = value as RangeValue
+    range.minNumber = valueNumber
+  }
+  if (valueNumber - range.maxNumber > 0) {
+    range.max = value as RangeValue
+    range.maxNumber = valueNumber
+  }
+}
+
+function rangeOfRows<TRow>(context: {
+  rows: ReadonlyArray<TRow>
+  getValue: (row: TRow) => unknown
+}): ValueRange {
+  const rows = context.rows
+  const range = emptyRange()
+  for (let i = 0; i < rows.length; i++) {
+    addToRange(range, context.getValue(rows[i]!))
+  }
+  return range
+}
+
+function rangeOfValues(values: ReadonlyArray<unknown>): ValueRange {
+  const range = emptyRange()
+  for (let i = 0; i < values.length; i++) {
+    addToRange(range, values[i])
+  }
+  return range
 }
 
 /**
@@ -85,43 +133,8 @@ export const aggregationFn_min = /* @__PURE__ */ constructAggregationFn<
   unknown,
   RangeValue | undefined
 >({
-  aggregate: context => {
-    const rows = context.rows
-    let kind: 'date' | 'number' | undefined
-    let result: RangeValue | undefined
-    let resultNumber = 0
-    for (let i = 0; i < rows.length; i++) {
-      const value = context.getValue(rows[i]!)
-      const valueKind = getRangeKind(value)
-      if (!valueKind || (kind !== undefined && valueKind !== kind)) continue
-      const valueNumber = toRangeNumber(value as RangeValue)
-      if (kind === undefined) {
-        kind = valueKind
-        result = value as RangeValue
-        resultNumber = valueNumber
-      } else if (valueNumber - resultNumber < 0) {
-        result = value as RangeValue
-        resultNumber = valueNumber
-      }
-    }
-    return result
-  },
-  merge: ({ subRowResults }) => {
-    let result: RangeValue | undefined
-    let kind: 'date' | 'number' | undefined
-    for (let i = 0; i < subRowResults.length; i++) {
-      const value = subRowResults[i]
-      const valueKind = getRangeKind(value)
-      if (!valueKind) continue
-      if (value === undefined) continue
-      kind ??= valueKind
-      if (kind !== valueKind) continue
-      if (result === undefined || compareRangeValues(value, result) < 0) {
-        result = value
-      }
-    }
-    return result
-  },
+  aggregate: context => rangeOfRows(context).min,
+  merge: ({ subRowResults }) => rangeOfValues(subRowResults).min,
 })
 
 /**
@@ -134,43 +147,8 @@ export const aggregationFn_max = /* @__PURE__ */ constructAggregationFn<
   unknown,
   RangeValue | undefined
 >({
-  aggregate: context => {
-    const rows = context.rows
-    let kind: 'date' | 'number' | undefined
-    let result: RangeValue | undefined
-    let resultNumber = 0
-    for (let i = 0; i < rows.length; i++) {
-      const value = context.getValue(rows[i]!)
-      const valueKind = getRangeKind(value)
-      if (!valueKind || (kind !== undefined && valueKind !== kind)) continue
-      const valueNumber = toRangeNumber(value as RangeValue)
-      if (kind === undefined) {
-        kind = valueKind
-        result = value as RangeValue
-        resultNumber = valueNumber
-      } else if (valueNumber - resultNumber > 0) {
-        result = value as RangeValue
-        resultNumber = valueNumber
-      }
-    }
-    return result
-  },
-  merge: ({ subRowResults }) => {
-    let result: RangeValue | undefined
-    let kind: 'date' | 'number' | undefined
-    for (let i = 0; i < subRowResults.length; i++) {
-      const value = subRowResults[i]
-      const valueKind = getRangeKind(value)
-      if (!valueKind) continue
-      if (value === undefined) continue
-      kind ??= valueKind
-      if (kind !== valueKind) continue
-      if (result === undefined || compareRangeValues(value, result) > 0) {
-        result = value
-      }
-    }
-    return result
-  },
+  aggregate: context => rangeOfRows(context).max,
+  merge: ({ subRowResults }) => rangeOfValues(subRowResults).max,
 })
 
 /**
@@ -185,59 +163,18 @@ export const aggregationFn_extent = /* @__PURE__ */ constructAggregationFn<
   [RangeValue | undefined, RangeValue | undefined]
 >({
   aggregate: context => {
-    const rows = context.rows
-    let kind: 'date' | 'number' | undefined
-    let min: RangeValue | undefined
-    let max: RangeValue | undefined
-    let minNumber = 0
-    let maxNumber = 0
-    for (let i = 0; i < rows.length; i++) {
-      const value = context.getValue(rows[i]!)
-      const valueKind = getRangeKind(value)
-      if (!valueKind || (kind !== undefined && valueKind !== kind)) continue
-      const valueNumber = toRangeNumber(value as RangeValue)
-      if (kind === undefined) {
-        kind = valueKind
-        min = max = value as RangeValue
-        minNumber = maxNumber = valueNumber
-      } else {
-        if (valueNumber - minNumber < 0) {
-          min = value as RangeValue
-          minNumber = valueNumber
-        }
-        if (valueNumber - maxNumber > 0) {
-          max = value as RangeValue
-          maxNumber = valueNumber
-        }
-      }
-    }
-    if (kind === undefined) return [undefined, undefined]
+    const { min, max } = rangeOfRows(context)
     return [min, max]
   },
   merge: ({ subRowResults }) => {
-    let result: [RangeValue | undefined, RangeValue | undefined] = [undefined, undefined]
-    let kind: 'date' | 'number' | undefined
+    const range = emptyRange()
     for (let i = 0; i < subRowResults.length; i++) {
-      const extent = subRowResults[i]!
-      const min = extent[0]
-      const max = extent[1]
-      const valueKind = getRangeKind(min)
-      if (!valueKind || min === undefined || max === undefined) continue
-      kind ??= valueKind
-      if (kind !== valueKind) continue
-      if (result[0] === undefined) {
-        result = [min, max]
-      } else {
-        if (compareRangeValues(min, result[0]) < 0) {
-          result[0] = min
-        }
-        const currentMax = result[1]
-        if (currentMax === undefined || compareRangeValues(max, currentMax) > 0) {
-          result[1] = max
-        }
-      }
+      const [min, max] = subRowResults[i]!
+      if (min === undefined || max === undefined) continue
+      addToRange(range, min)
+      addToRange(range, max)
     }
-    return result
+    return [range.min, range.max]
   },
 })
 

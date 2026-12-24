@@ -286,17 +286,7 @@ export function row_toggleExpanded<TFeatures extends TableFeatures, TData extend
   table_setExpanded(row.table, old => {
     const exists = old === true ? true : isExpandedRowId(old, row.id)
 
-    let oldExpanded: ExpandedStateList = makeObjectMap()
-
-    if (old === true) {
-      Object.values(row.table.getRowModel().rowsById).forEach(rowModelRow => {
-        if (row_getCanExpand(rowModelRow)) {
-          oldExpanded[rowModelRow.id] = true
-        }
-      })
-    } else {
-      oldExpanded = Object.assign(makeObjectMap<boolean | undefined>(), old)
-    }
+    const oldExpanded = materializeExpanded(row.table, old)
 
     if (!exists && targetExpanded) {
       oldExpanded[row.id] = true
@@ -304,19 +294,41 @@ export function row_toggleExpanded<TFeatures extends TableFeatures, TData extend
     }
 
     if (exists && !targetExpanded) {
-      const rest: ExpandedStateList = makeObjectMap()
-      const rowIds = Object.keys(oldExpanded)
-      for (let i = 0; i < rowIds.length; i++) {
-        const rowId = rowIds[i]!
-        if (rowId !== row.id && oldExpanded[rowId]) {
-          rest[rowId] = true
-        }
-      }
-      return rest
+      return withoutExpandedRow(oldExpanded, row.id)
     }
 
     return old
   })
+}
+
+/** Copies the state. The expanded-all state becomes a map of all the rows that can expand. */
+function materializeExpanded<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  expanded: ExpandedState,
+): ExpandedStateList {
+  if (expanded !== true) {
+    return Object.assign(makeObjectMap<boolean | undefined>(), expanded)
+  }
+
+  const result: ExpandedStateList = makeObjectMap()
+  Object.values(table.getRowModel().rowsById).forEach(row => {
+    if (row_getCanExpand(row)) {
+      result[row.id] = true
+    }
+  })
+  return result
+}
+
+function withoutExpandedRow(expanded: ExpandedStateList, collapsedId: string): ExpandedStateList {
+  const rest: ExpandedStateList = makeObjectMap()
+  const rowIds = Object.keys(expanded)
+  for (let i = 0; i < rowIds.length; i++) {
+    const rowId = rowIds[i]!
+    if (rowId !== collapsedId && expanded[rowId]) {
+      rest[rowId] = true
+    }
+  }
+  return rest
 }
 
 /**

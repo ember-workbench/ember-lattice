@@ -179,11 +179,7 @@ function _createGroupedRowModel<TFeatures extends TableFeatures, TData extends R
                 return row._valuesCache[colId]
               }
 
-              if (groupedRows[0]) {
-                row._valuesCache[colId] = groupedRows[0].getValue(colId) ?? undefined
-              }
-
-              return row._valuesCache[colId]
+              return cacheGroupingValue(row, groupedRows, colId)
             }
 
             const aggregationCache = (row as AggregationCacheRow)._aggregationValuesCache
@@ -191,25 +187,7 @@ function _createGroupedRowModel<TFeatures extends TableFeatures, TData extends R
               return aggregationCache[colId]
             }
 
-            // rowAggregationFeature provides the executor, so grouping
-            // without aggregation never bundles it
-            const aggregate = getAggregateColumnValue(table)
-            const column = table.getColumn(colId) as Column<TFeatures, TData, unknown> & {
-              getAggregationFns?: unknown
-            }
-            if (!aggregate || typeof column.getAggregationFns !== 'function') {
-              return undefined
-            }
-
-            const cache = ((row as AggregationCacheRow)._aggregationValuesCache ??= makeObjectMap())
-            cache[colId] = aggregate({
-              subRows,
-              column,
-              groupingRow: row,
-              rows: groupedRows,
-              uniqueRows: true,
-            })
-            return cache[colId]
+            return aggregateGroupValue(table, colId, { row, subRows, groupedRows })
           },
         })
 
@@ -230,6 +208,49 @@ function _createGroupedRowModel<TFeatures extends TableFeatures, TData extends R
     flatRows: groupedFlatRows,
     rowsById: groupedRowsById,
   }
+}
+
+/** Reads the value that the rows of a group share. */
+function cacheGroupingValue<TFeatures extends TableFeatures, TData extends RowData>(
+  row: Row<TFeatures, TData>,
+  groupedRows: Array<Row<TFeatures, TData>>,
+  columnId: string,
+): unknown {
+  if (groupedRows[0]) {
+    row._valuesCache[columnId] = groupedRows[0].getValue(columnId) ?? undefined
+  }
+
+  return row._valuesCache[columnId]
+}
+
+function aggregateGroupValue<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  columnId: string,
+  group: {
+    row: Row<TFeatures, TData>
+    subRows: Array<Row<TFeatures, TData>>
+    groupedRows: Array<Row<TFeatures, TData>>
+  },
+): unknown {
+  // rowAggregationFeature provides the executor, so grouping
+  // without aggregation never bundles it
+  const aggregate = getAggregateColumnValue(table)
+  const column = table.getColumn(columnId) as Column<TFeatures, TData, unknown> & {
+    getAggregationFns?: unknown
+  }
+  if (!aggregate || typeof column.getAggregationFns !== 'function') {
+    return undefined
+  }
+
+  const cache = ((group.row as AggregationCacheRow)._aggregationValuesCache ??= makeObjectMap())
+  cache[columnId] = aggregate({
+    subRows: group.subRows,
+    column,
+    groupingRow: group.row,
+    rows: group.groupedRows,
+    uniqueRows: true,
+  })
+  return cache[columnId]
 }
 
 function resetRowRelationships<TFeatures extends TableFeatures, TData extends RowData>(
