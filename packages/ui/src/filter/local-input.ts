@@ -16,6 +16,7 @@ export class LocalInput<T> {
   readonly input: T
   private readonly value: unknown
   private taken = false
+  private over = false
 
   constructor(input: T, value: unknown) {
     this.input = input
@@ -23,8 +24,11 @@ export class LocalInput<T> {
   }
 
   isOver(current: unknown): boolean {
+    if (this.over) return true
     const same = sameFilter(current, this.value)
     this.taken ||= same
-    return this.taken && !same
+    // It stays over: when the app then clears its own filter, an old `>= ` must not come back.
+    this.over = this.taken && !same
+    return this.over
   }
 }

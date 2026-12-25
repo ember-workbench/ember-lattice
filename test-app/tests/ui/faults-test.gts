@@ -64,6 +64,9 @@ module('UI | faults', function (hooks) {
     await settled()
     assert.strictEqual(await FloatingFilterHarness.named(ember(), 'Amount').value(), '= 30')
     assert.dom('.customer').hasValue('')
+    amount.setFilterValue(undefined)
+    await settled()
+    assert.dom('.amount').hasValue('', 'the old text does not come back')
     await a11yAuditChecked()
   })
 
