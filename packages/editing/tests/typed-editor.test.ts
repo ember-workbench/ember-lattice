@@ -53,6 +53,10 @@ describe('the text of a value object in a control', () => {
     expect(read('1,234.6', 'en-US')).toBe('1234.6')
   })
 
+  it.each(['number', 'range', 'currency'])('gives the plain number to the %s control', editor => {
+    expect(toControl(column(decimalType, { editor }), amount, 'de-DE')).toBe('1234.5')
+  })
+
   it('uses the locale of the browser when the app sets no locale', () => {
     inGerman()
     const col = column(decimalType)

@@ -41,6 +41,9 @@ const PLAIN_LENGTH: Record<string, number | undefined> = {
   percent: undefined,
 }
 
+/** The controls that take a number and not text. */
+const NUMBER_CONTROLS: ReadonlySet<string> = new Set(['number', 'range', 'currency'])
+
 export const columnTypeOf = (column: GridColumn): EditColumnType | undefined =>
   column.columnDef.meta?.columnType
 
@@ -85,7 +88,8 @@ function amountText(type: EditColumnType, plain: string, locale?: string): strin
 
 /**
  * The value for the control: the plain text of a date (ISO text) or of a value object (money,
- * decimal, percent) in the locale. Other values, and text, go to the control as they are.
+ * decimal, percent) in the locale. Other values, and text, go to the control as they are. A number
+ * control reads only the plain number.
  */
 export function toControl(column: GridColumn, value: unknown, locale?: string): unknown {
   const type = columnTypeOf(column)
@@ -93,7 +97,9 @@ export function toControl(column: GridColumn, value: unknown, locale?: string): 
   if (is.nullOrUndefined(value) || is.string(value)) return value
   const plain = type.plain(value)
   const length = PLAIN_LENGTH[type.name]
-  return length === undefined ? amountText(type, plain, locale) : plain.slice(0, length)
+  if (length !== undefined) return plain.slice(0, length)
+  const editor = editorOf(column)
+  return is.string(editor) && NUMBER_CONTROLS.has(editor) ? plain : amountText(type, plain, locale)
 }
 
 /**
