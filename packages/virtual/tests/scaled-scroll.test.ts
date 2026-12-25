@@ -272,4 +272,14 @@ describe('input in virtual space', () => {
     expect(scroll.virtualOffset).toBe(end)
     expect(wheel(-100)).toBe(true)
   })
+
+  it('writes the scroll position when the end of a shorter list is where the reader is', () => {
+    const { el, scroll } = scaledElement()
+    el.scrollTop = scroll.scrollTo(50_000_000)
+    // The list becomes shorter, and its end is at the position of the reader.
+    scroll.size = { ...scroll.size, totalSize: 50_000_000 + VIEWPORT }
+    press(el, { key: 'ArrowDown' })
+    expect(scroll.virtualOffset).toBe(50_000_000)
+    expect(el.scrollTop).toBe(Math.round(scroll.realOffset))
+  })
 })

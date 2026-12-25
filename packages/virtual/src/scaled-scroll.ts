@@ -169,10 +169,11 @@ export const rowAt = (virtualOffset: number, count: number, totalSize: number): 
 export function bindScaledInput(element: HTMLElement, scroll: ScaledScroll): () => void {
   const move = (delta: number, event: Event) => {
     if (!scroll.scaled) return
-    const before = scroll.virtualOffset
+    const { virtualOffset, realOffset } = scroll
     const real = scroll.scrollBy(delta)
-    // At an end there is no more to scroll: the browser can scroll the page.
-    if (scroll.virtualOffset === before) return
+    // At an end there is no more to scroll: the browser can scroll the page. A list that became
+    // shorter can end at the same virtual offset, but at a different real one.
+    if (scroll.virtualOffset === virtualOffset && Math.abs(real - realOffset) < 1) return
     event.preventDefault()
     element.scrollTop = real
   }
