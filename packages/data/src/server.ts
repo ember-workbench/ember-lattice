@@ -231,19 +231,19 @@ export class ServerRowModel<
           }),
         fetch: (request, signal) => this.source.getRows(request, signal),
         onLoad: (block, response) => {
-          if (response.count !== undefined) {
-            node.count = response.count
-            node.countRequest.done()
-          } else if (response.rows.length < this.blockSize)
-            node.count = block.start + response.rows.length
+          // The end of the level, when this response tells it: `node.count` can be from before.
+          const isLast = response.rows.length < this.blockSize
+          const end = response.count ?? (isLast ? block.start + response.rows.length : undefined)
+          if (end !== undefined) node.count = end
+          if (response.count !== undefined) node.countRequest.done()
           if (this.options.tree || node.level < this.groupBy.length) {
             const before = node.groups
             // The groups that this block had before, and the groups after the end, can be gone.
-            const end = node.count ?? Infinity
             const groups = new Map(
               [...before].filter(
                 ([, { index }]) =>
-                  index < end && (index < block.start || index >= block.start + this.blockSize),
+                  index < (end ?? Infinity) &&
+                  (index < block.start || index >= block.start + this.blockSize),
               ),
             )
             response.rows.forEach((row, i) => {

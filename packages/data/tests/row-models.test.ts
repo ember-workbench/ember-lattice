@@ -180,6 +180,60 @@ describe('ServerRowModel', () => {
     expect(model.displayCount).toBe(3)
   })
 
+  it.each([
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ])(
+    'keeps an expanded group that a new group moves, with the blocks in the order %i, %i, %i',
+    async (...order) => {
+      const { inner, source } = sourceOf(people(5, i => `t${i + 1}`))
+      let waiting: Array<() => void> | undefined
+      const held: DataSource<Person> = {
+        ...source,
+        async getRows(request, signal) {
+          const response = await source.getRows(request, signal)
+          // A source can give the count only to a request that asks for it.
+          if (!request.count) delete response.count
+          await new Promise<void>(resolve => (waiting ? waiting.push(resolve) : resolve()))
+          return response
+        },
+      }
+      const model = new ServerRowModel({
+        source: held,
+        table: tableOf(['team']),
+        blockSize: 2,
+      })
+      const load = async () => {
+        model.setRange(0, model.displayCount)
+        await settle()
+      }
+      await load()
+      await load()
+      model.toggleGroup(4)
+      await load()
+      expect(model.displayCount).toBe(6)
+      inner.push({ v: 1, add: [{ id: 9, team: 't0' }], addIndex: 0 })
+      waiting = []
+      model.refresh()
+      await load()
+      const answers = waiting
+      waiting = undefined
+      for (const block of order) {
+        answers[block]!()
+        await settle()
+      }
+      for (const answer of answers) answer()
+      await load()
+      // Six groups, then the row of the open one.
+      expect(model.displayCount).toBe(7)
+      expect(idsOf(model)[6]).toBe(4)
+    },
+  )
+
   it('loads the rows of an expanded group again when the group comes back', async () => {
     const { inner, source } = sourceOf(people(6))
     const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
