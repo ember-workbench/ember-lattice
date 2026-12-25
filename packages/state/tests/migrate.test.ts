@@ -61,6 +61,38 @@ describe('migrate', () => {
     }
   })
 
+  it('drops the names of Object.prototype as unknown keys, and does not throw', () => {
+    const warn = vi.fn()
+    const text = '{"v":1,"__proto__":{"a":1},"constructor":{"b":1},"toString":"x","grouping":["a"]}'
+    const out = migrate(JSON.parse(text), { warn })!
+    expect(Object.keys(out)).toEqual(['v', 'grouping'])
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+    expect(warn).toHaveBeenCalledTimes(3)
+  })
+
+  it('gives undefined when a migration does not give a state', () => {
+    const warn = vi.fn()
+    const migrations = { 1: () => undefined as never }
+    expect(migrate({ v: 1 }, { migrations, version: 2, warn })).toBeUndefined()
+    const throwing = {
+      1: () => {
+        throw new Error('no')
+      },
+    }
+    expect(migrate({ v: 1 }, { migrations: throwing, version: 2, warn })).toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns for each version with no migration, and checks the keys as they are', () => {
+    const warn = vi.fn()
+    expect(migrate({ v: 1, grouping: ['a'] }, { migrations: {}, version: 3, warn })).toEqual({
+      v: 3,
+      grouping: ['a'],
+    })
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(migrate({ v: 9, grouping: ['a'] }, { warn })).toEqual({ v: 1, grouping: ['a'] })
+  })
+
   it('does not change a valid state (property)', () => {
     fc.assert(
       fc.property(gridStateArb, state => {

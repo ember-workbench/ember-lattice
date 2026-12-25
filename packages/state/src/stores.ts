@@ -34,7 +34,12 @@ const SHORT: Record<string, string> = {
 }
 const LONG = Object.fromEntries(Object.entries(SHORT).map(([long, short]) => [short, long]))
 const rename = (state: object, names: Record<string, string>) =>
-  Object.fromEntries(Object.entries(state).map(([key, value]) => [names[key] ?? key, value]))
+  Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [
+      Object.hasOwn(names, key) ? names[key]! : key,
+      value,
+    ]),
+  )
 
 /**
  * A short and stable string for `state`: JSON with one-letter top-level keys and sorted keys,
@@ -102,38 +107,49 @@ export function urlStore(options: UrlStoreOptions = {}): StateStore {
       : new URL(win().location.href).searchParams.get(key)
     return is.string(value) && value !== '' ? value : undefined
   }
+  // The last text that each subscriber knows.
+  const known = new Set<{ key: string; text: string | undefined }>()
   const load = (key: string) => {
     const text = read(key)
     return text === undefined ? undefined : decodeState(text, { warn })
+  }
+  const writeUrl = (key: string, text: string | null) => {
+    const url = new URL(win().location.href)
+    if (text === null) url.searchParams.delete(key)
+    else url.searchParams.set(key, text)
+    win().history.replaceState(win().history.state, '', url.href)
+    // `replaceState` fires no event. Without this, Back to the text of before the save tells nothing.
+    for (const entry of known) if (entry.key === key) entry.text = read(key)
   }
   return {
     load,
     save(key, state) {
       const text = isEmptyState(state) ? null : encodeState(state)
       if ((read(key) ?? null) === text) return
-      if (router) {
-        router.replaceWith({ queryParams: { [key]: text } })
-        return
-      }
-      const url = new URL(win().location.href)
-      if (text === null) url.searchParams.delete(key)
-      else url.searchParams.set(key, text)
-      win().history.replaceState(win().history.state, '', url.href)
+      if (router) router.replaceWith({ queryParams: { [key]: text } })
+      else writeUrl(key, text)
     },
     subscribe(key, listener) {
-      let last = read(key)
+      const entry = { key, text: read(key) }
+      known.add(entry)
       const changed = () => {
         const text = read(key)
-        if (text === last) return
-        last = text
+        if (text === entry.text) return
+        entry.text = text
         listener(load(key))
       }
       if (router) {
         router.on?.('routeDidChange', changed)
-        return () => void router.off?.('routeDidChange', changed)
+        return () => {
+          known.delete(entry)
+          router.off?.('routeDidChange', changed)
+        }
       }
       win().addEventListener('popstate', changed)
-      return () => win().removeEventListener('popstate', changed)
+      return () => {
+        known.delete(entry)
+        win().removeEventListener('popstate', changed)
+      }
     },
   }
 }

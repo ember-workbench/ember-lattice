@@ -76,6 +76,27 @@ describe('toPdf', () => {
     expect(fewer).toBeGreaterThan(more)
   })
 
+  it('cuts a title that is wider than the table at the size of the title', async () => {
+    const title = 'W'.repeat(60)
+    const [first] = await pageTexts(await toPdf(sheetOf(1), { title }))
+    const shown = first!.split('|')[0]!
+    const font = await (await PDFDocument.create()).embedFont('Helvetica-Bold')
+    const text = shown.replace('\x85', '…')
+    expect(text).toMatch(/^W+…$/)
+    expect(font.widthOfTextAtSize(text, 9 * 1.4)).toBeLessThanOrEqual(595.28 - 72)
+  })
+
+  it('cuts a text of 50,000 characters without a measure of each length', async () => {
+    const long = 'lorem ipsum '.repeat(4200)
+    const sheet = sheetOf(1)
+    sheet.rows[0]!.cells[1] = { value: long, text: long }
+    const [first] = await pageTexts(await toPdf(sheet))
+    const cut = first!.split('|').find(text => text.startsWith('lorem'))
+    expect(cut).toMatch(/^lorem[a-z ]*\x85$/)
+    sheet.rows[0]!.cells[1] = { value: long, text: long.slice(0, 80) }
+    expect((await pageTexts(await toPdf(sheet)))[0]).toContain(`|${cut}|`)
+  })
+
   it('cuts long text with an ellipsis, and replaces characters the font does not have', async () => {
     const [first] = await pageTexts(await toPdf(sheetOf(2)))
     expect(first).not.toContain(LONG)
