@@ -208,7 +208,7 @@ module('Editing | typed editors', function (hooks) {
         meta: { columnType: decimalType, lattice: { editable: true } },
       },
     ]
-    const data: Line[] = [{ id: 'l0', price: { text: '7' } }]
+    const data: Line[] = [{ id: 'l0', price: { text: '7.5' } }]
     const table = constructTable({
       features: editFeatures,
       columns: priceColumns,
@@ -229,15 +229,16 @@ module('Editing | typed editors', function (hooks) {
       </template>,
     )
     const grid = GridEditHarness.named(ember(), 'Prices')
-    for (const text of ['1.234,6', '1234,65', '1234.6']) {
+    for (const text of ['1.234,6', '1234,6', '1.234']) {
       await grid.openEditor(0, 'price')
       const input = document.activeElement as HTMLInputElement
+      assert.strictEqual(input.value, '7,5', 'the value has the decimal sign of the locale')
       input.value = ''
       await typeIn(input, text)
       assert.strictEqual(input.value, text)
       await grid.pressInEditor('Enter')
     }
-    assert.deepEqual(saved, ['1234.6', '1234.65', '1234.6'])
+    assert.deepEqual(saved, ['1234.6', '1234.6', '1234'])
     await a11yAuditChecked()
   })
 })

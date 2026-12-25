@@ -41,8 +41,6 @@ const PLAIN_LENGTH: Record<string, number | undefined> = {
   percent: undefined,
 }
 
-const PLAIN_NUMBER = /^\s*-?\d*(\.\d*)?\s*$/
-
 export const columnTypeOf = (column: GridColumn): EditColumnType | undefined =>
   column.columnDef.meta?.columnType
 
@@ -68,20 +66,40 @@ export function parserOf(
   return type?.parse && ((text: string) => type.parse!(text, locale) ?? text)
 }
 
+const decimalSign = (locale?: string) =>
+  new Intl.NumberFormat(locale).formatToParts(0.5).find(p => p.type === 'decimal')?.value ?? '.'
+
 /**
- * The value for the control: the plain text of a date (ISO text) or of a value object (money,
- * decimal, percent). Other values, and text, go to the control as they are.
+ * The plain text of an amount with the decimal sign of the locale: `1234,5` in `de-DE`, because
+ * `1234.5` reads as 12345 there. Only a type that reads nothing but its plain text keeps the point.
  */
-export function toControl(column: GridColumn, value: unknown): unknown {
-  const type = columnTypeOf(column)
-  if (!type?.plain || !(type.name in PLAIN_LENGTH)) return value
-  if (is.nullOrUndefined(value) || is.string(value)) return value
-  return type.plain(value).slice(0, PLAIN_LENGTH[type.name])
+function amountText(type: EditColumnType, plain: string, locale?: string): string {
+  if (!type.parse || !plain.includes('.')) return plain
+  const reads = (text: string) => {
+    const value = type.parse!(text, locale)
+    return !is.nullOrUndefined(value) && Number(type.plain!(value)) === Number(plain)
+  }
+  const text = plain.replace('.', decimalSign(locale))
+  return !reads(text) && reads(plain) ? plain : text
 }
 
 /**
- * The value from the control. Text from a plain-text control reads through the type parse when
- * the row value is not text: the data keeps its form. Text that does not read stays text.
+ * The value for the control: the plain text of a date (ISO text) or of a value object (money,
+ * decimal, percent) in the locale. Other values, and text, go to the control as they are.
+ */
+export function toControl(column: GridColumn, value: unknown, locale?: string): unknown {
+  const type = columnTypeOf(column)
+  if (!type?.plain || !(type.name in PLAIN_LENGTH)) return value
+  if (is.nullOrUndefined(value) || is.string(value)) return value
+  const plain = type.plain(value)
+  const length = PLAIN_LENGTH[type.name]
+  return length === undefined ? amountText(type, plain, locale) : plain.slice(0, length)
+}
+
+/**
+ * The value from the control. Text from a plain-text control reads through the type parse, in the
+ * locale, when the row value is not text: the data keeps its form. Text that does not read stays
+ * text.
  */
 export function fromControl(
   column: GridColumn,
@@ -92,7 +110,5 @@ export function fromControl(
   const type = columnTypeOf(column)
   if (!type?.parse || !(type.name in PLAIN_LENGTH)) return value
   if (!is.string(value) || is.string(rowValue)) return value
-  // The control starts with the plain text, `1234.5` in each locale. In `de-DE` that text reads as
-  // 12345, so only a text in a different form reads in the locale of the user.
-  return type.parse(value, PLAIN_NUMBER.test(value) ? 'en-US' : locale) ?? value
+  return type.parse(value, locale) ?? value
 }

@@ -70,7 +70,7 @@ export default class CellEditor extends Component<CellEditorSignature> {
     // The plain text of the draft is not the text that the user types: for `1.234,` in `de-DE` it
     // is `1234`, and the next key would go after that.
     if (this.typed && Object.is(this.typed.draft, value)) return this.typed.control
-    return toControl(cell.column, value)
+    return toControl(cell.column, value, this.locale)
   }
 
   onChange = (value: unknown) => {

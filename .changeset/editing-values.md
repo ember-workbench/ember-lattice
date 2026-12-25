@@ -2,7 +2,7 @@
 '@ember-lattice/editing': patch
 ---
 
-- An edit of a money, a decimal or a percent value keeps the decimal point in each locale. Before, a browser in German read the plain text `1234.6` as `12346`.
+- The control of a money, a decimal or a percent value shows the decimal sign of the locale (`1234,5` in German), and it reads the text in that locale. Before, it showed `1234.5`, and a browser in German read `1234.6` as `12346`.
 - `RichSelect`: a search that ends after the editor closed changes no value. Before, it could write into the next edit.
 - A batch save that fails keeps a newer staged value of the same cell.
 - A paste or a fill that saved in part keeps an undo step for the saved cells.

@@ -12,9 +12,10 @@ type gets the number control. `date` and `datetime` get the date controls, and `
 checkbox. `enum` gets a select of the type values with the type labels. `text` and `email` get an
 input.
 
-`money`, `decimal` and `percent` get a text input with the plain text of the value. The text
-reads back through the type `parse`. Other types have no default editor. Without `@parse` on
-the column, a typed key and a paste read through the type `parse`.
+`money`, `decimal` and `percent` get a text input with the plain text of the value, with the
+decimal sign of the locale (`1234,5` in `de-DE`). The text reads back through the type `parse`
+in the same locale, so `1.234` in `de-DE` is 1234. Other types have no default editor. Without
+`@parse` on the column, a typed key and a paste read through the type `parse`.
 
 <Example @name="editing-cells" @title="Edit, undo, redo and ranges" @fullWidth={{true}} />
 
