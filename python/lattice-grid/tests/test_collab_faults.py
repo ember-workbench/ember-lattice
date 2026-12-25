@@ -3,6 +3,8 @@
 import asyncio
 from typing import Any
 
+import pytest
+
 from lattice_grid.collab import DocServer, Json, LogEntry, MemoryStore, Snapshot
 from lattice_grid.collab.ironcalc import IronCalcEngine
 from lattice_grid.collab.refs import RefContext, SheetAxes, shrink_deleted
@@ -39,6 +41,27 @@ async def faulty(snapshot_every: int = 100) -> tuple[Setup, FaultyStore]:
     server = DocServer(store=store, engine=IronCalcEngine, snapshot_every=snapshot_every)
     await server.create("d1", doc())
     await server.create("d2", doc())
+    return Setup(store, server), store
+
+
+class SlowStore(MemoryStore):
+    """A store that saves an entry only when the test opens the gate."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = asyncio.Event()
+        self.waits = asyncio.Event()
+
+    async def append(self, doc_id: str, entry: LogEntry) -> None:
+        self.waits.set()
+        await self.gate.wait()
+        await super().append(doc_id, entry)
+
+
+async def slow() -> tuple[Setup, SlowStore]:
+    store = SlowStore()
+    server = DocServer(store=store, engine=IronCalcEngine)
+    await server.create("d1", doc())
     return Setup(store, server), store
 
 
@@ -172,6 +195,42 @@ def test_a_reader_that_gives_up_does_not_stop_the_open_for_the_others() -> None:
         reader.cancel()
         a = await asyncio.wait_for(joined, 5)
         assert types(a) == ["snapshot"]
+
+    run(go)
+
+
+def test_a_reader_that_gives_up_in_the_queue_does_not_let_the_next_submit_go_first() -> None:
+    async def go() -> None:
+        s, store = await slow()
+        a, b = await s.client("a"), await s.client("b")
+        one = asyncio.ensure_future(a.submit([put("r1", "c1", 10)], op_id="one"))
+        await store.waits.wait()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(s.server.snapshot("d1"), 0.05)
+        two = asyncio.ensure_future(b.submit([put("r2", "c1", 4)], op_id="two"))
+        await asyncio.wait({two}, timeout=0.05)
+        store.gate.set()
+        await asyncio.gather(one, two)
+        want = [(1, "one"), (2, "two")]
+        assert [(e["seq"], e["opId"]) for e in await s.server.history("d1")] == want
+        for client in (a, b):
+            assert [(m["seq"], m["opId"]) for m in client.inbox if m["type"] == "ops"] == want
+
+    run(go)
+
+
+def test_a_submit_whose_caller_gives_up_is_saved_and_sent() -> None:
+    async def go() -> None:
+        s, store = await slow()
+        a, b = await s.client("a"), await s.client("b")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(a.submit([put("r1", "c1", 10)], op_id="one"), 0.05)
+        store.gate.set()
+        await b.submit([put("r2", "c1", 4)], op_id="two")
+        want = [(1, "one"), (2, "two")]
+        assert [(e["seq"], e["opId"]) for e in await s.server.history("d1")] == want
+        for client in (a, b):
+            assert [(m["seq"], m["opId"]) for m in client.inbox if m["type"] == "ops"] == want
 
     run(go)
 

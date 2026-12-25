@@ -233,7 +233,8 @@ class DocServer:
 
         task = asyncio.ensure_future(_after(doc.queue, work))
         doc.queue = task
-        return await task
+        # A caller that is cancelled must not stop the work: the next work waits for this task.
+        return await asyncio.shield(task)
 
     async def _restore(self, doc: _OpenDoc) -> None:
         """Goes back to the state of the log."""
