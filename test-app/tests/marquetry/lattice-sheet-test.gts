@@ -474,6 +474,35 @@ module('Marquetry | LatticeSheet', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('an `engine` function that throws is a load that failed', async function (assert) {
+    let broken = true
+    const registry = createLatticeSheetRegistry({
+      engine: () => {
+        if (broken) throw new Error('no worker')
+        return new HeldEngine()
+      },
+    })
+    const errors: string[] = []
+    const onError = (error: Error) => errors.push(error.message)
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render
+          @spec={{view.doc}}
+          @catalog={{latticeSheetCatalog}}
+          @registry={{registry}}
+          @onError={{onError}}
+        />
+      </template>,
+    )
+    assert.deepEqual(errors, ['The sheet did not load: no worker'])
+    broken = false
+    view.doc = typedElsewhere('First')
+    await settled()
+    assert.strictEqual(await SheetHarness.named(ember(), 'Budget').text('A1'), 'First')
+    await a11yAuditChecked()
+  })
+
   test('an engine that cannot load is reported', async function (assert) {
     const broken = new BrokenEngine()
     const registry = createLatticeSheetRegistry({ engine: () => broken })

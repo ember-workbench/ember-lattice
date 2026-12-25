@@ -124,14 +124,15 @@ abstract class LatticeSheet extends Component<Signature> {
   async build(sheets: readonly SheetSpec[]) {
     const build = ++this.started
     this.failed = false
-    const book = new Workbook(this.engine())
+    let book: Workbook | undefined
     try {
+      book = new Workbook(this.engine())
       await this.fill(book, sheets)
     } catch (error) {
       this.args.report(
         `The sheet did not load: ${error instanceof Error ? error.message : String(error)}`,
       )
-      book.engine.dispose?.()
+      book?.engine.dispose?.()
       if (build === this.started) this.failed = true
       return
     }
