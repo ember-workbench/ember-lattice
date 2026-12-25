@@ -46,10 +46,14 @@ export function fillSeries(source: readonly unknown[], count: number): unknown[]
     if (parts.every(isCounted)) {
       const digits = parts[parts.length - 1]![2]!
       const numbers = parts.map(p => Number(p![2]))
-      return extend(numbers, 1, count, n => {
-        // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
-        return `${prefix}${String(Math.abs(n)).padStart(digits.length, '0')}`
-      })
+      const pad = (n: number) => String(Math.abs(n)).padStart(digits.length, '0')
+      // Text that is only a number goes below zero: `2`, `1`, `0`, `-1`.
+      if (prefix === '' || prefix === '-') {
+        const sign = prefix === '-' ? -1 : 1
+        return extend(numbers, 1, count, n => (n * sign < 0 ? `-${pad(n)}` : pad(n)))
+      }
+      // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
+      return extend(numbers, 1, count, n => `${prefix}${pad(n)}`)
     }
   }
   return Array.from({ length: count }, (_, i) => source[i % source.length])

@@ -25,6 +25,13 @@ describe('fillSeries', () => {
     expect(fillSeries(['A002', 'A001'], 3)).toEqual(['A000', 'A001', 'A002'])
   })
 
+  it('goes below zero for text that is only a number', () => {
+    expect(fillSeries(['2', '1'], 3)).toEqual(['0', '-1', '-2'])
+    expect(fillSeries(['-2', '-1'], 3)).toEqual(['0', '1', '2'])
+    expect(fillSeries(['-5'], 2)).toEqual(['-6', '-7'])
+    expect(fillSeries(['02', '01'], 2)).toEqual(['00', '-01'])
+  })
+
   it('repeats a text with a number that is too large to count exactly', () => {
     const serial = 'SN12345678901234567890'
     expect(fillSeries([serial], 2)).toEqual([serial, serial])
