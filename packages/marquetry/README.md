@@ -31,8 +31,9 @@ export const appRegistry = mergeRegistries(registry, latticeRegistry)
 - The grid keeps one table. When the model streams more rows, the sort stays.
 - The list is a `listbox`. It emits `selectionChange`.
 - A move on the board writes `cards` and emits `move` with `{ id, toLane, toIndex, fromLane }`.
-- The sheet keeps the edits of the user until the model changes `sheets`. New `sheets` replace
-  the sheet: its edits, the text in an open editor and the undo steps go.
+- The sheet keeps the edits of the user until other `sheets` load. New `sheets` replace the sheet:
+  its edits, the text in an open editor and the undo steps go. When the new `sheets` do not load, or
+  when the spec has the sheets on the page again, the sheet stays.
 - The component calls `dispose` on the engine of a sheet that leaves the page.
 - The sheet needs a formula engine from the app, and the optional peers `@ember-lattice/sheet`,
   `@ember-lattice/formula` and `@ember-lattice/editing`:

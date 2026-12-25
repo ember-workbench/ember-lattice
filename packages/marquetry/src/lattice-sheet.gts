@@ -95,15 +95,26 @@ abstract class LatticeSheet extends Component<Signature> {
    * the state runs the modifier again: with equal sheets, the workbook and the edits of the user stay.
    */
   load = modifier((_el: HTMLElement, [sheets]: [readonly SheetSpec[]]) => {
-    if (deepEqual(this.latest, sheets)) return
+    // A load that failed runs again, but not when that can replace a sheet with edits in it.
+    if (deepEqual(this.wanted, sheets) && !(this.failed && !this.onPage)) return
+    this.wanted = sheets
+    if (deepEqual(this.onPage, sheets)) {
+      // The sheets on the page came back: the sheet stays, and each load in flight is too old.
+      this.shown = ++this.started
+      return
+    }
     void waitForPromise(this.build(sheets))
   })
 
-  /** The sheets of the last build. */
-  private latest?: readonly SheetSpec[]
+  // Not tracked: the modifier reads these, and it must run again only for a change of the spec.
+  /** The sheets that the spec has now, and the sheets on the page. */
+  private wanted?: readonly SheetSpec[]
+  private onPage?: readonly SheetSpec[]
   /** The number of the last build, and of the build on the page. */
   private started = 0
   private shown = 0
+  /** True when the last build failed. */
+  private failed = false
 
   /** The one sheet to render. A `Sheet` keeps the workbook that it starts with. */
   get pages() {
@@ -112,8 +123,8 @@ abstract class LatticeSheet extends Component<Signature> {
 
   async build(sheets: readonly SheetSpec[]) {
     const build = ++this.started
+    this.failed = false
     const book = new Workbook(this.engine())
-    this.latest = sheets
     try {
       await this.fill(book, sheets)
     } catch (error) {
@@ -121,8 +132,7 @@ abstract class LatticeSheet extends Component<Signature> {
         `The sheet did not load: ${error instanceof Error ? error.message : String(error)}`,
       )
       book.engine.dispose?.()
-      // The next change of the spec loads the same sheets again.
-      if (build === this.started) this.latest = undefined
+      if (build === this.started) this.failed = true
       return
     }
     // A load of older sheets can end after a newer sheet is on the page.
@@ -131,7 +141,9 @@ abstract class LatticeSheet extends Component<Signature> {
       return
     }
     this.page?.book.engine.dispose?.()
-    this.shown = build
+    // With the sheets that the spec has now, no load in flight can replace this sheet.
+    this.shown = deepEqual(this.wanted, sheets) ? ++this.started : build
+    this.onPage = sheets
     // The owner gives the edit messages the locale text of the app.
     const editing = new EditController({ onCellEdit: sheetCellEdit, owner: getOwner(this) })
     this.page = { book, editing }

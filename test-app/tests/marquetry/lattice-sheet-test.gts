@@ -2,7 +2,7 @@
 // formulas in A1 form, on the engine that the app gives.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { clearRender, render, settled } from '@ember/test-helpers'
+import { clearRender, render, rerender, settled } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { SheetHarness } from '@ember-lattice/test-support'
@@ -358,6 +358,119 @@ module('Marquetry | LatticeSheet', function (hooks) {
     await settled()
     assert.strictEqual(await sheet.text('A1'), 'Mine')
     assert.strictEqual((await sheet.grid.live()).edit, 'Saved A')
+    await a11yAuditChecked()
+  })
+
+  test('the edits stay after new sheets that failed to load, until other sheets load', async function (assert) {
+    const engines = [new HeldEngine(), new BrokenEngine(), new HeldEngine()]
+    const registry = createLatticeSheetRegistry({ engine: () => engines.shift()! })
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    view.doc = streamed('Second')
+    await settled()
+    await sheet.edit('A1', 'Mine')
+    await settled()
+    await sheet.openEditor('A2')
+    await sheet.typeInEditor('Typed')
+    view.doc = typedElsewhere('Second')
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine', 'after a change of the state')
+    assert.strictEqual(await sheet.editorValue(), 'Typed')
+    // The model takes its change back: the spec has the sheets on the page again.
+    view.doc = streamed('First')
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine', 'after the first sheets again')
+    assert.strictEqual(await sheet.editorValue(), 'Typed')
+    assert.strictEqual(engines.length, 1, 'no other load')
+    view.doc = streamed('Third')
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Third')
+    await a11yAuditChecked()
+  })
+
+  test('the edits stay when the first sheets come back during the load of other sheets', async function (assert) {
+    const second = new HeldEngine().hold()
+    const engines = [new HeldEngine(), second, new HeldEngine()]
+    const registry = createLatticeSheetRegistry({ engine: () => engines.shift()! })
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    await sheet.edit('A1', 'Mine')
+    view.doc = streamed('Second')
+    await until(() => Promise.resolve(engines.length === 1))
+    view.doc = streamed('First')
+    // Not `settled()`: the load of the second sheets did not end.
+    await rerender()
+    second.release()
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine')
+    assert.true(second.disposed, 'the load is too old')
+    assert.strictEqual(engines.length, 1, 'no other load')
+    await a11yAuditChecked()
+  })
+
+  test('a load that failed before the first sheet shows does not run again over it', async function (assert) {
+    const first = new HeldEngine().hold()
+    const engines = [first, new BrokenEngine(), new HeldEngine()]
+    const registry = createLatticeSheetRegistry({ engine: () => engines.shift()! })
+    const view = new Streamed()
+    const done = render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    await until(() => Promise.resolve(engines.length === 2))
+    view.doc = streamed('Second')
+    await until(() => Promise.resolve(engines.length === 1))
+    first.release()
+    await done
+    await settled()
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    await sheet.edit('A1', 'Mine')
+    view.doc = typedElsewhere('Second')
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine')
+    assert.strictEqual(engines.length, 1, 'no other load')
+    await a11yAuditChecked()
+  })
+
+  test('a load that is too old does not replace the sheets that the spec has now', async function (assert) {
+    const held = [new HeldEngine().hold(), new HeldEngine().hold(), new HeldEngine().hold()]
+    const engines = [...held]
+    const registry = createLatticeSheetRegistry({ engine: () => engines.shift()! })
+    const view = new Streamed()
+    const done = render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    await until(() => Promise.resolve(engines.length === 2))
+    view.doc = streamed('Second')
+    await until(() => Promise.resolve(engines.length === 1))
+    view.doc = streamed('First')
+    await until(() => Promise.resolve(engines.length === 0))
+    held[0]!.release()
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    await until(async () => (await sheet.count()) === 1, { message: 'the first sheet' })
+    held[1]!.release()
+    held[2]!.release()
+    await done
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'First')
+    assert.deepEqual(
+      held.map(engine => engine.disposed),
+      [false, true, true],
+      'the first sheet, and the edits of the user in it, stay',
+    )
     await a11yAuditChecked()
   })
 
