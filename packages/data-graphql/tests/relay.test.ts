@@ -132,6 +132,71 @@ describe('relayDataSource', () => {
     await expect(source(empty.fn).getRows(request({ limit: 1 }), signal())).rejects.toThrow(/edges/)
   })
 
+  it('rejects a body that is not JSON, and one with no plain data object', async () => {
+    const text = (body: string, status = 200) =>
+      (() => Promise.resolve(new Response(body, { status }))) as typeof fetch
+    const load = (fn: typeof fetch) => source(fn).getRows(request({ limit: 1 }), signal())
+    await expect(load(text('<html>'))).rejects.toThrow('The response is not JSON.')
+    await expect(load(text('<html>', 500))).rejects.toMatchObject({
+      message: 'HTTP 500',
+      body: null,
+    })
+    await expect(load(text('{"data":[]}'))).rejects.toThrow(/edges/)
+    await expect(load(text('{"errors":[],"data":null}'))).rejects.toThrow(/edges/)
+  })
+
+  it('reads the cursors of the edges when pageInfo has none, and skips null edges', async () => {
+    const people = {
+      edges: [null, { cursor: 'c2', node: { id: '2', name: 'Bob' } }, null],
+      pageInfo: { hasNextPage: true, hasPreviousPage: true, startCursor: null },
+      totalCount: null,
+    }
+    const res = await source(fakeFetch({ data: { people } }).fn).getRows(
+      request({ limit: 3 }),
+      signal(),
+    )
+    expect(res).toEqual({ rows: [{ id: '2', name: 'Bob' }], cursor: { next: 'c2', prev: 'c2' } })
+  })
+
+  it('gives no cursor when no page is before or after', async () => {
+    const people = { edges: [], pageInfo: { hasNextPage: true, hasPreviousPage: false } }
+    const res = await source(fakeFetch({ data: { people } }).fn).getRows(
+      request({ limit: 3 }),
+      signal(),
+    )
+    expect(res).toEqual({ rows: [] })
+  })
+
+  it('skips an edge with a null node, and keeps its cursor', async () => {
+    const people = {
+      edges: [
+        { cursor: 'c1', node: { id: '1', name: 'Ann' } },
+        { cursor: 'c2', node: null },
+      ],
+      pageInfo: { hasNextPage: true, hasPreviousPage: false },
+    }
+    const res = await source(fakeFetch({ data: { people } }).fn).getRows(
+      request({ limit: 2 }),
+      signal(),
+    )
+    expect(res).toEqual({ rows: [{ id: '1', name: 'Ann' }], cursor: { next: 'c2' } })
+  })
+
+  it('rejects with the abort reason when the signal aborts during the body', async () => {
+    const controller = new AbortController()
+    const aborting = (() => {
+      const response = new Response('{}')
+      response.json = () => {
+        controller.abort()
+        return Promise.reject(controller.signal.reason)
+      }
+      return Promise.resolve(response)
+    }) as typeof fetch
+    await expect(
+      source(aborting).getRows(request({ limit: 1 }), controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('says it pages by cursor only', () => {
     expect(source(fakeFetch(page).fn).capabilities).toEqual({
       sort: false,
