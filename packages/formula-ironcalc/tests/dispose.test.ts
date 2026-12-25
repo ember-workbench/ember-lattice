@@ -21,3 +21,22 @@ it('dispose() closes a MessagePort, and needs no method on the port', () => {
   expect(channel.close).toHaveBeenCalledOnce()
   expect(() => createWorkerEngine(port()).dispose()).not.toThrow()
 })
+
+it('a watch that dispose() ends gives no changes, and so does each later watch', async () => {
+  const engine = createWorkerEngine(port())
+  const watch = engine.watch([{ sheet: 's1', rows: ['r1'], cols: ['c1'] }])
+  engine.dispose()
+  await expect(watch).resolves.toEqual([])
+  await expect(engine.watch(null)).resolves.toEqual([])
+})
+
+it('a watch that the worker refuses still rejects', async () => {
+  let answer = (_event: { data: unknown }) => {}
+  const worker = {
+    postMessage: vi.fn(),
+    addEventListener: (_type: 'message', listener: typeof answer) => (answer = listener),
+  }
+  const watch = createWorkerEngine(worker).watch(null)
+  answer({ data: { id: 0, ok: false, error: 'no sheet' } })
+  await expect(watch).rejects.toThrow('no sheet')
+})

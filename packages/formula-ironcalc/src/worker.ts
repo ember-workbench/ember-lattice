@@ -63,7 +63,8 @@ export function serveEngine(port: PortLike, create: () => Promise<FormulaEngine>
 
 /**
  * The page side: a `FormulaEngine` whose calls go to the engine in the worker. `dispose` ends the
- * worker (or closes the port), and rejects the calls in flight and each later call.
+ * worker (or closes the port), and rejects the calls in flight and each later call. Only a `watch`
+ * does not reject then: it gives no changes.
  */
 export function createWorkerEngine(port: PortLike): FormulaEngine & {
   watch(ranges: WatchRange[] | null): Promise<CellChange[]>
@@ -95,7 +96,12 @@ export function createWorkerEngine(port: PortLike): FormulaEngine & {
     },
     apply: ops => send<CellChange[]>('apply', [ops]),
     evaluate: (sheet, formula) => send<CellValue>('evaluate', [sheet, formula]),
-    watch: ranges => send<CellChange[]>('watch', [ranges]),
+    // A sheet starts a watch at each scroll and does not wait for it: with no engine, no cell changes.
+    watch: ranges =>
+      send<CellChange[]>('watch', [ranges]).catch((error: unknown) => {
+        if (disposed) return []
+        throw error
+      }),
     functions: () => functions,
     dispose() {
       disposed = true
