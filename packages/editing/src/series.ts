@@ -21,6 +21,16 @@ const extend = <T>(
   return Array.from({ length: count }, (_, i) => out(last + step * (i + 1)))
 }
 
+/** Writes a number of a series after its prefix, with at least `width` digits. */
+function countedText(prefix: string, width: number): (n: number) => string {
+  const pad = (n: number) => String(Math.abs(n)).padStart(width, '0')
+  // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
+  if (prefix !== '' && prefix !== '-') return n => `${prefix}${pad(n)}`
+  // Text that is only a number goes below zero: `2`, `1`, `0`, `-1`.
+  const sign = prefix === '-' ? -1 : 1
+  return n => (n * sign < 0 ? `-${pad(n)}` : pad(n))
+}
+
 /** The `count` values after `source`. */
 export function fillSeries(source: readonly unknown[], count: number): unknown[] {
   if (source.length === 0) return []
@@ -46,14 +56,7 @@ export function fillSeries(source: readonly unknown[], count: number): unknown[]
     if (parts.every(isCounted)) {
       const digits = parts[parts.length - 1]![2]!
       const numbers = parts.map(p => Number(p![2]))
-      const pad = (n: number) => String(Math.abs(n)).padStart(digits.length, '0')
-      // Text that is only a number goes below zero: `2`, `1`, `0`, `-1`.
-      if (prefix === '' || prefix === '-') {
-        const sign = prefix === '-' ? -1 : 1
-        return extend(numbers, 1, count, n => (n * sign < 0 ? `-${pad(n)}` : pad(n)))
-      }
-      // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
-      return extend(numbers, 1, count, n => `${prefix}${pad(n)}`)
+      return extend(numbers, 1, count, countedText(prefix!, digits.length))
     }
   }
   return Array.from({ length: count }, (_, i) => source[i % source.length])
