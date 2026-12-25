@@ -25,8 +25,11 @@ await engine.watch([{ sheet: 's1', rows: visibleRows, cols: visibleCols }])
 const changes = await engine.apply([
   { type: 'setCell', sheet: 's1', row: 'r1', col: 'c1', value: 4 },
 ])
+engine.dispose()
 ```
 
+- `dispose` ends the worker. The calls in flight and each later call reject. Only a `watch` does
+  not reject then: it gives no changes.
 - In Node, give the `.wasm` bytes: `createIronCalcEngine({ wasm: readFileSync(path) })`.
 - IronCalc gives no list of changed cells. The engine reads the watched cells again after each
   recalc. Without `watch`, it reads all cells with content. For large sheets, watch the
