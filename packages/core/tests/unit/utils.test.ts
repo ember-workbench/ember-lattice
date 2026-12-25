@@ -8,6 +8,7 @@ import {
   functionalUpdate,
   getFunctionNameInfo,
   isFunction,
+  memo,
   tableMemo,
 } from '../../src/utils.ts'
 import type { RowData, TableFeatures, Table_Internal } from '../../src/index.ts'
@@ -53,6 +54,26 @@ describe('tableMemo', () => {
     expect(memoized(1)).toBe(1)
     expect(schedule).toHaveBeenCalledTimes(1)
     expect(onAfterUpdate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('memo', () => {
+  test('calls the function again after it throws, with the same dependencies', () => {
+    const fn = vi
+      .fn<() => string>()
+      .mockReturnValueOnce('old')
+      .mockImplementationOnce(() => {
+        throw new Error('bad row')
+      })
+      .mockReturnValueOnce('new')
+    let dep = 1
+    const memoized = memo({ fn, memoDeps: () => [dep] })
+    expect(memoized()).toBe('old')
+    dep = 2
+    expect(() => memoized()).toThrow('bad row')
+    expect(memoized()).toBe('new')
+    expect(memoized()).toBe('new')
+    expect(fn).toHaveBeenCalledTimes(3)
   })
 })
 

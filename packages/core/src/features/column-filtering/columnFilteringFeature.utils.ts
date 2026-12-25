@@ -22,6 +22,15 @@ export function getDefaultColumnFiltersState(): ColumnFiltersState {
   return []
 }
 
+function getAutoFilterFnName(value: unknown): string {
+  if (typeof value === 'string') return 'includesString'
+  if (typeof value === 'number') return 'inNumberRange'
+  if (typeof value === 'boolean') return 'equals'
+  if (Array.isArray(value)) return 'arrIncludes'
+  if (Object.prototype.toString.call(value) === '[object Date]') return 'inDateRange'
+  return value !== null && typeof value === 'object' ? 'equals' : 'weakEquals'
+}
+
 /**
  * Chooses a built-in filter function from the column's first core row value.
  *
@@ -59,24 +68,7 @@ export function column_getAutoFilterFn<
     }
   }
 
-  let filterFnName: string
-
-  if (typeof value === 'string') {
-    filterFnName = 'includesString'
-  } else if (typeof value === 'number') {
-    filterFnName = 'inNumberRange'
-  } else if (typeof value === 'boolean') {
-    filterFnName = 'equals'
-  } else if (Array.isArray(value)) {
-    filterFnName = 'arrIncludes'
-  } else if (Object.prototype.toString.call(value) === '[object Date]') {
-    filterFnName = 'inDateRange'
-  } else if (value !== null && typeof value === 'object') {
-    filterFnName = 'equals'
-  } else {
-    filterFnName = 'weakEquals'
-  }
-
+  const filterFnName = getAutoFilterFnName(value)
   const filterFn = filterFns?.[filterFnName]
 
   if (isDevelopingApp() && !filterFn) {

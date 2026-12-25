@@ -12,6 +12,28 @@ import type { RowData } from '../../types/type-utils.ts'
  * Internal: not exported from any package entry point.
  */
 
+function indexByColumnId<TItem>(
+  items: Array<TItem>,
+  getColumnId: (item: TItem) => string,
+): Record<string, TItem | undefined> {
+  const itemsByColumnId = makeObjectMap<TItem>()
+  for (let i = 0; i < items.length; i++) {
+    itemsByColumnId[getColumnId(items[i]!)] = items[i]!
+  }
+  return itemsByColumnId
+}
+
+function pushPinned<TItem>(
+  ordered: Array<TItem>,
+  pinnedIds: ReadonlyArray<string>,
+  itemsByColumnId: Record<string, TItem | undefined>,
+): void {
+  for (let i = 0; i < pinnedIds.length; i++) {
+    const item = itemsByColumnId[pinnedIds[i]!]
+    if (item) ordered.push(item)
+  }
+}
+
 /**
  * Orders items that each belong to a leaf column, such as visible leaf
  * columns or a row's visible cells: start-pinned items in pinning order, then
@@ -33,28 +55,16 @@ export function orderByColumnPinning<TFeatures extends TableFeatures, TData exte
   }
   const { start, end } = columnPinning
 
-  let itemsByColumnId = getItemsByColumnId?.()
-  if (!itemsByColumnId) {
-    itemsByColumnId = makeObjectMap<TItem>()
-    for (let i = 0; i < items.length; i++) {
-      itemsByColumnId[getColumnId(items[i]!)] = items[i]!
-    }
-  }
+  const itemsByColumnId = getItemsByColumnId?.() ?? indexByColumnId(items, getColumnId)
 
   const ordered: Array<TItem> = []
-  for (let i = 0; i < start.length; i++) {
-    const item = itemsByColumnId[start[i]!]
-    if (item) ordered.push(item)
-  }
+  pushPinned(ordered, start, itemsByColumnId)
   for (let i = 0; i < items.length; i++) {
     const columnId = getColumnId(items[i]!)
     if (!start.includes(columnId) && !end.includes(columnId)) {
       ordered.push(items[i]!)
     }
   }
-  for (let i = 0; i < end.length; i++) {
-    const item = itemsByColumnId[end[i]!]
-    if (item) ordered.push(item)
-  }
+  pushPinned(ordered, end, itemsByColumnId)
   return ordered
 }

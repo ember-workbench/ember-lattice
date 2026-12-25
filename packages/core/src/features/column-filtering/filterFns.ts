@@ -506,7 +506,7 @@ function compareBetween(
   inclusive: boolean,
 ): boolean {
   const min = filterValues[0]
-  const hasMin = min !== '' && min !== undefined
+  const hasMin = !testFalsy(min)
   if (hasMin) {
     const passesMin = inclusive
       ? compareGreaterThanOrEqualTo(dataValue, min)
@@ -517,16 +517,12 @@ function compareBetween(
   }
 
   const max = filterValues[1]
-  if (max === '' || max === undefined) {
+  if (testFalsy(max)) {
     return true
   }
 
-  if (hasMin) {
-    const numericMin = Number(min)
-    const numericMax = Number(max)
-    if (!isNaN(numericMin) && !isNaN(numericMax) && numericMin > numericMax) {
-      return true
-    }
+  if (hasMin && Number(min) > Number(max)) {
+    return true
   }
 
   return inclusive

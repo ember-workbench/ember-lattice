@@ -21,17 +21,22 @@ export function flexWidths(columns: readonly FlexColumn[], freeWidth: number): C
   let free = freeWidth
   for (;;) {
     const total = open.reduce((s, c) => s + c.flex, 0)
-    const clamped = open.filter(c => {
+    const shares = open.map(c => {
       const share = (free * c.flex) / total
-      return share < c.minSize || share > c.maxSize
+      return { c, share, size: share < c.minSize ? c.minSize : Math.min(share, c.maxSize) }
     })
+    // As a CSS flex line: when the clamps take too much width, only the columns below their
+    // minimum are final, and when they leave width, only the columns above their maximum.
+    const excess = shares.reduce((s, x) => s + x.size - x.share, 0)
+    const clamped = shares.filter(x =>
+      excess > 0 ? x.size > x.share : excess < 0 ? x.size < x.share : x.size !== x.share,
+    )
     if (clamped.length === 0) break
-    for (const c of clamped) {
-      const share = (free * c.flex) / total
-      sizes[c.id] = share < c.minSize ? c.minSize : c.maxSize
+    for (const { c, size } of clamped) {
+      sizes[c.id] = size
+      free -= size
     }
-    for (const c of clamped) free -= sizes[c.id]!
-    open = open.filter(c => !clamped.includes(c))
+    open = open.filter(c => !clamped.some(x => x.c === c))
   }
   const total = open.reduce((s, c) => s + c.flex, 0)
   const exact = open.map(c => ({ id: c.id, share: (Math.max(0, free) * c.flex) / total }))

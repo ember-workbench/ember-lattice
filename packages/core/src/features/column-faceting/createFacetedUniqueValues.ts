@@ -1,6 +1,6 @@
 // Ported from TanStack Table (MIT, Copyright (c) 2016 Tanner Linsley), packages/table-core/src/features/column-faceting/createFacetedUniqueValues.ts @ 9.3.1.
 import { callMemoOrStaticFn, tableMemo } from '../../utils.ts'
-import { getCanGlobalFilter } from '../../core/featureStubs.ts'
+import { getFacetedColumnIds } from '../../core/featureStubs.ts'
 import {
   column_getFacetedRowModel,
   table_getGlobalFacetedRowModel,
@@ -52,15 +52,7 @@ function _createFacetedUniqueValues<
   columnId: string,
   flatRows: Array<Row<TFeatures, TData>>,
 ): Map<unknown, number> {
-  // The global context aggregates unique values across every column that
-  // participates in global filtering
-  const columnIds =
-    columnId === '__global__'
-      ? table
-          .getAllLeafColumns()
-          .filter(column => getCanGlobalFilter(column))
-          .map(column => column.id)
-      : [columnId]
+  const columnIds = getFacetedColumnIds(table, columnId)
 
   const facetedUniqueValues = new Map<unknown, number>()
 

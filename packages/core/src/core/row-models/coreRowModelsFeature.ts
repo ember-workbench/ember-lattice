@@ -14,7 +14,62 @@ import {
   table_getRowModel,
   table_getSortedRowModel,
 } from './coreRowModelsFeature.utils.ts'
-import type { TableFeature } from '../../types/TableFeatures.ts'
+import type { APIObject } from '../../utils.ts'
+import type { TableFeature, TableFeatures } from '../../types/TableFeatures.ts'
+import type { Table_Internal } from '../../types/Table.ts'
+import type { RowData } from '../../types/type-utils.ts'
+
+/** The row models from the data to the groups. */
+function sourceRowModelAPIs<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): APIObject {
+  return {
+    table_getCoreRowModel: {
+      fn: () => table_getCoreRowModel(table),
+    },
+    table_getPreFilteredRowModel: {
+      fn: () => table_getPreFilteredRowModel(table),
+    },
+    table_getFilteredRowModel: {
+      fn: () => table_getFilteredRowModel(table),
+    },
+    table_getPreGroupedRowModel: {
+      fn: () => table_getPreGroupedRowModel(table),
+    },
+    table_getGroupedRowModel: {
+      fn: () => table_getGroupedRowModel(table),
+    },
+  }
+}
+
+/** The row models from the sort to the page. */
+function displayRowModelAPIs<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): APIObject {
+  return {
+    table_getPreSortedRowModel: {
+      fn: () => table_getPreSortedRowModel(table),
+    },
+    table_getSortedRowModel: {
+      fn: () => table_getSortedRowModel(table),
+    },
+    table_getPreExpandedRowModel: {
+      fn: () => table_getPreExpandedRowModel(table),
+    },
+    table_getExpandedRowModel: {
+      fn: () => table_getExpandedRowModel(table),
+    },
+    table_getPrePaginatedRowModel: {
+      fn: () => table_getPrePaginatedRowModel(table),
+    },
+    table_getPaginatedRowModel: {
+      fn: () => table_getPaginatedRowModel(table),
+    },
+    table_getRowModel: {
+      fn: () => table_getRowModel(table),
+    },
+  }
+}
 
 /**
  * Core feature that wires table row-model accessors and row-model caches.
@@ -22,42 +77,8 @@ import type { TableFeature } from '../../types/TableFeatures.ts'
 export const coreRowModelsFeature: TableFeature = {
   constructTableAPIs: table => {
     assignTableAPIs('coreRowModelsFeature', table, {
-      table_getCoreRowModel: {
-        fn: () => table_getCoreRowModel(table),
-      },
-      table_getPreFilteredRowModel: {
-        fn: () => table_getPreFilteredRowModel(table),
-      },
-      table_getFilteredRowModel: {
-        fn: () => table_getFilteredRowModel(table),
-      },
-      table_getPreGroupedRowModel: {
-        fn: () => table_getPreGroupedRowModel(table),
-      },
-      table_getGroupedRowModel: {
-        fn: () => table_getGroupedRowModel(table),
-      },
-      table_getPreSortedRowModel: {
-        fn: () => table_getPreSortedRowModel(table),
-      },
-      table_getSortedRowModel: {
-        fn: () => table_getSortedRowModel(table),
-      },
-      table_getPreExpandedRowModel: {
-        fn: () => table_getPreExpandedRowModel(table),
-      },
-      table_getExpandedRowModel: {
-        fn: () => table_getExpandedRowModel(table),
-      },
-      table_getPrePaginatedRowModel: {
-        fn: () => table_getPrePaginatedRowModel(table),
-      },
-      table_getPaginatedRowModel: {
-        fn: () => table_getPaginatedRowModel(table),
-      },
-      table_getRowModel: {
-        fn: () => table_getRowModel(table),
-      },
+      ...sourceRowModelAPIs(table),
+      ...displayRowModelAPIs(table),
     })
   },
 }

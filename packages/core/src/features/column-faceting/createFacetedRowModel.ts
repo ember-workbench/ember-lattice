@@ -1,14 +1,14 @@
 // Ported from TanStack Table (MIT, Copyright (c) 2016 Tanner Linsley), packages/table-core/src/features/column-faceting/createFacetedRowModel.ts @ 9.3.1.
 import { tableMemo } from '../../utils.ts'
-import { filterRows } from '../column-filtering/filterRowsUtils.ts'
+import {
+  filterRows,
+  isGlobalFilterSet,
+  passesFilters,
+} from '../column-filtering/filterRowsUtils.ts'
 import type { Table, Table_Internal } from '../../types/Table.ts'
-import type {
-  ColumnFiltersState,
-  Row_ColumnFiltering,
-} from '../column-filtering/columnFilteringFeature.types.ts'
+import type { ColumnFiltersState } from '../column-filtering/columnFilteringFeature.types.ts'
 import type { TableFeatures } from '../../types/TableFeatures.ts'
 import type { RowModel } from '../../core/row-models/coreRowModelsFeature.types.ts'
-import type { Row } from '../../types/Row.ts'
 import type { RowData } from '../../types/type-utils.ts'
 
 /**
@@ -32,25 +32,23 @@ export function createFacetedRowModel<
         table.atoms.globalFilter?.get(),
         table.getFilteredRowModel(),
       ],
-      fn: (preRowModel, columnFilters, globalFilter) =>
-        _createFacetedRowModel(table, columnId, preRowModel, columnFilters, globalFilter),
+      fn: (preRowModel, columnFilters, globalFilter) => {
+        if (!preRowModel.rows.length) return preRowModel
+        const filterableIds = getOtherFilterIds(columnId, columnFilters, globalFilter)
+        return filterableIds.length
+          ? filterRows(preRowModel.rows, passesFilters(filterableIds), table)
+          : preRowModel
+      },
     })
   }
 }
 
-function _createFacetedRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
-  table: Table_Internal<TFeatures, TData>,
+/** The ids of all the active filters, without the filter of the column itself. */
+function getOtherFilterIds(
   columnId: string,
-  preRowModel: RowModel<TFeatures, TData>,
-  columnFilters?: ColumnFiltersState,
-  globalFilter?: unknown,
-) {
-  const hasGlobalFilter = globalFilter !== undefined && globalFilter !== null && globalFilter !== ''
-
-  if (!preRowModel.rows.length || (!columnFilters?.length && !hasGlobalFilter)) {
-    return preRowModel
-  }
-
+  columnFilters: ColumnFiltersState | undefined,
+  globalFilter: unknown,
+): Array<string> {
   const filterableIds: Array<string> = []
   if (columnFilters) {
     for (let i = 0; i < columnFilters.length; i++) {
@@ -60,23 +58,7 @@ function _createFacetedRowModel<TFeatures extends TableFeatures, TData extends R
   }
   // The global context excludes the global filter itself, mirroring how a
   // column's faceted model excludes that column's own filter
-  if (hasGlobalFilter && columnId !== '__global__') filterableIds.push('__global__')
+  if (isGlobalFilterSet(globalFilter) && columnId !== '__global__') filterableIds.push('__global__')
 
-  if (!filterableIds.length) {
-    return preRowModel
-  }
-
-  const filterRowsImpl = (
-    row: Row<TFeatures, TData> & Partial<Row_ColumnFiltering<TFeatures, TData>>,
-  ) => {
-    // Horizontally filter rows through each column
-    for (let i = 0; i < filterableIds.length; i++) {
-      if (row.columnFilters?.[filterableIds[i]!] === false) {
-        return false
-      }
-    }
-    return true
-  }
-
-  return filterRows(preRowModel.rows, filterRowsImpl, table)
+  return filterableIds
 }
