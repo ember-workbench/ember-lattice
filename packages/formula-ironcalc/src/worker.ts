@@ -26,29 +26,30 @@ export type EngineRequest =
 export type EngineResponse =
   { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string }
 
+/** Runs one request on the engine. `load` also gives the functions, for the page side. */
+async function answer(engine: FormulaEngine, request: EngineRequest): Promise<unknown> {
+  switch (request.method) {
+    case 'load':
+      await engine.load(...request.args)
+      return engine.functions()
+    case 'apply':
+      return engine.apply(...request.args)
+    case 'evaluate':
+      return engine.evaluate(...request.args)
+    case 'watch':
+      return engine.watch ? engine.watch(...request.args) : []
+  }
+}
+
 /** The worker side: answers each request with the result or the error message. */
 export function serveEngine(port: PortLike, create: () => Promise<FormulaEngine>): void {
   const engine = create()
+  // Each request gets the error. With no handler here, an engine that cannot start ends a Node worker.
+  engine.catch(() => {})
   port.addEventListener('message', async event => {
     const request = event.data as EngineRequest
     try {
-      const e = await engine
-      let result: unknown
-      switch (request.method) {
-        case 'load':
-          await e.load(...request.args)
-          result = e.functions()
-          break
-        case 'apply':
-          result = await e.apply(...request.args)
-          break
-        case 'evaluate':
-          result = await e.evaluate(...request.args)
-          break
-        case 'watch':
-          result = e.watch ? await e.watch(...request.args) : []
-          break
-      }
+      const result = await answer(await engine, request)
       port.postMessage({ id: request.id, ok: true, result } satisfies EngineResponse)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
