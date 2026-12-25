@@ -116,6 +116,45 @@ describe('persistGridState', () => {
     persist.stop()
   })
 
+  it('a state with no global filter clears the global filter', () => {
+    const table = makeTable()
+    let push: (s: GridState | undefined) => void = () => {}
+    const store = {
+      ...memoryStore(),
+      subscribe: (_k: string, fn: typeof push) => ((push = fn), () => {}),
+    }
+    const persist = persistGridState(table, { key: 'k', stores: [store], ...quiet })
+    push({ v: 1, globalFilter: 'ada' })
+    expect(gridState(table).globalFilter).toBe('ada')
+    push(undefined)
+    expect(gridState(table).globalFilter).toBeUndefined()
+    persist.stop()
+  })
+
+  it('goes to the next store when a store throws, and warns', async () => {
+    const table = makeTable()
+    const warn = vi.fn()
+    const throwing: StateStore = {
+      load: () => {
+        throw new Error('blocked')
+      },
+      save: () => {
+        throw new Error('blocked')
+      },
+    }
+    const next = memoryStore({ v: 1, grouping: ['n'] })
+    const persist = persistGridState(table, { key: 'k', stores: [throwing, next], warn })
+    expect(table.atoms.grouping.get()).toEqual(['n'])
+    table.setGrouping(['m'])
+    await persist.flush()
+    expect(next.saved).toEqual([{ v: 1, grouping: ['m'] }])
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+      'Lattice state: a store did not load "k". Error: blocked',
+      'Lattice state: a store did not save "k". Error: blocked',
+    ])
+    persist.stop()
+  })
+
   it('a store that throws or rejects does not break the grid', async () => {
     const table = makeTable()
     const bad: StateStore = {
@@ -126,6 +165,37 @@ describe('persistGridState', () => {
     await persist.ready
     table.setGrouping(['a'])
     await expect(persist.flush()).resolves.toBeUndefined()
+    persist.stop()
+  })
+
+  it('a slow save ends before the next save of that store starts', async () => {
+    const table = makeTable()
+    const log: string[] = []
+    const release: Array<() => void> = []
+    const slow: StateStore = {
+      load: () => undefined,
+      save: (_key, state) => {
+        const name = String(state.grouping)
+        log.push(`start ${name}`)
+        return new Promise(resolve => release.push(() => (log.push(`end ${name}`), resolve())))
+      },
+    }
+    const fast = memoryStore()
+    const persist = persistGridState(table, { key: 'k', stores: [slow, fast], ...quiet })
+    table.setGrouping(['a'])
+    const first = persist.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    table.setGrouping(['b'])
+    const second = persist.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toEqual(['start a'])
+    expect(fast.saved).toHaveLength(2)
+    release.shift()!()
+    await first
+    await vi.advanceTimersByTimeAsync(0)
+    release.shift()!()
+    await second
+    expect(log).toEqual(['start a', 'end a', 'start b', 'end b'])
     persist.stop()
   })
 
