@@ -11,7 +11,9 @@ export class CountRequest<Row> {
 
   /** True when the request of `block`, which loads now, must ask for the count. */
   wants(block: Block<Row>): boolean {
-    if (block.index !== 0 && (!this.stale || this.asked?.busy)) return false
+    // A block that asks again after a failure is busy itself.
+    const isAsking = this.asked !== block && this.asked?.busy
+    if (block.index !== 0 && (!this.stale || isAsking)) return false
     this.asked = block
     return true
   }

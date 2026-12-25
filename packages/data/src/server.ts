@@ -237,10 +237,13 @@ export class ServerRowModel<
           } else if (response.rows.length < this.blockSize)
             node.count = block.start + response.rows.length
           if (this.options.tree || node.level < this.groupBy.length) {
-            // The groups that this block had before can be gone.
+            const before = node.groups
+            // The groups that this block had before, and the groups after the end, can be gone.
+            const end = node.count ?? Infinity
             const groups = new Map(
-              [...node.groups].filter(
-                ([, { index }]) => index < block.start || index >= block.start + this.blockSize,
+              [...before].filter(
+                ([, { index }]) =>
+                  index < end && (index < block.start || index >= block.start + this.blockSize),
               ),
             )
             response.rows.forEach((row, i) => {
@@ -250,6 +253,7 @@ export class ServerRowModel<
               const id = this.options.tree ? this.rowId(row) : groupId([...node.route, group.key])
               if (!this.options.tree) this.groupIds.set(row, id)
               groups.set(id, { index: block.start + i, key: group.key })
+              if (!before.has(id)) this.comeBack(id)
             })
             node.groups = groups
           }
@@ -263,6 +267,16 @@ export class ServerRowModel<
       })
     }
     return new GroupNode<Row>(route, index, make, this.childrenOf)
+  }
+
+  /** A group that was gone is in the rows again. Its node missed the reloads after that. */
+  private comeBack(id: string) {
+    const child = this.childNodes.get(id)
+    if (!child) return
+    // A node with no rows has no row in view that loads it, so a new node takes its place.
+    if (child.count === 0) this.childNodes.delete(id)
+    else for (const node of this.nodes(child)) node.invalidate()
+    this.schedule()
   }
 
   /** The grand total as an engine row, so the columns of the table read and format it. */

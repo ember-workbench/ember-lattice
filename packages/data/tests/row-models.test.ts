@@ -100,6 +100,36 @@ describe('InfiniteRowModel', () => {
     expect(model.rowCount).toBe(32)
   })
 
+  it('asks for the count again when the block that asked failed', async () => {
+    const { inner, source } = sourceOf(people(25))
+    let isDown = false
+    const model = new InfiniteRowModel({
+      source: {
+        ...source,
+        getRows: (request, signal) =>
+          isDown ? Promise.reject(new Error('offline')) : source.getRows(request, signal),
+      },
+      table: tableOf(),
+      blockSize: 10,
+    })
+    model.setRange(0, 5)
+    await settle()
+    model.setRange(20, 25)
+    await settle()
+    const tx: Transaction<Person> = {
+      v: 1,
+      add: Array.from({ length: 10 }, (_, i) => ({ id: 25 + i, team: 'red' })),
+    }
+    inner.push(tx)
+    isDown = true
+    model.applyTransaction(tx)
+    await settle()
+    isDown = false
+    model.retryFailed()
+    await settle()
+    expect(model.rowCount).toBe(35)
+  })
+
   it('finds new rows after the end with a source that gives no count', async () => {
     const { inner, requests, source } = sourceOf(people(15), { count: false })
     const model = new InfiniteRowModel({ source, table: tableOf(), blockSize: 10 })
@@ -133,6 +163,46 @@ describe('InfiniteRowModel', () => {
 })
 
 describe('ServerRowModel', () => {
+  it('drops an expanded group after the new end of the groups, whose block does not load again', async () => {
+    const { inner, source } = sourceOf(people(5, i => `t${i}`))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 2 })
+    model.setRange(0, 5)
+    await settle()
+    model.toggleGroup(4)
+    model.setRange(0, 6)
+    await settle()
+    expect(model.displayCount).toBe(6)
+    model.setRange(0, 1)
+    await settle()
+    inner.push({ v: 1, remove: ['3', '4'] })
+    model.refresh()
+    await settle()
+    expect(model.displayCount).toBe(3)
+  })
+
+  it('loads the rows of an expanded group again when the group comes back', async () => {
+    const { inner, source } = sourceOf(people(6))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
+    const load = async () => {
+      model.setRange(0, 10)
+      await settle()
+    }
+    await load()
+    model.toggleGroup(0)
+    await load()
+    inner.push({ v: 1, remove: ['0', '2', '4'] })
+    model.refresh()
+    await load()
+    expect(model.displayCount).toBe(1)
+    inner.push({ v: 1, add: [{ id: 8, team: 'blue' }] })
+    model.refresh()
+    await load()
+    const ids = idsOf(model)
+    expect(model.displayCount).toBe(3)
+    expect(ids).toContain(8)
+    expect(ids).not.toContain(0)
+  })
+
   it('drops an expanded group that the server does not have after a reload', async () => {
     const { inner, source } = sourceOf(people(6))
     const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
