@@ -109,6 +109,52 @@ describe('warpDriveDataSource', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 
+  it('rejects before it builds a request when the signal is aborted already', async () => {
+    const { seen, requestManager } = manager({})
+    let built = 0
+    const source = warpDriveDataSource<Resource>({
+      requestManager,
+      buildRequest: req => {
+        built++
+        return buildRequest(req)
+      },
+    })
+    await expect(source.getRows(request({ limit: 1 }), AbortSignal.abort())).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(built).toBe(0)
+    expect(seen).toEqual([])
+  })
+
+  it('takes the abort listener off the signal after the request', async () => {
+    const { requestManager } = manager({ '/people?sort=name&page[size]=1': { data: [] } })
+    const source = warpDriveDataSource<Resource>({ requestManager, buildRequest })
+    const s = signal()
+    const live = new Set<unknown>()
+    s.addEventListener = (_: string, listener: unknown) => void live.add(listener)
+    s.removeEventListener = (_: string, listener: unknown) => void live.delete(listener)
+    await source.getRows(request({ limit: 1 }), s)
+    await expect(source.getRows(request({ limit: 9 }), s)).rejects.toThrow(/404/)
+    expect(live.size).toBe(0)
+  })
+
+  it('gives both cursors, and no count for a total that is not an integer', async () => {
+    const { requestManager } = manager({
+      '/people?sort=name&page[size]=1': {
+        data: [],
+        links: { next: '/n', prev: '/p' },
+        meta: { total: '9' },
+      },
+      '/people?sort=name&page[size]=2': { data: [], links: { next: { href: 5 }, prev: 7 } },
+    })
+    const source = warpDriveDataSource<Resource>({ requestManager, buildRequest })
+    expect(await source.getRows(request({ limit: 1 }), signal())).toEqual({
+      rows: [],
+      cursor: { next: '/n', prev: '/p' },
+    })
+    expect(await source.getRows(request({ limit: 2 }), signal())).toEqual({ rows: [] })
+  })
+
   it('reads records from a store document the same way', async () => {
     // A store answers with a reactive document: records in `data`, and the same links and meta.
     const record = { id: '4', name: 'Dee' }
