@@ -41,69 +41,42 @@ export function subtractCellSelectionBounds(
   const intersection = intersectCellSelectionBounds(source, excluded)
   if (!intersection) return [source]
 
-  const result: Array<CellSelectionBounds> = []
-
-  if (source.minRowIndex < intersection.minRowIndex) {
-    result.push({
-      ...source,
-      maxRowIndex: intersection.minRowIndex - 1,
-    })
-  }
-  if (intersection.maxRowIndex < source.maxRowIndex) {
-    result.push({
-      ...source,
-      minRowIndex: intersection.maxRowIndex + 1,
-    })
-  }
-  if (source.minColumnIndex < intersection.minColumnIndex) {
-    result.push({
-      minRowIndex: intersection.minRowIndex,
-      maxRowIndex: intersection.maxRowIndex,
-      minColumnIndex: source.minColumnIndex,
-      maxColumnIndex: intersection.minColumnIndex - 1,
-    })
-  }
-  if (intersection.maxColumnIndex < source.maxColumnIndex) {
-    result.push({
-      minRowIndex: intersection.minRowIndex,
-      maxRowIndex: intersection.maxRowIndex,
-      minColumnIndex: intersection.maxColumnIndex + 1,
-      maxColumnIndex: source.maxColumnIndex,
-    })
-  }
-
-  return result
+  const { minRowIndex, maxRowIndex, minColumnIndex, maxColumnIndex } = intersection
+  const middle = { minRowIndex, maxRowIndex }
+  // The parts above and below the cut, then the parts at its two sides.
+  return [
+    { ...source, maxRowIndex: minRowIndex - 1 },
+    { ...source, minRowIndex: maxRowIndex + 1 },
+    { ...source, ...middle, maxColumnIndex: minColumnIndex - 1 },
+    { ...source, ...middle, minColumnIndex: maxColumnIndex + 1 },
+  ].filter(
+    part => part.minRowIndex <= part.maxRowIndex && part.minColumnIndex <= part.maxColumnIndex,
+  )
 }
+
+// Lattice: whether two rectangles have the same rows, or the same columns.
+const sameRows = (a: CellSelectionBounds, b: CellSelectionBounds) =>
+  a.minRowIndex === b.minRowIndex && a.maxRowIndex === b.maxRowIndex
+const sameColumns = (a: CellSelectionBounds, b: CellSelectionBounds) =>
+  a.minColumnIndex === b.minColumnIndex && a.maxColumnIndex === b.maxColumnIndex
+
+const uniteBounds = (a: CellSelectionBounds, b: CellSelectionBounds): CellSelectionBounds => ({
+  minRowIndex: Math.min(a.minRowIndex, b.minRowIndex),
+  maxRowIndex: Math.max(a.maxRowIndex, b.maxRowIndex),
+  minColumnIndex: Math.min(a.minColumnIndex, b.minColumnIndex),
+  maxColumnIndex: Math.max(a.maxColumnIndex, b.maxColumnIndex),
+})
 
 function mergePair(
   a: CellSelectionBounds,
   b: CellSelectionBounds,
 ): CellSelectionBounds | undefined {
-  if (
-    a.minRowIndex === b.minRowIndex &&
-    a.maxRowIndex === b.maxRowIndex &&
-    (a.maxColumnIndex + 1 === b.minColumnIndex || b.maxColumnIndex + 1 === a.minColumnIndex)
-  ) {
-    return {
-      minRowIndex: a.minRowIndex,
-      maxRowIndex: a.maxRowIndex,
-      minColumnIndex: Math.min(a.minColumnIndex, b.minColumnIndex),
-      maxColumnIndex: Math.max(a.maxColumnIndex, b.maxColumnIndex),
-    }
-  }
+  const sideBySide =
+    a.maxColumnIndex + 1 === b.minColumnIndex || b.maxColumnIndex + 1 === a.minColumnIndex
+  if (sideBySide && sameRows(a, b)) return uniteBounds(a, b)
 
-  if (
-    a.minColumnIndex === b.minColumnIndex &&
-    a.maxColumnIndex === b.maxColumnIndex &&
-    (a.maxRowIndex + 1 === b.minRowIndex || b.maxRowIndex + 1 === a.minRowIndex)
-  ) {
-    return {
-      minRowIndex: Math.min(a.minRowIndex, b.minRowIndex),
-      maxRowIndex: Math.max(a.maxRowIndex, b.maxRowIndex),
-      minColumnIndex: a.minColumnIndex,
-      maxColumnIndex: a.maxColumnIndex,
-    }
-  }
+  const stacked = a.maxRowIndex + 1 === b.minRowIndex || b.maxRowIndex + 1 === a.minRowIndex
+  if (stacked && sameColumns(a, b)) return uniteBounds(a, b)
 
   return undefined
 }
@@ -165,19 +138,8 @@ export function expandCellSelectionBounds(
     for (const merge of merges) {
       if (!intersectCellSelectionBounds(expanded, merge)) continue
 
-      const union = {
-        minRowIndex: Math.min(expanded.minRowIndex, merge.minRowIndex),
-        maxRowIndex: Math.max(expanded.maxRowIndex, merge.maxRowIndex),
-        minColumnIndex: Math.min(expanded.minColumnIndex, merge.minColumnIndex),
-        maxColumnIndex: Math.max(expanded.maxColumnIndex, merge.maxColumnIndex),
-      }
-
-      if (
-        union.minRowIndex !== expanded.minRowIndex ||
-        union.maxRowIndex !== expanded.maxRowIndex ||
-        union.minColumnIndex !== expanded.minColumnIndex ||
-        union.maxColumnIndex !== expanded.maxColumnIndex
-      ) {
+      const union = uniteBounds(expanded, merge)
+      if (!sameRows(union, expanded) || !sameColumns(union, expanded)) {
         expanded = union
         changed = true
       }

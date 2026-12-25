@@ -275,6 +275,20 @@ describe('spanning with column pinning and visibility', () => {
     expect(cells['team']!.getColSpan()).toBe(1)
   })
 
+  it('rounds a column span with a fraction down, and covers no more columns', () => {
+    const table = makeTable({
+      columns: [
+        { id: 'region', accessorKey: 'region', spanColumns: 2.5 },
+        { id: 'team', accessorKey: 'team' },
+        { id: 'amount', accessorKey: 'amount' },
+      ] as Array<ColumnDef<typeof features, TestRow>>,
+    })
+    const cells = table.getRowModel().rows[0]!.getAllCellsByColumnId()
+
+    expect(cells['region']!.getColSpan()).toBe(2)
+    expect(cells['amount']!.getColSpan()).toBe(1)
+  })
+
   it('shrinks a column span when a covered column is hidden', () => {
     const table = makeTable({
       initialState: { columnVisibility: { amount: false } },

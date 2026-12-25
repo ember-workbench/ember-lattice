@@ -5,6 +5,8 @@ import {
   cellSpanningFeature,
   columnVisibilityFeature,
   constructTable,
+  createPaginatedRowModel,
+  rowPaginationFeature,
 } from '../../../../src/index.ts'
 import { testFeatures } from '../../../fixtures/features.ts'
 import type { ColumnDef, Table } from '../../../../src/index.ts'
@@ -463,5 +465,36 @@ describe('column spans map into merge bounds', () => {
     ])
     expect(table.getSelectedCellCount()).toBe(1)
     expect(getCell(table, 'North-2', 'team').getIsSelected()).toBe(true)
+  })
+})
+
+// Lattice: the merges are by the display index of a row, and a page starts at row 0 of its model.
+describe('navigation on a page after the first', () => {
+  const pageFeatures = testFeatures({
+    cellSelectionFeature,
+    cellSpanningFeature,
+    rowPaginationFeature,
+    paginatedRowModel: createPaginatedRowModel(),
+  })
+  const secondPage = () => {
+    const table = constructTable<typeof pageFeatures, TestRow>({
+      features: pageFeatures,
+      data: makeData(),
+      columns: columns as unknown as Array<ColumnDef<typeof pageFeatures, TestRow>>,
+      getRowId: row => row.id,
+      renderFallbackValue: '',
+      initialState: { pagination: { pageIndex: 1, pageSize: 4 } },
+    })
+    return table
+  }
+
+  it('crosses the merge of the row, not the merge of a row of the first page', () => {
+    // The page: South-1, South-2 (a merge of the region), East-0, East-1 (a merge).
+    const table = secondPage()
+    table.setFocusedCell('South-1', 'region')
+    table.moveCellSelection('down')
+    expect(table.getFocusedCell()?.id).toBe('East-0_region')
+    table.moveCellSelection('up')
+    expect(table.getFocusedCell()?.id).toBe('South-1_region')
   })
 })
