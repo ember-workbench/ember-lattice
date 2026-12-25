@@ -70,11 +70,13 @@ function separators(locale?: string) {
 
 /**
  * Turns locale number text into plain decimal text (`1.234,5` in `de-DE` gives `1234.5`). It
- * drops currency signs, letters and spaces. Text that is not a number gives `undefined`.
+ * drops currency signs, letters and spaces. Text that is not a number gives `undefined`, and so
+ * does an exponent: with no letters, `1e3` is 13.
  */
 export function normalizeNumber(text: string, locale?: string): string | undefined {
+  if (/\de[-+]?\d/i.test(text)) return undefined
   const { group, point } = separators(locale)
-  const plain = text
+  const plain = asciiMinus(text)
     .split(group)
     .join('')
     .split(point)
@@ -90,11 +92,16 @@ function plusFormat<T>(f: (value: T, locale?: string) => string) {
 
 /** Adds exact values `coefficient / 10 ** scale` at the largest scale. */
 function exactSum(values: readonly { coefficient: bigint; scale: number }[]) {
-  const scale = Math.max(0, ...values.map(v => v.scale))
+  // A loop, not `Math.max(...scales)`: a call takes only about 100,000 arguments.
+  let scale = 0
+  for (const v of values) scale = Math.max(scale, v.scale)
   let sum = 0n
   for (const v of values) sum += v.coefficient * 10n ** BigInt(scale - v.scale)
   return { sum, scale }
 }
+
+/** Locales such as `sv-SE` write a negative number with U+2212, not with the ASCII hyphen. */
+const asciiMinus = (text: string) => text.replaceAll('\u2212', '-')
 
 const present = <T>(values: readonly (T | null | undefined)[]) =>
   values.filter((v): v is T => !isNullOrUndefined(v))
@@ -136,7 +143,7 @@ export const bigintType: ColumnType<bigint> = {
   format: plusFormat((v, locale) => new Intl.NumberFormat(locale).format(v)),
   plain: v => String(v),
   parse: (text, locale) => {
-    const plain = text.split(separators(locale).group).join('').replace(/\s/g, '')
+    const plain = asciiMinus(text).split(separators(locale).group).join('').replace(/\s/g, '')
     // The check comes first: `BigInt()` throws on text that is not an integer.
     return /^[-+]?\d+$/.test(plain) ? BigInt(plain) : undefined
   },
@@ -248,25 +255,64 @@ export type DateLike = Date | number | string
 function toTime(value: DateLike): number {
   if (isDate(value)) return value.getTime()
   if (isNumber(value)) return value
-  return Date.parse(/T[^Z+-]*$/.test(value) ? `${value}Z` : value)
+  // `Date.parse` skips text in parentheses, so a zone in them comes out. A sort reads each value
+  // many times, and `includes` is quick.
+  const text = value.includes('(') ? value.replace(/\((UTC|GMT)\)/i, ' $1') : value
+  return Date.parse(/\dT[^Z+-]*$/.test(text) ? `${text}Z` : text)
+}
+
+const ISO_DATE = /^\s*(\d{4}|[-+]\d{6})(-\d{2}(-\d{2})?)?(T.*)?\s*$/
+/** An offset with the name of its zone, as JavaScript writes it: `GMT+0100 (CET)`. */
+const NAMED_OFFSET = /(\s|:\d{2}(?:\.\d+)?|[AP]M)(?:GMT|UTC)?[-+]\d{1,2}(?::?\d{2})?\s*\([^)]*\)?/i
+/** Text in parentheses. `Date.parse` skips it, but `toTime` reads `(UTC)` and `(GMT)`. */
+const COMMENT = /\((?!UTC\)|GMT\))[^)]*\)?/gi
+/** The other zone names that `Date.parse` knows. Java writes them: `Fri Mar 01 23:30:00 EST 2024`. */
+const US_ZONE = /\b[ECMP][SD]T\b/i
+const UTC_NAME = /(^|[^a-z])(Z|UTC?|GMT)(?![a-z])/i
+/** An offset after a time. A different hyphen is part of the date: `9:30 3-1-2024`. */
+const OFFSET = /^[^:]*:(.*\+|.*(\s|[AP]M)-|(.*:)?\d+(\.\d+)?-)\d/i
+
+/**
+ * The time of text with a time zone, else undefined. Text with the name of a zone has the local
+ * time of its writer. This reads that local time as UTC, so the day stays the day in the text.
+ */
+function zonedTime(value: string): number | undefined {
+  const text = value.replace(NAMED_OFFSET, '$1 Z').replace(COMMENT, ' ').replace(US_ZONE, ' Z')
+  if (!UTC_NAME.test(text) && !OFFSET.test(text)) return undefined
+  const time = toTime(text)
+  return Number.isNaN(time) ? toTime(value) : time
+}
+
+/**
+ * The time of a calendar date. `Date.parse` reads text such as `Mar 1, 2024` in the runtime time
+ * zone, so its local day becomes the UTC day. ISO text and text with an offset stay as they are.
+ */
+function toDayTime(value: DateLike): number {
+  const time = toTime(value)
+  if (!isString(value) || Number.isNaN(time) || ISO_DATE.test(value)) return time
+  const zoned = zonedTime(value)
+  if (zoned !== undefined) return zoned
+  const local = new Date(time)
+  return Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())
 }
 
 function dateType_(name: 'date' | 'datetime', options: Intl.DateTimeFormatOptions) {
+  const timeOf = name === 'date' ? toDayTime : toTime
   const type: ColumnType<DateLike> = {
     name,
     isValue: (v): v is DateLike =>
-      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(toTime(v)),
-    compare: (a, b) => toTime(a) - toTime(b),
+      (isDate(v) || isNumber(v) || isString(v)) && !Number.isNaN(new Date(timeOf(v)).getTime()),
+    compare: (a, b) => timeOf(a) - timeOf(b),
     // ISO text: the date part for a date, the full UTC time for a date-time.
     plain: v => {
-      const iso = new Date(toTime(v)).toISOString()
+      const iso = new Date(timeOf(v)).toISOString()
       return name === 'date' ? iso.slice(0, 10) : iso
     },
     format: plusFormat((v, locale) =>
-      new Intl.DateTimeFormat(locale, options).format(new Date(toTime(v))),
+      new Intl.DateTimeFormat(locale, options).format(new Date(timeOf(v))),
     ),
     parse: text => {
-      const time = toTime(text.trim())
+      const time = timeOf(text.trim())
       return Number.isNaN(time) ? undefined : new Date(time)
     },
     filterOps: RANGE_OPS,
