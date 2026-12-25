@@ -36,7 +36,7 @@ const features = tableFeatures({
   rowSortingFeature,
 })
 
-const people = (count: number, team = (i: number) => (i % 2 ? 'red' : 'blue')): Person[] =>
+const people = (count: number, team = (i: number): string => (i % 2 ? 'red' : 'blue')): Person[] =>
   Array.from({ length: count }, (_, id) => ({ id, team: team(id) }))
 
 function tableOf(grouping: string[] = []) {
