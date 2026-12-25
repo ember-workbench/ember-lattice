@@ -88,6 +88,27 @@ describe('toXlsx', () => {
     expect(book.getCellContent(0, 5, 4)).toBe('')
   })
 
+  it('writes the time of a date, and an invalid date as text', () => {
+    const cells = [new Date(Date.UTC(2026, 0, 2, 12)), new Date(NaN)].map(value => ({
+      value,
+      text: '',
+    }))
+    const book = read(
+      toXlsx(
+        {
+          columns: sheet.columns.slice(0, 2),
+          headerGroups: [],
+          rows: [{ id: 'a', level: 0, group: false, cells }],
+        },
+        ironcalc,
+      ),
+    )
+    expect(book.getFormattedCellValue(0, 2, 1)).toBe('2026-01-02 12:00:00')
+    expect(book.getCellType(0, 2, 2)).toBe(CellType.text)
+    expect(book.getFormattedCellValue(0, 2, 2)).toBe('Invalid Date')
+    expect(book.getFrozenRowsCount(0)).toBe(1)
+  })
+
   it('makes group rows and the totals row bold, after the rows', () => {
     const book = read(toXlsx(sheet, ironcalc))
     expect(book.getCellStyle(0, 3, 1).style).toMatchObject({ font: { b: true } })
