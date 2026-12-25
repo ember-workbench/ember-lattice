@@ -5,6 +5,8 @@ import is from '@sindresorhus/is'
 const DAY = 86_400_000
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const TRAILING_NUMBER = /^(.*?)(\d+)$/
+/** The text before the count is a part of an amount: a sign, a currency sign, `1.` or `1,`. */
+const AMOUNT_PREFIX = /^[\s\p{Sc}+-]*$|\d[.,'’\s]$/u
 
 /** The step of the last two values, or `single` when there is one value. */
 const stepOf = (list: readonly number[], single: number) =>
@@ -25,10 +27,11 @@ const extend = <T>(
 function countedText(prefix: string, width: number): (n: number) => string {
   const pad = (n: number) => String(Math.abs(n)).padStart(width, '0')
   // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
-  if (prefix !== '' && prefix !== '-') return n => `${prefix}${pad(n)}`
-  // Text that is only a number goes below zero: `2`, `1`, `0`, `-1`.
-  const sign = prefix === '-' ? -1 : 1
-  return n => (n * sign < 0 ? `-${pad(n)}` : pad(n))
+  if (!AMOUNT_PREFIX.test(prefix)) return n => `${prefix}${pad(n)}`
+  // An amount goes below zero: `2`, `1`, `0`, `-1`.
+  const sign = prefix.endsWith('-') ? -1 : 1
+  const start = sign < 0 ? prefix.slice(0, -1) : prefix
+  return n => `${start}${n * sign < 0 ? '-' : ''}${pad(n)}`
 }
 
 /** The `count` values after `source`. */
