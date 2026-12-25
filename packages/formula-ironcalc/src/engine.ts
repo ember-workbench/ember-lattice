@@ -156,12 +156,7 @@ export class IronCalcEngine implements FormulaEngine {
     this.#ctx = undefined
     m.pauseEvaluation()
     doc.sheets.forEach((sheet, i) => this.#addSheet(sheet, i))
-    for (const { name, ref } of doc.names ?? []) {
-      const a1 = this.#a1Name(ref)
-      // IronCalc refuses a name whose row, column or sheet is gone, and a doc keeps such a name.
-      // Without it, the doc loads, and a formula with the name gives `#NAME?`.
-      if (a1 !== '#REF!') m.newDefinedName(name, null, a1)
-    }
+    this.#addNames(m, doc.names ?? [])
     for (const sheet of doc.sheets) {
       for (const cell of sheet.cells) {
         this.#setCell({ sheet: sheet.id, ...cell })
@@ -377,6 +372,17 @@ export class IronCalcEngine implements FormulaEngine {
     }
     this.#reindex(sheet)
     for (const cell of shrunk) this.#setCell(cell)
+  }
+
+  /**
+   * Adds the names of a doc. IronCalc refuses a name whose row, column or sheet is gone, and a doc
+   * keeps such a name. Without it, the doc loads, and a formula with the name gives `#NAME?`.
+   */
+  #addNames(m: Model, names: NonNullable<SheetDoc['names']>) {
+    for (const { name, ref } of names) {
+      const a1 = this.#a1Name(ref)
+      if (a1 !== '#REF!') m.newDefinedName(name, null, a1)
+    }
   }
 
   #setName(name: string, ref: string | null) {
