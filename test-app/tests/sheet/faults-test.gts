@@ -110,6 +110,38 @@ module('Sheet | faults', function (hooks) {
     await a11yAuditChecked()
   })
 
+  test('a redo of a fill after a switch moves the formula on the sheet of the fill', async function (assert) {
+    const { engine, book, editing } = await setup()
+    await book.apply([
+      { type: 'addSheet', id: 's3', name: 'Other', rows: ids('x', 5), cols: ids('y', 3) },
+      { type: 'setCell', sheet: 's1', row: 'r1', col: 'c1', formula: '={{c2,r1}}' },
+    ])
+    await engine.idle()
+    await render(
+      <template>
+        <div style="block-size: 300px">
+          <LatticeSheet @workbook={{book}} @label="Budget" @editing={{editing}} />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    const filled = () => ['r2', 'r3'].map(row => book.sheet('s1').cell(row, 'c1')?.formula ?? null)
+    await s.fill('A1', 'A3')
+    await engine.idle()
+    await settled()
+    assert.deepEqual(filled(), ['={{c2,r2}}', '={{c2,r3}}'])
+    await editing.undo()
+    await engine.idle()
+    await settled()
+    assert.deepEqual(filled(), [null, null])
+    await s.switchTo('Other')
+    await editing.redo()
+    await engine.idle()
+    await settled()
+    assert.deepEqual(filled(), ['={{c2,r2}}', '={{c2,r3}}'])
+    await a11yAuditChecked()
+  })
+
   test('when another user removes the open sheet, the first sheet shows and takes edits', async function (assert) {
     const { engine, book, editing } = await setup()
     const { collab, remote } = session(book)

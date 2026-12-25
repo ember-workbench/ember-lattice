@@ -404,19 +404,31 @@ export class SheetSurface {
     const sheet = row.original instanceof SheetRowRef ? row.original.sheet : this.sheetId
     if (value instanceof SheetCellValue) {
       const same = value.sheet === sheet && value.row === row.id && value.col === col
-      return this.input(row.id, col, same ? value.text : this.moved(value, row.id, col), sheet)
+      return this.input(
+        row.id,
+        col,
+        same ? value.text : this.moved(value, row.id, col, sheet),
+        sheet,
+      )
     }
     return this.input(row.id, col, is.nullOrUndefined(value) ? '' : String(value), sheet)
   }
 
-  /** The editor text of `from`, as Excel fills it into the cell at `row`, `col`. */
-  moved(from: SheetCellValue, row: string, col: string): string {
+  /** The editor text of `from`, as Excel fills it into the cell at `row`, `col` of a sheet. */
+  moved(from: SheetCellValue, row: string, col: string, sheet = this.sheetId): string {
     if (!from.text.startsWith('=')) return from.text
-    const at = (r: string, c: string) => ({
-      row: this.rowIndex.get(r) ?? 0,
-      col: this.colIndex.get(c) ?? 0,
-    })
-    return fromR1C1(toR1C1(from.text, at(from.row, from.col)), at(row, col))
+    const base = this.#indexOf(from.sheet, from.row, from.col)
+    return fromR1C1(toR1C1(from.text, base), this.#indexOf(sheet, row, col))
+  }
+
+  /** The indices of a cell. A redo of a fill can be on a sheet that is not the active one. */
+  #indexOf(sheetId: string, row: string, col: string) {
+    if (sheetId === this.sheetId) {
+      return { row: this.rowIndex.get(row) ?? 0, col: this.colIndex.get(col) ?? 0 }
+    }
+    const sheet = this.workbook.sheets.find(s => s.id === sheetId)
+    const at = (ids: readonly string[] = [], id: string) => Math.max(0, ids.indexOf(id))
+    return { row: at(sheet?.rows, row), col: at(sheet?.cols, col) }
   }
 
   /** Sets a cell of a sheet (the active one by default) from typed text. Rejects with the validation note. */

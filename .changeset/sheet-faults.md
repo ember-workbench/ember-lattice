@@ -7,7 +7,7 @@
 - A number in a cell with the format `@` shows, and `[m]` gives the right minute.
 - `LatticeSheet` shows the new workbook when `@workbook` changes.
 - When another user removes the open sheet, the first sheet shows. Before, the render threw.
-- An undo after a switch to another sheet goes to the sheet of the edit.
+- An undo or a redo after a switch to another sheet goes to the sheet of the edit.
 - Remote ops on a row that goes in the same message do not throw.
 - A list validation takes the options `TRUE`, `FALSE` and `1.0`.
 - `replace` does nothing for an empty query, puts a replacement such as `$$` in as it is, and does not write a cell with no match.
