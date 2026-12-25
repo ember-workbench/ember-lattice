@@ -134,11 +134,20 @@ export function createDocServer(options: DocServerOptions): DocServer {
   /** Goes back to the state of the log. */
   async function restore(doc: OpenDoc) {
     doc.stale = true
-    const { model } = (await rebuild(doc.id))!
+    const { model, entries } = (await rebuild(doc.id))!
     await doc.engine.load(model.sheetDoc())
     if (doc.engine.watch) model.take(await doc.engine.watch(null))
     doc.model = model
     doc.stale = false
+    // A store can save an entry and then fail (the link to the database broke): it counts.
+    for (const entry of entries) if (entry.seq > doc.seq) publish(doc, entry)
+  }
+
+  /** The log has the entry: the doc has it too, and each client gets it. */
+  function publish(doc: OpenDoc, entry: LogEntry) {
+    doc.seq = entry.seq
+    doc.done.set(key(entry.clientId, entry.opId), entry.seq)
+    for (const c of doc.conns) c.send({ v: 1, type: 'ops', docId: doc.id, ...entry })
   }
 
   /** The entries after `since`, or undefined when the client must load a snapshot. */
@@ -208,8 +217,7 @@ export function createDocServer(options: DocServerOptions): DocServer {
       doc.stale = true
       throw error
     }
-    doc.seq = entry.seq
-    doc.done.set(key(entry.clientId, entry.opId), entry.seq)
+    publish(doc, entry)
   }
 
   async function saveSnapshot(doc: OpenDoc) {
@@ -224,28 +232,27 @@ export function createDocServer(options: DocServerOptions): DocServer {
 
   async function submit(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'submit' }>) {
     const { clientId, opId } = m
-    const head = { v: 1 as const, docId: doc.id }
+    const v = 1 as const
     const seen = doc.done.get(key(clientId, opId))
     if (seen !== undefined) {
-      conn.send({ ...head, type: 'ack', opId, seq: seen })
+      conn.send({ v, type: 'ack', docId: doc.id, opId, seq: seen })
       return
     }
     const ops = applyFitting(doc, m.ops)
     if (ops.length === 0) {
-      conn.send({ ...head, type: 'reject', opId, reason: 'conflict' })
+      conn.send({ v, type: 'reject', docId: doc.id, opId, reason: 'conflict' })
       return
     }
     const changes = await recalc(doc, ops)
     if (!changes) {
       // The engine refused an op. Go back to the state of the log, and reject the submit.
       await restore(doc)
-      conn.send({ ...head, type: 'reject', opId, reason: 'invalid' })
+      conn.send({ v, type: 'reject', docId: doc.id, opId, reason: 'invalid' })
       return
     }
     doc.model.take(changes)
     const entry: LogEntry = { seq: doc.seq + 1, clientId, opId, ops, changes }
     await append(doc, entry)
-    for (const c of doc.conns) c.send({ ...head, type: 'ops', ...entry })
     if (entry.seq % snapshotEvery === 0) await saveSnapshot(doc)
   }
 

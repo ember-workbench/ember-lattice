@@ -73,6 +73,32 @@ describe('a doc server with a fault', () => {
     })
   })
 
+  it('keeps an entry that the store saved before it failed', async () => {
+    const store = createMemoryStore()
+    let isDown = true
+    const lossy: CollabStore = {
+      ...store,
+      async append(docId, entry) {
+        await store.append(docId, entry)
+        if (isDown) throw new Error('the link to the database broke')
+      },
+    }
+    const server = createDocServer({ store: lossy, engine: newEngine })
+    await server.create('d1', doc())
+    const a = await join(server, 'a')
+    const b = await join(server, 'b')
+    await a.submit('a1', [set(5)])
+    isDown = false
+    await b.submit('b1', [set(6)])
+    expect(b.inbox.slice(1)).toMatchObject([
+      { type: 'ops', seq: 1, opId: 'a1' },
+      { type: 'ops', seq: 2, opId: 'b1' },
+    ])
+    expect((await store.entries('d1', 0)).map(e => e.seq)).toEqual([1, 2])
+    await a.submit('a1', [set(5)])
+    expect(a.inbox.at(-1)).toMatchObject({ type: 'ack', opId: 'a1', seq: 1 })
+  })
+
   it('goes on when a snapshot does not save: the log has all the ops', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { down, store } = shakyStore()
