@@ -137,10 +137,12 @@ abstract class LatticeSheet extends Component<Signature> {
       return
     }
     // A load of older sheets can end after a newer sheet is on the page.
-    if (this.isDestroying || build < this.shown) {
-      book.engine.dispose?.()
-      return
-    }
+    if (this.isDestroying || build < this.shown) book.engine.dispose?.()
+    else this.show(book, sheets, build)
+  }
+
+  /** Puts the workbook of a build on the page, and ends the engine of the old one. */
+  private show(book: Workbook, sheets: readonly SheetSpec[], build: number) {
     this.page?.book.engine.dispose?.()
     // With the sheets that the spec has now, no load in flight can replace this sheet.
     this.shown = deepEqual(this.wanted, sheets) ? ++this.started : build
