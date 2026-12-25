@@ -1,7 +1,8 @@
 import is from '@sindresorhus/is'
-import { fitSize, Workbook } from '@ember-lattice/sheet'
+import { Workbook } from '@ember-lattice/sheet'
 import type { WorkbookDoc } from '@ember-lattice/sheet'
-import type { CellChange, CellRef, FormulaEngine, RangeRef, SheetOp } from '@ember-lattice/formula'
+import type { CellChange, CellRef, FormulaEngine, RangeRef } from '@ember-lattice/formula'
+import { fits, inverseOf, isResize } from './ops.ts'
 import type { ClientMessage, CollabDoc, CollabOp, Presence, ServerMessage } from './wire.ts'
 
 /** Sends client messages. The app gives server messages to `session.receive`. */
@@ -38,6 +39,8 @@ export interface CollabSessionOptions {
   onPresence?: (peers: Peer[]) => void
   onError?: (error: unknown) => void
 }
+
+type MessageOf<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>
 
 interface Pending {
   opId: string
@@ -89,11 +92,6 @@ const STRUCTURAL = new Set([
   'renameSheet',
 ])
 
-type ResizeOp = Extract<CollabOp, { type: 'resizeCols' | 'resizeRows' }>
-
-const isResize = (op: CollabOp): op is ResizeOp =>
-  op.type === 'resizeCols' || op.type === 'resizeRows'
-
 /** The sizes that a resize op sets, as keys, or nothing for another op. */
 const sizeKeys = (op: CollabOp): string[] =>
   isResize(op) ? Object.keys(op.sizes).map(id => `${op.type} ${op.sheet} ${id}`) : []
@@ -138,123 +136,6 @@ function take(book: Workbook, changes: CellChange[]) {
   for (const { sheet, row, col, value } of changes) {
     const s = book.sheets.find(x => x.id === sheet)
     if (s?.cell(row, col)) s.updateCell(row, col, { computed: value })
-  }
-}
-
-/** The op if it fits the model now, else null. The server uses the same rules. */
-function fits(book: Workbook, op: CollabOp): CollabOp | null {
-  const sheet = (id: string) => book.sheets.find(s => s.id === id)
-  const nameUsed = (name: string, except?: string) =>
-    book.sheets.some(s => s.id !== except && s.name.toLowerCase() === name.toLowerCase())
-  switch (op.type) {
-    case 'setCell':
-    case 'setNote': {
-      const s = sheet(op.sheet)
-      return s?.rows.includes(op.row) && s.cols.includes(op.col) ? op : null
-    }
-    case 'freeze':
-      return sheet(op.sheet) ? op : null
-    case 'resizeCols':
-    case 'resizeRows': {
-      // Only live IDs, clamped and rounded, as the server applies it: the echo is then equal.
-      const cols = op.type === 'resizeCols'
-      const ids = cols ? sheet(op.sheet)?.cols : sheet(op.sheet)?.rows
-      const sizes = Object.entries(op.sizes)
-        .filter(([id]) => ids?.includes(id))
-        .map(([id, size]) => [id, size === null ? null : fitSize(cols ? 'col' : 'row', size)])
-      return sizes.length ? { ...op, sizes: Object.fromEntries(sizes) } : null
-    }
-    case 'insertRows':
-    case 'insertCols': {
-      const ids = op.type === 'insertRows' ? sheet(op.sheet)?.rows : sheet(op.sheet)?.cols
-      if (!ids || op.ids.some(id => ids.includes(id))) return null
-      return op.before === null || ids.includes(op.before) ? op : null
-    }
-    case 'deleteRows':
-    case 'deleteCols': {
-      const ids = op.type === 'deleteRows' ? sheet(op.sheet)?.rows : sheet(op.sheet)?.cols
-      const keep = [...new Set(op.ids)].filter(id => ids?.includes(id))
-      if (keep.length === 0) return null
-      return keep.length === op.ids.length ? op : { ...op, ids: keep }
-    }
-    case 'setFormat':
-    case 'setStyle':
-    case 'merge':
-    case 'unmerge':
-      return sheet(op.range.sheet)?.bounds(op.range) ? op : null
-    case 'setName':
-      return op
-    case 'addSheet':
-      return sheet(op.id) || nameUsed(op.name) ? null : op
-    case 'removeSheet':
-      return sheet(op.id) && book.sheets.length > 1 ? op : null
-    case 'renameSheet':
-      return sheet(op.id) && !nameUsed(op.name, op.id) ? op : null
-  }
-}
-
-const sameRange = (a: RangeRef, b: { start: CellRef | RangeRef['start']; end: RangeRef['end'] }) =>
-  a.start.row === b.start.row &&
-  a.start.col === b.start.col &&
-  a.end.row === b.end.row &&
-  a.end.col === b.end.col
-
-/** The ops that undo `op` on the model as it is now. A delete has no inverse in this part. */
-function inverseOf(book: Workbook, op: CollabOp): CollabOp[] {
-  switch (op.type) {
-    case 'setNote': {
-      const note = book.sheet(op.sheet).cell(op.row, op.col)?.note ?? null
-      return [{ ...op, note }]
-    }
-    case 'freeze':
-      return [{ type: 'freeze', sheet: op.sheet, ...book.sheet(op.sheet).frozen }]
-    case 'resizeCols':
-    case 'resizeRows': {
-      const sheet = book.sheet(op.sheet)
-      const old = op.type === 'resizeCols' ? sheet.colSizes : sheet.rowSizes
-      const sizes = Object.keys(op.sizes).map(id => [id, Object.hasOwn(old, id) ? old[id]! : null])
-      return [{ ...op, sizes: Object.fromEntries(sizes) }]
-    }
-    case 'setCell': {
-      const c = book.sheet(op.sheet).cell(op.row, op.col)
-      const back: SheetOp = { type: 'setCell', sheet: op.sheet, row: op.row, col: op.col }
-      if (c?.formula) back.formula = c.formula
-      else if (c?.value !== undefined) back.value = c.value
-      return [back]
-    }
-    case 'insertRows':
-      return [{ type: 'deleteRows', sheet: op.sheet, ids: op.ids }]
-    case 'insertCols':
-      return [{ type: 'deleteCols', sheet: op.sheet, ids: op.ids }]
-    case 'merge':
-    case 'unmerge': {
-      const same = book.sheet(op.range.sheet).merges.filter(m => sameRange(op.range, m)).length
-      const remerge = Array.from({ length: same }, (): SheetOp => ({
-        type: 'merge',
-        range: op.range,
-      }))
-      return op.type === 'merge' ? [{ type: 'unmerge', range: op.range }, ...remerge] : remerge
-    }
-    case 'setFormat':
-    case 'setStyle': {
-      const sheet = book.sheet(op.range.sheet)
-      return [...sheet.cellsOf(op.range)].map(([row, col]): SheetOp => {
-        const range = { sheet: sheet.id, start: { row, col }, end: { row, col } }
-        const c = sheet.cell(row, col)
-        if (op.type === 'setFormat') return { type: 'setFormat', range, format: c?.format ?? null }
-        return { type: 'setStyle', range, style: (c?.style && book.styles.get(c.style)) || null }
-      })
-    }
-    case 'setName':
-      return [{ type: 'setName', name: op.name, ref: book.names[op.name] ?? null }]
-    case 'addSheet':
-      return [{ type: 'removeSheet', id: op.id }]
-    case 'renameSheet':
-      return [{ type: 'renameSheet', id: op.id, name: book.sheet(op.id).name }]
-    case 'deleteRows':
-    case 'deleteCols':
-    case 'removeSheet':
-      return []
   }
 }
 
@@ -438,9 +319,9 @@ export class CollabSession {
   async #step(from: CollabOp[][], to: CollabOp[][]): Promise<CollabOp[]> {
     this.#group = undefined
     while (from.length) {
-      const ops = from.pop()!
-      if (ops.length === 0) continue
-      const { work, applied } = this.#local(ops, to)
+      const { work, applied } = this.#local(from.pop()!, to)
+      // For example, another user deleted the row of the change: go on to the change before it.
+      if (applied.length === 0) continue
       await work
       return applied
     }
@@ -467,6 +348,15 @@ export class CollabSession {
       applied.push(fit)
     }
     if (applied.length === 0) return { work: Promise.resolve(), applied }
+    this.#remember(inverse, history, group)
+    const p = { opId: `${this.#clientId}.${this.#opPrefix}.${++this.#opCount}`, ops: applied }
+    this.#pending.push(p)
+    this.#submit(p)
+    return { work: Promise.all(work), applied }
+  }
+
+  /** Puts the inverse of a local change on `history`, or into its last step with the same group. */
+  #remember(inverse: CollabOp[], history: CollabOp[][], group: string | undefined) {
     const last = history.at(-1)
     if (group !== undefined && group === this.#group && last) {
       // shortcut: a drag of N ops keeps N inverse ops in its step. Merge the resize inverses
@@ -474,10 +364,6 @@ export class CollabSession {
       last.unshift(...inverse)
     } else history.push(inverse)
     this.#group = history === this.#undo ? group : undefined
-    const p = { opId: `${this.#clientId}.${this.#opPrefix}.${++this.#opCount}`, ops: applied }
-    this.#pending.push(p)
-    this.#submit(p)
-    return { work: Promise.all(work), applied }
   }
 
   setPresence(state: { cursor: CellRef | null; selection: RangeRef | null }): void {
@@ -497,51 +383,64 @@ export class CollabSession {
 
   /** Takes one server message. */
   receive(m: ServerMessage): void {
-    if (m.docId !== this.#docId && m.docId !== '') return
+    // The server answers a message that does not parse with an empty docId.
+    if (![this.#docId, ''].includes(m.docId)) return
     switch (m.type) {
       case 'snapshot':
-        if (this.#seq !== null && m.seq < this.#seq) return
-        this.#track(load(this.#shadow, m.doc))
-        this.#seq = m.seq
-        this.#rebuild()
-        this.#ready()
-        return
+        return this.#snapshot(m)
       case 'ops':
         return this.#ops(m)
       case 'ack':
-        // A resent op that a snapshot already holds.
-        if (this.#pending[0]?.opId === m.opId && this.#seq !== null && m.seq <= this.#seq) {
-          this.#pending.shift()
-          this.#rebuild()
-        }
-        return
-      case 'reject': {
-        const head = this.#pending[0]
-        if (m.opId !== null && head?.opId === m.opId) {
-          this.#pending.shift()
-          this.onDrop?.(head.ops, m.reason)
-          this.#rebuild()
-        } else this.onError(new Error(`Lattice: the collab server rejected a message: ${m.reason}`))
-        return
-      }
-      case 'presence': {
-        // A replay after a reconnect can give the session its own message, with no clientId.
-        if (!m.clientId || m.clientId === this.#clientId) return
-        const { v: _v, type: _t, docId: _d, ...peer } = m
-        const peers = new Map(this.#peerMap)
-        peers.set(m.clientId, { ...peer, color: colorOf(m.clientId), seen: this.#now() })
-        this.#setPeers(peers)
-        return
-      }
-      case 'leave': {
-        const peers = new Map(this.#peerMap)
-        peers.delete(m.clientId)
-        this.#setPeers(peers)
-      }
+        return this.#ack(m)
+      case 'reject':
+        return this.#reject(m)
+      case 'presence':
+        return this.#presence(m)
+      case 'leave':
+        return this.#leave(m)
     }
   }
 
-  #ops(m: Extract<ServerMessage, { type: 'ops' }>) {
+  #leave(m: MessageOf<'leave'>) {
+    const peers = new Map(this.#peerMap)
+    peers.delete(m.clientId)
+    this.#setPeers(peers)
+  }
+
+  #snapshot(m: MessageOf<'snapshot'>) {
+    if (this.#seq !== null && m.seq < this.#seq) return
+    this.#track(load(this.#shadow, m.doc))
+    this.#seq = m.seq
+    this.#rebuild()
+    this.#ready()
+  }
+
+  /** A resent op that a snapshot already holds. */
+  #ack(m: MessageOf<'ack'>) {
+    if (this.#pending[0]?.opId !== m.opId || this.#seq === null || m.seq > this.#seq) return
+    this.#pending.shift()
+    this.#rebuild()
+  }
+
+  #reject(m: MessageOf<'reject'>) {
+    const head = this.#pending[0]
+    if (m.opId !== null && head?.opId === m.opId) {
+      this.#pending.shift()
+      this.onDrop?.(head.ops, m.reason)
+      this.#rebuild()
+    } else this.onError(new Error(`Lattice: the collab server rejected a message: ${m.reason}`))
+  }
+
+  #presence(m: MessageOf<'presence'>) {
+    // A replay after a reconnect can give the session its own message, with no clientId.
+    if (!m.clientId || m.clientId === this.#clientId) return
+    const { v: _v, type: _t, docId: _d, ...peer } = m
+    const peers = new Map(this.#peerMap)
+    peers.set(m.clientId, { ...peer, color: colorOf(m.clientId), seen: this.#now() })
+    this.#setPeers(peers)
+  }
+
+  #ops(m: MessageOf<'ops'>) {
     if (this.#seq === null || m.seq <= this.#seq) return
     if (m.seq !== this.#seq + 1) {
       this.onError(new Error(`Lattice: collab seq ${m.seq} after ${this.#seq}`))
@@ -553,16 +452,23 @@ export class CollabSession {
     const head = this.#pending[0]
     if (m.clientId === this.#clientId && head?.opId === m.opId) {
       this.#pending.shift()
-      if (!equal(head.ops, m.ops)) {
-        const kept = m.ops
-        const lost = head.ops.filter(op => !kept.some(k => equal(k, op)))
-        if (lost.length) this.onDrop?.(lost, 'conflict')
-        this.#rebuild()
-      } else if (this.#pending.length === 0) this.#settle(m.changes)
-      // The shadow took the changes; the view takes them when no op waits.
-      else this.#dirty = true
-      return
-    }
+      this.#echo(head.ops, m)
+    } else this.#remote(m)
+  }
+
+  /** The server sequenced `sent`, the ops of this session. */
+  #echo(sent: CollabOp[], m: MessageOf<'ops'>) {
+    if (!equal(sent, m.ops)) {
+      const lost = sent.filter(op => !m.ops.some(k => equal(k, op)))
+      if (lost.length) this.onDrop?.(lost, 'conflict')
+      this.#rebuild()
+    } else if (this.#pending.length === 0) this.#settle(m.changes)
+    // The shadow took the changes; the view takes them when no op waits.
+    else this.#dirty = true
+  }
+
+  /** The ops of a different user. */
+  #remote(m: MessageOf<'ops'>) {
     this.#transformUndo(m.ops)
     if (this.#pending.length === 0) {
       this.#track(this.doc.apply(m.ops))

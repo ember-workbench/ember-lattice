@@ -75,6 +75,15 @@ describe('fromTable', () => {
     expect(fromTable(table).rows[1]!.cells[2]!.text).toBe('2026-01-02T00:00:00.000Z')
   })
 
+  it('gives an invalid date a text, and does not stop the export', () => {
+    const invalid = new Date(NaN)
+    const bad: ExportTable = {
+      ...table,
+      getRowModel: () => ({ rows: [row('x', { region: 'West', q1: 1, q2: invalid })] }),
+    }
+    expect(fromTable(bad).rows[0]!.cells[2]).toEqual({ value: invalid, text: 'Invalid Date' })
+  })
+
   it('takes all the leaf columns with `visibleOnly: false`, and the selected rows only', () => {
     const sheet = fromTable(table, { visibleOnly: false, selectedOnly: true })
     expect(sheet.columns.map(c => c.id)).toEqual(['region', 'q1', 'hidden', 'q2'])

@@ -1,5 +1,5 @@
 import is from '@sindresorhus/is'
-import type { ExportCell, ExportSheet } from './sheet'
+import type { ExportCell, ExportHeaderCell, ExportSheet } from './sheet'
 
 export interface CsvOptions {
   /** Default `,`. */
@@ -18,23 +18,32 @@ export interface CsvOptions {
 
 const FORMULA_START = /^[=+\-@\t\r]/
 
+const quote = (text: string, delimiter: string) =>
+  text.includes(delimiter) || /["\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+
+const guard = (text: string) => (FORMULA_START.test(text) ? `'${text}` : text)
+const guardOf = (safe: boolean) => (safe ? guard : (text: string) => text)
+
+/** The label of each header group, over the first column of the group. */
+function groupTexts(groups: ExportHeaderCell[], width: number): string[] {
+  const texts = Array<string>(width).fill('')
+  for (const group of groups) texts[group.start] = group.label
+  return texts
+}
+
 /** Writes the sheet as CSV text: header groups, the header, the rows and the totals row. */
 export function toCsv(sheet: ExportSheet, options: CsvOptions = {}): string {
   const { delimiter = ',', bom = false, eol = '\r\n', safe = true } = options
-  const quote = (text: string) =>
-    text.includes(delimiter) || /["\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
-  const guard = (text: string) => (safe && FORMULA_START.test(text) ? `'${text}` : text)
-  const textOf = (cell: ExportCell) => (is.number(cell.value) ? cell.text : guard(cell.text))
-  const line = (texts: string[]) => texts.map(quote).join(delimiter) + eol
+  const safeText = guardOf(safe)
+  const textOf = (cell: ExportCell) => (is.number(cell.value) ? cell.text : safeText(cell.text))
+  const line = (texts: string[]) => texts.map(text => quote(text, delimiter)).join(delimiter) + eol
+  const cells = (row: ExportCell[]) => line(row.map(textOf))
 
-  const width = sheet.columns.length
-  const groupLines = sheet.headerGroups.map(groups => {
-    const texts = Array<string>(width).fill('')
-    for (const group of groups) texts[group.start] = guard(group.label)
-    return line(texts)
-  })
-  const header = line(sheet.columns.map(column => guard(column.header)))
-  const rows = sheet.rows.map(row => line(row.cells.map(textOf)))
-  const totals = sheet.totals ? [line(sheet.totals.map(textOf))] : []
+  const groupLines = sheet.headerGroups.map(groups =>
+    line(groupTexts(groups, sheet.columns.length).map(safeText)),
+  )
+  const header = line(sheet.columns.map(column => safeText(column.header)))
+  const rows = sheet.rows.map(row => cells(row.cells))
+  const totals = sheet.totals ? [cells(sheet.totals)] : []
   return (bom ? '\uFEFF' : '') + [...groupLines, header, ...rows, ...totals].join('')
 }
