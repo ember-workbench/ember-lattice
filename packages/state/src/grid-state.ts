@@ -98,6 +98,13 @@ export function gridState(table: TableLike, host?: GridStateHost): GridState {
   return { ...(state as unknown as GridState), ...host?.read() }
 }
 
+/** The keys of `state` that the Grid owns. */
+function hostState(state: GridState): HostState {
+  const own: HostState = {}
+  for (const key of HOST_KEYS) if (key in state) Object.assign(own, { [key]: state[key] })
+  return own
+}
+
 /** Sets each key of `state` on `table` (and on `host`). A key the table has no feature for stays unused. */
 export function applyGridState(table: TableLike, state: GridState, host?: GridStateHost): void {
   const api = table as unknown as Record<string, unknown>
@@ -106,7 +113,6 @@ export function applyGridState(table: TableLike, state: GridState, host?: GridSt
     const set = api[setterOf(key)]
     if (is.function(set)) set.call(table, state[key])
   }
-  const own: HostState = {}
-  for (const key of HOST_KEYS) if (key in state) Object.assign(own, { [key]: state[key] })
+  const own = hostState(state)
   if (host && Object.keys(own).length > 0) host.apply(own)
 }

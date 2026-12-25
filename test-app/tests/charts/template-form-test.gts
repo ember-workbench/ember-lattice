@@ -397,4 +397,29 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
       </template>,
     )
   })
+
+  test('a column ID that is not a CSS name keeps its color, its values and its name', async function () {
+    const rows = [
+      { id: 'a', month: 'Jan', 'Net sales': 4, 'cost.total': 2 },
+      { id: 'b', month: 'Feb', 'Net sales': 8, 'cost.total': 3 },
+    ]
+    const columns = ['Net sales', 'cost.total']
+    await render(
+      <template>
+        <div class="solid">
+          <LatticeChart @data={{rows}} @columns={{columns}} @type="bar" @label="Names" />
+        </div>
+      </template>,
+    )
+    const chart = ChartHarness.named(ember(), 'Names')
+    await chart.series().should.eql(columns)
+    await chart.values().should.eql([
+      ['4', '2'],
+      ['8', '3'],
+    ])
+    await chart.categories().should.eql(['a', 'b'])
+    await chart.barCount().should.equal(4)
+    await chart.seriesColors().should.eql([colorOf('var(--chart-1)'), colorOf('var(--chart-2)')])
+    await a11yAuditChecked()
+  })
 })
