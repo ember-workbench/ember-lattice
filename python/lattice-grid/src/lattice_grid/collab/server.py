@@ -180,7 +180,10 @@ class DocServer:
             raise LookupError(f'Lattice: no doc "{doc_id}" at seq {seq}')
         return built[0].to_doc()
 
-    async def _rebuild(self, doc_id: str, up_to: int | None = None) -> tuple[DocModel, int] | None:
+    async def _rebuild(
+        self, doc_id: str, up_to: int | None = None
+    ) -> tuple[DocModel, int, list[LogEntry]] | None:
+        """The model at the end of the log, its seq, and the entries after the last snapshot."""
         snap = await self._store.snapshot(doc_id, up_to)
         if snap is None:
             return None
@@ -191,13 +194,13 @@ class DocServer:
             for op in entry["ops"]:
                 model.apply(op, read)
             model.take(entry["changes"])
-        return model, int(entries[-1]["seq"] if entries else snap["seq"])
+        return model, int(entries[-1]["seq"] if entries else snap["seq"]), entries
 
     async def _open(self, doc_id: str) -> _OpenDoc | None:
         built = await self._rebuild(doc_id)
         if built is None:
             return None
-        model, seq = built
+        model, seq, _ = built
         engine = self._engine()
         model.take(engine.load(model.sheet_doc()))
         # All entries, so a resend after a restart is applied once also when a snapshot holds it.
@@ -238,10 +241,21 @@ class DocServer:
         built = await self._rebuild(doc.id)
         if built is None:
             raise LookupError(f'Lattice: no doc "{doc.id}"')
-        model = built[0]
+        model, _, entries = built
         model.take(doc.engine.load(model.sheet_doc()))
         doc.model = model
         doc.stale = False
+        # A store can save an entry and then fail (the link to the database broke): it counts.
+        for entry in entries:
+            if entry["seq"] > doc.seq:
+                self._publish(doc, entry)
+
+    def _publish(self, doc: _OpenDoc, entry: LogEntry) -> None:
+        """The log has the entry: the doc has it too, and each client gets it."""
+        doc.seq = entry["seq"]
+        doc.done[_key(entry["clientId"], entry["opId"])] = doc.seq
+        for c in list(doc.conns.values()):
+            c.send({"v": 1, "type": "ops", "docId": doc.id, **entry})
 
     async def _join(self, conn: _Conn, doc: _OpenDoc, m: Json) -> None:
         if conn.closed:
@@ -290,8 +304,6 @@ class DocServer:
             "changes": changes,
         }
         await self._append(doc, entry)
-        for c in list(doc.conns.values()):
-            c.send({"v": 1, "type": "ops", "docId": doc.id, **entry})
         if doc.seq % self._snapshot_every == 0:
             await self._save_snapshot(doc)
 
@@ -302,8 +314,7 @@ class DocServer:
             # The log is the truth: without the entry, the submit did not occur.
             doc.stale = True
             raise
-        doc.seq = entry["seq"]
-        doc.done[_key(entry["clientId"], entry["opId"])] = doc.seq
+        self._publish(doc, entry)
 
     async def _save_snapshot(self, doc: _OpenDoc) -> None:
         snapshot = {"seq": doc.seq, "doc": doc.model.to_doc(), "axes": doc.model.axes()}

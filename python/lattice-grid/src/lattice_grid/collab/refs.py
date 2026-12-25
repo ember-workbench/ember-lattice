@@ -202,6 +202,14 @@ class _Deletion:
     cols: frozenset[str] = frozenset()
 
 
+def _places(start: int, end: int) -> range:
+    """The places from one end of a range to the other. A range can go from the bottom to the top.
+    A range to an unknown ID (-1) has no places."""
+    if end < 0:
+        return range(0)
+    return range(start, end + 1) if start <= end else range(start, end - 1, -1)
+
+
 def _first_kept(ids: list[str], places: range, gone: frozenset[str]) -> str | None:
     """The first ID at the places that the delete keeps. A place can be out of the list."""
     return next((ids[i] for i in places if 0 <= i < len(ids) and ids[i] not in gone), None)
@@ -215,8 +223,8 @@ def _shrink_axis(ref: IdRef, key: str, gone: frozenset[str], axes: SheetAxes) ->
         return ref
     ids = axes.ids(key)
     lo, hi = axes.index(key, a), axes.index(key, b)
-    first = _first_kept(ids, range(lo, hi + 1), gone) if a in gone else None
-    last = _first_kept(ids, range(hi, lo - 1, -1), gone) if b in gone else None
+    first = _first_kept(ids, _places(lo, hi), gone) if a in gone else None
+    last = _first_kept(ids, _places(hi, lo), gone) if b in gone else None
     return replace(ref, start=_with(ref.start, key, first), end=_with(end, key, last))
 
 

@@ -258,7 +258,8 @@ class IronCalcEngine:
         for n in doc.get("names") or []:
             # IronCalc refuses a name whose row, column or sheet is gone, and a doc keeps such a
             # name. Without it, the doc opens, and a formula with the name gives `#NAME?`.
-            if to_a1(n["ref"], self._first_sheet(), self._refs()) != REF_ERROR:
+            # IronCalc takes a ref with spaces around it.
+            if to_a1(n["ref"], self._first_sheet(), self._refs()).strip() != REF_ERROR:
                 self._set_name(n)
         for s in doc["sheets"]:
             for c in s["cells"]:
