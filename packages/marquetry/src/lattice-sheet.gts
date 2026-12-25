@@ -78,12 +78,17 @@ export function toWorkbook(sheets: readonly SheetSpec[]) {
   return { doc, formulas, dropped }
 }
 
+/** The sheet on the page. */
+interface Page {
+  book: Workbook
+  /** One for each workbook: an open editor and the undo steps go with their sheet. */
+  editing: EditController
+}
+
 /** The registry component of `LatticeSheet`. `sheetComponent` gives it the engine of the app. */
 abstract class LatticeSheet extends Component<Signature> {
   abstract engine(): FormulaEngine
-  // The owner gives the edit messages the locale text of the app.
-  editing = new EditController({ onCellEdit: sheetCellEdit, owner: getOwner(this) })
-  @tracked book: Workbook | null = null
+  @tracked page: Page | null = null
 
   /**
    * Makes a new workbook when the sheets of the spec change (a model streams them). Each change of
@@ -100,9 +105,9 @@ abstract class LatticeSheet extends Component<Signature> {
   private started = 0
   private shown = 0
 
-  /** The one workbook to render. A `Sheet` keeps the workbook that it starts with. */
-  get books() {
-    return this.book ? [this.book] : []
+  /** The one sheet to render. A `Sheet` keeps the workbook that it starts with. */
+  get pages() {
+    return this.page ? [this.page] : []
   }
 
   async build(sheets: readonly SheetSpec[]) {
@@ -125,14 +130,16 @@ abstract class LatticeSheet extends Component<Signature> {
       book.engine.dispose?.()
       return
     }
-    this.book?.engine.dispose?.()
+    this.page?.book.engine.dispose?.()
     this.shown = build
-    this.book = book
+    // The owner gives the edit messages the locale text of the app.
+    const editing = new EditController({ onCellEdit: sheetCellEdit, owner: getOwner(this) })
+    this.page = { book, editing }
   }
 
   willDestroy() {
     super.willDestroy()
-    this.book?.engine.dispose?.()
+    this.page?.book.engine.dispose?.()
   }
 
   private async fill(book: Workbook, sheets: readonly SheetSpec[]) {
@@ -151,8 +158,8 @@ abstract class LatticeSheet extends Component<Signature> {
 
   <template>
     <div style={{this.style}} {{this.load @props.sheets}} ...attributes>
-      {{#each this.books key='@identity' as |book|}}
-        <Sheet @workbook={{book}} @label={{@props.label}} @editing={{this.editing}} />
+      {{#each this.pages key='@identity' as |page|}}
+        <Sheet @workbook={{page.book}} @label={{@props.label}} @editing={{page.editing}} />
       {{/each}}
     </div>
   </template>

@@ -311,6 +311,56 @@ module('Marquetry | LatticeSheet', function (hooks) {
     await a11yAuditChecked()
   })
 
+  /** The spec of `streamed`, after a change of the state: the user typed in a text field. */
+  const typedElsewhere = (text: string): Spec => ({
+    ...streamed(text),
+    state: { note: 'typed' },
+  })
+
+  test('an open editor closes with the old sheet, and its text does not show as saved', async function (assert) {
+    const engines: HeldEngine[] = []
+    const registry = createLatticeSheetRegistry({
+      engine: () => {
+        const engine = new HeldEngine()
+        engines.push(engine)
+        return engine
+      },
+    })
+    const view = new Streamed()
+    await render(
+      <template>
+        <Render @spec={{view.doc}} @catalog={{latticeSheetCatalog}} @registry={{registry}} />
+      </template>,
+    )
+    const sheet = SheetHarness.named(ember(), 'Budget')
+    await sheet.edit('A2', 'Saved')
+    await settled()
+    assert.strictEqual(await sheet.text('A2'), 'Saved')
+    const old = engines[0]!.applied.length
+    await sheet.openEditor('A1')
+    await sheet.typeInEditor('Typed')
+    // The state changes: the editor and its text stay.
+    view.doc = typedElsewhere('First')
+    await settled()
+    assert.strictEqual(await sheet.editorValue(), 'Typed')
+    // The model changes the sheets.
+    view.doc = streamed('Second')
+    await settled()
+    await sheet.select('A1')
+    assert.false(await sheet.isEditorOpen(), 'the editor closes with its sheet')
+    assert.strictEqual(await sheet.text('A1'), 'Second')
+    assert.strictEqual((await sheet.grid.live()).edit, '', 'nothing says that the text is saved')
+    await sheet.undo()
+    await settled()
+    assert.strictEqual(engines[0]!.applied.length, old, 'an undo does not go to the old sheet')
+    // The new sheet saves the edits of the user.
+    await sheet.edit('A1', 'Mine')
+    await settled()
+    assert.strictEqual(await sheet.text('A1'), 'Mine')
+    assert.strictEqual((await sheet.grid.live()).edit, 'Saved A')
+    await a11yAuditChecked()
+  })
+
   test('an engine that cannot load is reported', async function (assert) {
     const broken = new BrokenEngine()
     const registry = createLatticeSheetRegistry({ engine: () => broken })
