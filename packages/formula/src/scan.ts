@@ -4,6 +4,9 @@ import type { A1Ref } from './a1'
 export type Token<T> = { kind: 'text'; text: string } | { kind: 'ref'; text: string; ref: T }
 
 const WORD = new RegExp(`[${NAME_PART}$]`)
+// Before a stored ref, only these. A doc from an older version can have `Straß{{c5,r1}}`, and the
+// servers read the ref in it.
+const STORED_WORD = /[\w.$]/
 const NAME = new RegExp(
   String.raw`(?<![${NAME_PART}$'!])[${NAME_START}\\][${NAME_PART}]*(?![${NAME_PART}!]|\s*\()`,
   'g',
@@ -30,7 +33,8 @@ function wordEnd(formula: string, i: number): number {
 function isTokenStart(formula: string, i: number): boolean {
   if (i === 0) return formula[0] !== '"'
   const prev = formula[i - 1]!
-  return formula[i] !== '"' && !WORD.test(prev) && !"']}".includes(prev)
+  const word = formula[i] === '{' ? STORED_WORD : WORD
+  return formula[i] !== '"' && !word.test(prev) && !"']}".includes(prev)
 }
 
 function readRef<T>(

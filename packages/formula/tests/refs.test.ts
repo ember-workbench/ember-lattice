@@ -72,6 +72,15 @@ describe('toStored and toA1', () => {
     expect(toStored('=Umsätze!A1*2', 's1', ctx)).toBe('={{s2!k1,q1}}*2')
   })
 
+  it('reads a stored ref after a letter that is not ASCII, as an older version wrote it', () => {
+    const ctx = createRefContext(doc())
+    expect(toA1('=Straß{{c1,r1}}', 's1', ctx)).toBe('=StraßA1')
+    expect(storedRefs('=売上{{c1,r1}}+Tax{{c2,r2}}')).toHaveLength(1)
+    expect(shrinkDeleted('=ä{{c1,r1:c1,r3}}', 's1', ctx, { sheet: 's1', rows: ['r3'] })).toBe(
+      '=ä{{c1,r1:c1,r2}}',
+    )
+  })
+
   it('lists the refs in a stored formula', () => {
     const ctx = createRefContext(doc())
     expect(storedRefs(toStored('=A1+My_Name+Sheet1!B2:C3', 's1', ctx))).toEqual([

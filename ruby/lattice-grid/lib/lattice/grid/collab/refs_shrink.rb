@@ -29,14 +29,22 @@ module Lattice
 
         def self.shrink_axis(out, key, axis, gone)
           span = span_of(out, key, axis) or return
-          move_end(out[:start], key, pick(axis[:ids], span.each, gone), gone)
-          move_end(out[:end], key, pick(axis[:ids], span.reverse_each, gone), gone)
+          move_end(out[:start], key, pick(axis[:ids], places(*span), gone), gone)
+          move_end(out[:end], key, pick(axis[:ids], places(*span.reverse), gone), gone)
         end
 
-        # The positions from the start to the end of a ref on one axis (-1 for an unknown ID).
+        # The positions of the start and the end of a ref on one axis (-1 for an unknown ID).
         def self.span_of(out, key, axis)
           ends = [out[:start][key], out[:end][key]]
-          Range.new(*ends.map { |id| axis[:index].fetch(id, -1) }) unless ends.include?(nil)
+          ends.map { |id| axis[:index].fetch(id, -1) } unless ends.include?(nil)
+        end
+
+        # The positions from one end of a range to the other. A range can go from the bottom to
+        # the top. A range to an unknown ID has no positions.
+        def self.places(from, to)
+          return [] if to.negative?
+
+          from <= to ? from.upto(to) : from.downto(to)
         end
 
         def self.move_end(part, key, live, gone)
