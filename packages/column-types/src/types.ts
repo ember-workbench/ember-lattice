@@ -255,21 +255,43 @@ export type DateLike = Date | number | string
 function toTime(value: DateLike): number {
   if (isDate(value)) return value.getTime()
   if (isNumber(value)) return value
-  return Date.parse(/\dT[^Z+-]*$/.test(value) ? `${value}Z` : value)
+  // `Date.parse` skips text in parentheses, so a zone in them comes out. A sort reads each value
+  // many times, and `includes` is quick.
+  const text = value.includes('(') ? value.replace(/\((UTC|GMT)\)/i, ' $1') : value
+  return Date.parse(/\dT[^Z+-]*$/.test(text) ? `${text}Z` : text)
 }
 
 const ISO_DATE = /^\s*(\d{4}|[-+]\d{6})(-\d{2}(-\d{2})?)?(T.*)?\s*$/
-const ZONE = /(Z|GMT|UTC|\d:\d{2}(:\d{2})?\s*[-+]\d{2}:?\d{2})\s*$/i
+/** An offset with the name of its zone, as JavaScript writes it: `GMT+0100 (CET)`. */
+const NAMED_OFFSET = /(\s|:\d{2}(?:\.\d+)?|[AP]M)(?:GMT|UTC)?[-+]\d{1,2}(?::?\d{2})?\s*\([^)]*\)?/i
+/** Text in parentheses. `Date.parse` skips it, but `toTime` reads `(UTC)` and `(GMT)`. */
+const COMMENT = /\((?!UTC\)|GMT\))[^)]*\)?/gi
+/** The other zone names that `Date.parse` knows. Java writes them: `Fri Mar 01 23:30:00 EST 2024`. */
+const US_ZONE = /\b[ECMP][SD]T\b/i
+const UTC_NAME = /(^|[^a-z])(Z|UTC?|GMT)(?![a-z])/i
+/** An offset after a time. A different hyphen is part of the date: `9:30 3-1-2024`. */
+const OFFSET = /^[^:]*:(.*\+|.*(\s|[AP]M)-|(.*:)?\d+(\.\d+)?-)\d/i
+
+/**
+ * The time of text with a time zone, else undefined. Text with the name of a zone has the local
+ * time of its writer. This reads that local time as UTC, so the day stays the day in the text.
+ */
+function zonedTime(value: string): number | undefined {
+  const text = value.replace(NAMED_OFFSET, '$1 Z').replace(COMMENT, ' ').replace(US_ZONE, ' Z')
+  if (!UTC_NAME.test(text) && !OFFSET.test(text)) return undefined
+  const time = toTime(text)
+  return Number.isNaN(time) ? toTime(value) : time
+}
 
 /**
  * The time of a calendar date. `Date.parse` reads text such as `Mar 1, 2024` in the runtime time
- * zone, so its local day becomes the UTC day. ISO text and text with a zone stay as they are.
+ * zone, so its local day becomes the UTC day. ISO text and text with an offset stay as they are.
  */
 function toDayTime(value: DateLike): number {
   const time = toTime(value)
-  if (!isString(value) || Number.isNaN(time) || ISO_DATE.test(value) || ZONE.test(value)) {
-    return time
-  }
+  if (!isString(value) || Number.isNaN(time) || ISO_DATE.test(value)) return time
+  const zoned = zonedTime(value)
+  if (zoned !== undefined) return zoned
   const local = new Date(time)
   return Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())
 }

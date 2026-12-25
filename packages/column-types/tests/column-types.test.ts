@@ -121,6 +121,90 @@ describe('text that the types show reads back', () => {
     }
   })
 
+  // Text with an offset gives the UTC day, as ISO text does.
+  it.each([
+    ['PostgreSQL timestamptz', '2024-03-01 23:30:00+00', '2024-03-01T23:30:00.000Z'],
+    ['PostgreSQL, half an hour', '2024-03-01 23:30:00+05:30', '2024-03-01T18:00:00.000Z'],
+    ['Python str(datetime)', '2024-03-01 23:30:00.123456+00:00', '2024-03-01T23:30:00.123Z'],
+    ['Python, near midnight', '2024-03-01 00:30:00.123456+00:00', '2024-03-01T00:30:00.123Z'],
+    ['Ruby Time#to_s', '2024-03-01 23:30:00 -0500', '2024-03-02T04:30:00.000Z'],
+    ['Ruby Time#to_s in UTC', '2024-03-01 23:30:00 UTC', '2024-03-01T23:30:00.000Z'],
+    ['Go Time.String', '2024-03-01 23:30:00.123456 +0000 UTC', '2024-03-01T23:30:00.123Z'],
+    ['Go, a zone with no name', '2024-03-01 23:30:00 +0000 +0000', '2024-03-01T23:30:00.000Z'],
+    ['SQL Server datetimeoffset', '2024-03-01 23:30:00.0000000 +00:00', '2024-03-01T23:30:00.000Z'],
+    ['.NET DateTimeOffset', '3/1/2024 11:30:00 PM +00:00', '2024-03-01T23:30:00.000Z'],
+    ['HTTP', 'Fri, 01 Mar 2024 23:30:00 GMT', '2024-03-01T23:30:00.000Z'],
+    ['the date command', 'Fri Mar  1 23:30:00 UTC 2024', '2024-03-01T23:30:00.000Z'],
+    ['an offset before the year', 'Fri Mar 01 23:30:00 +0000 2024', '2024-03-01T23:30:00.000Z'],
+    ['a short offset', '2024-03-01 23:30:00 UTC+1', '2024-03-01T22:30:00.000Z'],
+    ['a zone name and no time', 'Mar 1, 2024 UTC', '2024-03-01T00:00:00.000Z'],
+    [
+      'a zone name with parentheses in it',
+      '2024-03-01 10:00:00-05:00 (Eastern (US) Time)',
+      '2024-03-01T15:00:00.000Z',
+    ],
+    ['UTC in parentheses', '2024-03-01 23:30 (UTC)', '2024-03-01T23:30:00.000Z'],
+  ])('a date from text with an offset is the same in each time zone: %s', (_name, text, time) => {
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'Pacific/Auckland', 'UTC']) {
+      vi.stubEnv('TZ', zone)
+      expect(dateType.parse(text)?.toISOString(), zone).toBe(time)
+      expect(dateType.plain?.(text), zone).toBe(time.slice(0, 10))
+    }
+  })
+
+  // The writer used its local time: `String(new Date(2024, 2, 1))` is March 1.
+  it.each([
+    'Fri Mar 01 2024 23:30:00 GMT+0000 (Coordinated Universal Time)',
+    'Fri Mar 01 2024 00:00:00 GMT+0100 (Central European Standard Time)',
+    'Fri Mar 01 2024 23:30:00 GMT-0500 (Eastern Standard Time)',
+    'Fri Mar 01 2024 00:00:00 GMT+0300 (GMT+03:00)',
+    'Fri, 01 Mar 2024 00:30:00 +0100 (CET)',
+    'Fri, 01 Mar 2024 00:30:00 +0800 (CST)',
+    'Fri Mar 01 23:30:00 EST 2024',
+    '2024-03-01 23:30:00 PST',
+  ])('a date from text with the name of a zone is the day in the text: %s', text => {
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'Pacific/Auckland', 'UTC']) {
+      vi.stubEnv('TZ', zone)
+      expect(dateType.plain?.(text), zone).toBe('2024-03-01')
+      expect(dateType.format(text, 'en-US'), zone).toBe('Mar 1, 2024')
+      expect(matchesFilter(dateType, text, { op: 'lt', value: '2024-03-02' }), zone).toBe(true)
+      expect(matchesFilter(dateType, text, { op: 'gte', value: '2024-03-01' }), zone).toBe(true)
+    }
+  })
+
+  it('a date-time from text with a zone is the same time in each time zone', () => {
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'Pacific/Auckland', 'UTC']) {
+      vi.stubEnv('TZ', zone)
+      const time = (text: string) => datetimeType.parse(text)?.toISOString()
+      expect(time('2024-03-01 23:30 (UTC)'), zone).toBe('2024-03-01T23:30:00.000Z')
+      expect(time('Fri, 01 Mar 2024 23:30:00 +0800 (CST)'), zone).toBe('2024-03-01T15:30:00.000Z')
+      expect(time('2024-03-01 23:30:00 -0500 (EST)'), zone).toBe('2024-03-02T04:30:00.000Z')
+      expect(time('Fri Mar 01 2024 23:30:00 GMT+0100 (Central European Standard Time)'), zone).toBe(
+        '2024-03-01T22:30:00.000Z',
+      )
+    }
+  })
+
+  it.each([
+    '2024-03-01 23:30:00',
+    '2024-03-01 23:30:00.123456',
+    '3/1/2024 11:30:00 PM',
+    '23:30 3-1-2024',
+    'Fri Mar  1 23:30:00 2024',
+    '01-Mar-2024 23:30',
+    '23:30 01-Mar-2024',
+    '2024-03-01 (note)',
+    '2024-03-01 23:30 (EST)',
+    'Mar  1 2024 11:30 PM',
+    'Mar 1, 2024 (a note, not UTC)',
+    'Friday, March 1, 2024',
+  ])('a date from text with no zone is the day in the text: %s', text => {
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'Pacific/Auckland', 'UTC']) {
+      vi.stubEnv('TZ', zone)
+      expect(dateType.parse(text)?.toISOString(), zone).toBe('2024-03-01T00:00:00.000Z')
+    }
+  })
+
   it('reads text with a zone name, and a T that is not in ISO text', () => {
     vi.stubEnv('TZ', 'America/New_York')
     expect(datetimeType.parse('Fri, 01 Mar 2024 13:05:00 GMT')?.getTime()).toBe(
