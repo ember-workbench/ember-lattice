@@ -1,6 +1,6 @@
 // Ported from TanStack Table (MIT, Copyright (c) 2016 Tanner Linsley), packages/table-core/src/features/column-faceting/createFacetedMinMaxValues.ts @ 9.3.1.
 import { callMemoOrStaticFn, tableMemo } from '../../utils.ts'
-import { getCanGlobalFilter } from '../../core/featureStubs.ts'
+import { getFacetedColumnIds } from '../../core/featureStubs.ts'
 import {
   column_getFacetedRowModel,
   table_getGlobalFacetedRowModel,
@@ -54,15 +54,7 @@ function _createFacetedMinMaxValues<
 ): undefined | [number, number] {
   if (!flatRows.length) return undefined
 
-  // The global context aggregates values across every column that
-  // participates in global filtering
-  const columnIds =
-    columnId === '__global__'
-      ? table
-          .getAllLeafColumns()
-          .filter(column => getCanGlobalFilter(column))
-          .map(column => column.id)
-      : [columnId]
+  const columnIds = getFacetedColumnIds(table, columnId)
 
   let facetedMinValue = Number.POSITIVE_INFINITY
   let facetedMaxValue = Number.NEGATIVE_INFINITY

@@ -6,14 +6,18 @@ import {
   getCanGlobalFilter,
   getGlobalFilterFn,
 } from '../../core/featureStubs.ts'
-import { filterRows } from './filterRowsUtils.ts'
+import { filterRows, isGlobalFilterSet, passesFilters } from './filterRowsUtils.ts'
 import { column_getFilterFn } from './columnFilteringFeature.utils.ts'
 import type { RowData } from '../../types/type-utils.ts'
 import type { TableFeatures } from '../../types/TableFeatures.ts'
 import type { RowModel } from '../../core/row-models/coreRowModelsFeature.types.ts'
 import type { Table, Table_Internal } from '../../types/Table.ts'
 import type { Row } from '../../types/Row.ts'
-import type { ResolvedColumnFilter, Row_ColumnFiltering } from './columnFilteringFeature.types.ts'
+import type {
+  ColumnFiltersState,
+  ResolvedColumnFilter,
+  Row_ColumnFiltering,
+} from './columnFilteringFeature.types.ts'
 
 /**
  * Creates a memoized filtered row model factory.
@@ -48,28 +52,21 @@ export function createFilteredRowModel<
   }
 }
 
-function _createFilteredRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
+type FilteredRow<TFeatures extends TableFeatures, TData extends RowData> = Row<TFeatures, TData> &
+  Partial<Row_ColumnFiltering<TFeatures, TData>>
+
+function clearFilterTags<TFeatures extends TableFeatures, TData extends RowData>(
+  row: FilteredRow<TFeatures, TData>,
+) {
+  row.columnFilters = makeObjectMap()
+  row.columnFiltersMeta = makeObjectMap()
+}
+
+function resolveColumnFilters<TFeatures extends TableFeatures, TData extends RowData>(
   table: Table_Internal<TFeatures, TData>,
-): RowModel<TFeatures, TData> {
-  const rowModel = table.getPreFilteredRowModel()
-  const columnFilters = table.atoms.columnFilters?.get()
-  const globalFilter = table.atoms.globalFilter?.get()
-  const hasGlobalFilter = globalFilter !== undefined && globalFilter !== null && globalFilter !== ''
-
-  if (!rowModel.rows.length || (!columnFilters?.length && !hasGlobalFilter)) {
-    const flatRows = rowModel.flatRows as Array<
-      Row<TFeatures, TData> & Partial<Row_ColumnFiltering<TFeatures, TData>>
-    >
-    for (let i = 0; i < flatRows.length; i++) {
-      const row = flatRows[i]!
-      row.columnFilters = makeObjectMap()
-      row.columnFiltersMeta = makeObjectMap()
-    }
-    return rowModel
-  }
-
-  const resolvedColumnFilters: Array<ResolvedColumnFilter<TFeatures, TData>> = []
-  const resolvedGlobalFilters: Array<ResolvedColumnFilter<TFeatures, TData>> = []
+  columnFilters: ColumnFiltersState | undefined,
+): Array<ResolvedColumnFilter<TFeatures, TData>> {
+  const resolved: Array<ResolvedColumnFilter<TFeatures, TData>> = []
 
   columnFilters?.forEach(columnFilter => {
     const column = table_getColumn(table, columnFilter.id)
@@ -86,102 +83,103 @@ function _createFilteredRowModel<TFeatures extends TableFeatures, TData extends 
       return
     }
 
-    resolvedColumnFilters.push({
+    resolved.push({
       id: columnFilter.id,
       filterFn,
       resolvedValue: filterFn.resolveFilterValue?.(columnFilter.value) ?? columnFilter.value,
     })
   })
 
+  return resolved
+}
+
+/** The global filter, one time for each column that it searches. */
+function resolveGlobalFilters<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  globalFilter: unknown,
+): Array<ResolvedColumnFilter<TFeatures, TData>> {
+  const globalFilterFn = getGlobalFilterFn(table)
+  if (!globalFilterFn) return []
+
+  return table
+    .getAllLeafColumns()
+    .filter(getCanGlobalFilter)
+    .map(column => ({
+      id: column.id,
+      filterFn: globalFilterFn,
+      resolvedValue: globalFilterFn.resolveFilterValue?.(globalFilter) ?? globalFilter,
+    }))
+}
+
+/** Runs one filter on a row. The filter can add meta data for its column. */
+function runFilter<TFeatures extends TableFeatures, TData extends RowData>(
+  row: FilteredRow<TFeatures, TData>,
+  filter: ResolvedColumnFilter<TFeatures, TData>,
+) {
+  const id = filter.id
+  return filter.filterFn(row, id, filter.resolvedValue, filterMeta => {
+    if (!row.columnFiltersMeta) {
+      row.columnFiltersMeta = makeObjectMap()
+    }
+    row.columnFiltersMeta[id] = filterMeta
+  })
+}
+
+/** Tags a row with the result of each column filter and of the global filter. */
+function tagRow<TFeatures extends TableFeatures, TData extends RowData>(
+  row: FilteredRow<TFeatures, TData>,
+  columnFilters: Array<ResolvedColumnFilter<TFeatures, TData>>,
+  globalFilters: Array<ResolvedColumnFilter<TFeatures, TData>>,
+) {
+  clearFilterTags(row)
+
+  for (let i = 0; i < columnFilters.length; i++) {
+    const filter = columnFilters[i]!
+    const passes = runFilter(row, filter)
+    row.columnFilters![filter.id] = passes
+  }
+
+  if (!globalFilters.length) return
+
+  // The first column that passes is sufficient for the global filter
+  let passesGlobal = false
+  for (let i = 0; i < globalFilters.length && !passesGlobal; i++) {
+    passesGlobal = !!runFilter(row, globalFilters[i]!)
+  }
+  row.columnFilters!.__global__ = passesGlobal
+}
+
+function _createFilteredRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): RowModel<TFeatures, TData> {
+  const rowModel = table.getPreFilteredRowModel()
+  const columnFilters = table.atoms.columnFilters?.get()
+  const globalFilter = table.atoms.globalFilter?.get()
+  const hasGlobalFilter = isGlobalFilterSet(globalFilter)
+  const flatRows = rowModel.flatRows as Array<FilteredRow<TFeatures, TData>>
+
+  if (!rowModel.rows.length || (!columnFilters?.length && !hasGlobalFilter)) {
+    for (let i = 0; i < flatRows.length; i++) {
+      clearFilterTags(flatRows[i]!)
+    }
+    return rowModel
+  }
+
+  const resolvedColumnFilters = resolveColumnFilters(table, columnFilters)
   const filterableIds = columnFilters?.map(d => d.id) ?? []
 
   // A global filter value only exists when globalFilteringFeature is
   // registered, so its global filter fn is resolved only when one is set
-  if (hasGlobalFilter) {
-    const globalFilterFn = getGlobalFilterFn(table)
-
-    const globallyFilterableColumns = globalFilterFn
-      ? table.getAllLeafColumns().filter(getCanGlobalFilter)
-      : []
-
-    if (globalFilterFn && globallyFilterableColumns.length) {
-      filterableIds.push('__global__')
-
-      globallyFilterableColumns.forEach(column => {
-        resolvedGlobalFilters.push({
-          id: column.id,
-          filterFn: globalFilterFn,
-          resolvedValue: globalFilterFn.resolveFilterValue?.(globalFilter) ?? globalFilter,
-        })
-      })
-    }
+  const resolvedGlobalFilters = hasGlobalFilter ? resolveGlobalFilters(table, globalFilter) : []
+  if (resolvedGlobalFilters.length) {
+    filterableIds.push('__global__')
   }
 
   // Flag the pre-filtered row model with each filter state
-  const flatRows = rowModel.flatRows as Array<
-    Row<TFeatures, TData> & Partial<Row_ColumnFiltering<TFeatures, TData>>
-  >
   for (let i = 0; i < flatRows.length; i++) {
-    const row = flatRows[i]!
-    row.columnFilters = makeObjectMap()
-    row.columnFiltersMeta = makeObjectMap()
-
-    if (resolvedColumnFilters.length) {
-      for (let j = 0; j < resolvedColumnFilters.length; j++) {
-        const currentColumnFilter = resolvedColumnFilters[j]!
-        const id = currentColumnFilter.id
-
-        // Tag the row with the column filter state
-        row.columnFilters[id] = currentColumnFilter.filterFn(
-          row,
-          id,
-          currentColumnFilter.resolvedValue,
-          filterMeta => {
-            if (!row.columnFiltersMeta) {
-              row.columnFiltersMeta = makeObjectMap()
-            }
-            row.columnFiltersMeta[id] = filterMeta
-          },
-        )
-      }
-    }
-
-    if (resolvedGlobalFilters.length) {
-      for (let j = 0; j < resolvedGlobalFilters.length; j++) {
-        const currentGlobalFilter = resolvedGlobalFilters[j]!
-        const id = currentGlobalFilter.id
-        // Tag the row with the first truthy global filter state
-        if (
-          currentGlobalFilter.filterFn(row, id, currentGlobalFilter.resolvedValue, filterMeta => {
-            if (!row.columnFiltersMeta) {
-              row.columnFiltersMeta = makeObjectMap()
-            }
-            row.columnFiltersMeta[id] = filterMeta
-          })
-        ) {
-          row.columnFilters.__global__ = true
-          break
-        }
-      }
-
-      if (row.columnFilters.__global__ !== true) {
-        row.columnFilters.__global__ = false
-      }
-    }
-  }
-
-  const filterRowsImpl = (
-    row: Row<TFeatures, TData> & Partial<Row_ColumnFiltering<TFeatures, TData>>,
-  ) => {
-    // Horizontally filter rows through each column
-    for (let i = 0; i < filterableIds.length; i++) {
-      if (row.columnFilters?.[filterableIds[i]!] === false) {
-        return false
-      }
-    }
-    return true
+    tagRow(flatRows[i]!, resolvedColumnFilters, resolvedGlobalFilters)
   }
 
   // Filter final rows using all of the active filters
-  return filterRows(rowModel.rows, filterRowsImpl, table)
+  return filterRows(rowModel.rows, passesFilters(filterableIds), table)
 }

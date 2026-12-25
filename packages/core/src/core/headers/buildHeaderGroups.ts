@@ -68,6 +68,24 @@ function countPendingHeadersForColumn<
   return count
 }
 
+/** The column of the header above: the parent column, or a placeholder of the same column. */
+function getParentHeaderSource<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(header: Header<TFeatures, TData, TValue>, depth: number) {
+  const { column } = header
+  const parent = column.depth === depth ? column.parent : undefined
+  return parent ? { column: parent, isPlaceholder: false } : { column, isPlaceholder: true }
+}
+
+/** What is the same for each header group of one build. The groups are in order from the bottom. */
+interface HeaderGroupsBuild<TFeatures extends TableFeatures, TData extends RowData> {
+  table: Table_Internal<TFeatures, TData>
+  headerFamily: HeaderFamily
+  headerGroups: Array<HeaderGroup<TFeatures, TData>>
+}
+
 function constructHeaderGroup<
   TFeatures extends TableFeatures,
   TData extends RowData,
@@ -75,14 +93,11 @@ function constructHeaderGroup<
 >(
   headersToGroup: Array<Header<TFeatures, TData, TValue>>,
   depth: number,
-  table: Table_Internal<TFeatures, TData>,
-  headerFamily: HeaderFamily,
-  headerGroups: Array<HeaderGroup<TFeatures, TData>>,
-  headerGroupInitFns: Table_Internal<TFeatures, TData>['_headerGroupInstanceInitFns'],
+  build: HeaderGroupsBuild<TFeatures, TData>,
 ): void {
   const headerGroup: HeaderGroup<TFeatures, TData> = {
     depth,
-    id: formatHeaderGroupId(headerFamily, depth),
+    id: formatHeaderGroupId(build.headerFamily, depth),
     headers: [],
   }
   const pendingParentHeaders: Array<Header<TFeatures, TData, TValue>> = []
@@ -94,23 +109,13 @@ function constructHeaderGroup<
 
     const headerToGroup = headersToGroup[i]!
     const latestPendingParentHeader = pendingParentHeaders[pendingParentHeaders.length - 1]
-    const isLeafHeader = headerToGroup.column.depth === headerGroup.depth
-
-    let column: Column<TFeatures, TData, TValue>
-    let isPlaceholder = false
-
-    if (isLeafHeader && headerToGroup.column.parent) {
-      column = headerToGroup.column.parent
-    } else {
-      column = headerToGroup.column
-      isPlaceholder = true
-    }
+    const { column, isPlaceholder } = getParentHeaderSource(headerToGroup, depth)
 
     if (latestPendingParentHeader && latestPendingParentHeader.column === column) {
       latestPendingParentHeader.subHeaders.push(headerToGroup)
     } else {
-      const header = constructHeader(table, column, {
-        id: formatHeaderId(headerFamily, depth, column.id, headerToGroup.id),
+      const header = constructHeader(build.table, column, {
+        id: formatHeaderId(build.headerFamily, depth, column.id, headerToGroup.id),
         isPlaceholder,
         placeholderId: isPlaceholder
           ? String(countPendingHeadersForColumn(pendingParentHeaders, column))
@@ -127,21 +132,15 @@ function constructHeaderGroup<
     headerToGroup.headerGroup = headerGroup
   }
 
+  const headerGroupInitFns = build.table._headerGroupInstanceInitFns
   for (let i = 0; i < headerGroupInitFns.length; i++) {
     headerGroupInitFns[i]!(headerGroup)
   }
 
-  headerGroups.push(headerGroup)
+  build.headerGroups.push(headerGroup)
 
   if (depth > 0) {
-    constructHeaderGroup(
-      pendingParentHeaders,
-      depth - 1,
-      table,
-      headerFamily,
-      headerGroups,
-      headerGroupInitFns,
-    )
+    constructHeaderGroup(pendingParentHeaders, depth - 1, build)
   }
 }
 
@@ -156,53 +155,69 @@ function updateHeaderSpans<
       continue
     }
 
-    let colSpan = 0
-
     if (header.subHeaders.length) {
       updateHeaderSpans(header.subHeaders)
-
-      for (let j = 0; j < header.subHeaders.length; j++) {
-        const child = header.subHeaders[j]!
-        if (!getIsColumnVisible(child.column)) {
-          continue
-        }
-
-        colSpan += child.colSpan
-      }
-    } else {
-      colSpan = 1
     }
 
-    header.colSpan = colSpan
+    header.colSpan = getColSpan(header)
+    // Chain members are visited before their chain top, so this default is
+    // overwritten with 0 when the chain top claims them.
+    header.rowSpan = header.isPlaceholder ? claimHeaderChain(header) : 1
+  }
+}
 
-    // A shallow leaf column produces a chain of same-column headers: the
-    // placeholder at the column's own depth, more placeholders below it, and
-    // the real leaf header in the bottom row. The top of the chain carries the
-    // full rowSpan and renders the column's header content when merging
-    // vertically; every header it covers gets a rowSpan of 0 so rowSpan-aware
-    // renderers can skip it. All other headers span a single row.
-    if (
-      header.isPlaceholder &&
-      header.subHeaders.length === 1 &&
-      header.subHeaders[0]!.column === header.column
-    ) {
-      let rowSpan = 1
-      let chainChild: Header<TFeatures, TData, TValue> | undefined = header.subHeaders[0]
-      while (chainChild) {
-        chainChild.rowSpan = 0
-        rowSpan++
-        chainChild =
-          chainChild.subHeaders.length === 1 && chainChild.subHeaders[0]!.column === header.column
-            ? chainChild.subHeaders[0]
-            : undefined
-      }
-      header.rowSpan = rowSpan
-    } else {
-      // Chain members are visited before their chain top, so this default is
-      // overwritten with 0 when the chain top claims them.
-      header.rowSpan = 1
+function getColSpan<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(header: Header<TFeatures, TData, TValue>): number {
+  if (!header.subHeaders.length) return 1
+
+  let colSpan = 0
+  for (let i = 0; i < header.subHeaders.length; i++) {
+    const child = header.subHeaders[i]!
+    if (getIsColumnVisible(child.column)) {
+      colSpan += child.colSpan
     }
   }
+  return colSpan
+}
+
+/** The only sub-header, when it is a header of the same column. */
+function getChainChild<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(
+  header: Header<TFeatures, TData, TValue>,
+  column: Column<TFeatures, TData, TValue>,
+): Header<TFeatures, TData, TValue> | undefined {
+  return header.subHeaders.length === 1 && header.subHeaders[0]!.column === column
+    ? header.subHeaders[0]
+    : undefined
+}
+
+/**
+ * A shallow leaf column produces a chain of same-column headers: the
+ * placeholder at the column's own depth, more placeholders below it, and
+ * the real leaf header in the bottom row. The top of the chain carries the
+ * full rowSpan and renders the column's header content when merging
+ * vertically; every header it covers gets a rowSpan of 0 so rowSpan-aware
+ * renderers can skip it. All other headers span a single row.
+ */
+function claimHeaderChain<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(header: Header<TFeatures, TData, TValue>): number {
+  let rowSpan = 1
+  let chainChild = getChainChild(header, header.column)
+  while (chainChild) {
+    chainChild.rowSpan = 0
+    rowSpan++
+    chainChild = getChainChild(chainChild, header.column)
+  }
+  return rowSpan
 }
 
 /**
@@ -228,7 +243,6 @@ export function buildHeaderGroups<
 
   const maxDepth = getMaxHeaderDepth(allColumns)
   const headerGroups: Array<HeaderGroup<TFeatures, TData>> = []
-  const headerGroupInitFns = table._headerGroupInstanceInitFns
   const bottomHeaders = new Array<Header<TFeatures, TData, TValue>>(columnsToGroup.length)
 
   for (let i = 0; i < columnsToGroup.length; i++) {
@@ -242,14 +256,7 @@ export function buildHeaderGroups<
     })
   }
 
-  constructHeaderGroup(
-    bottomHeaders,
-    maxDepth - 1,
-    table,
-    headerFamily,
-    headerGroups,
-    headerGroupInitFns,
-  )
+  constructHeaderGroup(bottomHeaders, maxDepth - 1, { table, headerFamily, headerGroups })
 
   headerGroups.reverse()
   updateHeaderSpans((headerGroups[0]?.headers ?? []) as Array<Header<TFeatures, TData, TValue>>)

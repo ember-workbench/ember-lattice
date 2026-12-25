@@ -24,6 +24,48 @@ function getColumnPrototype<TFeatures extends TableFeatures, TData extends RowDa
   return table._columnPrototype
 }
 
+function keyAccessor<TData extends RowData, TValue extends CellData>(
+  accessorKey: PropertyKey | undefined,
+): AccessorFn<TData, TValue> | undefined {
+  if (accessorKey === undefined) return undefined
+
+  // Support deep accessor keys
+  if (typeof accessorKey === 'string' && accessorKey.includes('.')) {
+    return deepKeyAccessor(accessorKey)
+  }
+
+  return (originalRow: TData) =>
+    (originalRow as Record<PropertyKey, unknown>)[accessorKey] as TValue
+}
+
+function deepKeyAccessor<TData extends RowData, TValue extends CellData>(
+  accessorKey: string,
+): AccessorFn<TData, TValue> {
+  const keys = accessorKey.split('.')
+  return (originalRow: TData) => {
+    let result: unknown = originalRow
+
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!
+      result = (result as Record<string, unknown> | null | undefined)?.[key]
+      if (isDevelopingApp() && result === undefined) {
+        console.warn(`"${key}" in deeply nested key "${accessorKey}" returned undefined.`)
+      }
+    }
+
+    return result as TValue
+  }
+}
+
+function missingIdError(hasAccessorFn: boolean): Error {
+  if (!isDevelopingApp()) return new Error()
+  return new Error(
+    hasAccessorFn
+      ? `coreColumnsFeature require an id when using an accessorFn`
+      : `coreColumnsFeature require an id when using a non-string header`,
+  )
+}
+
 /**
  * Constructs a column instance from normalized table internals.
  *
@@ -54,44 +96,14 @@ export function constructColumn<
     accessorKeyString?.replaceAll('.', '_') ??
     (typeof resolvedColumnDef.header === 'string' ? resolvedColumnDef.header : undefined)
 
-  let accessorFn: AccessorFn<TData, TValue> | undefined
-
-  if (resolvedColumnDef.accessorFn) {
-    // `ValueMember` stays deferred for a generic `TValue`. Only `AnyValue` selects the
-    // `unknown` accessor, and `table_getAllColumns` gives `unknown` for that def.
-    accessorFn = resolvedColumnDef.accessorFn as AccessorFn<TData, TValue>
-  } else if (accessorKey !== undefined) {
-    // Support deep accessor keys
-    if (typeof accessorKey === 'string' && accessorKey.includes('.')) {
-      const keys = accessorKey.split('.')
-      accessorFn = (originalRow: TData) => {
-        let result: unknown = originalRow
-
-        for (let i = 0; i < keys.length; i++) {
-          const key = keys[i]!
-          result = (result as Record<string, unknown> | null | undefined)?.[key]
-          if (isDevelopingApp() && result === undefined) {
-            console.warn(`"${key}" in deeply nested key "${accessorKey}" returned undefined.`)
-          }
-        }
-
-        return result as TValue
-      }
-    } else {
-      accessorFn = (originalRow: TData) =>
-        (originalRow as Record<PropertyKey, unknown>)[accessorKey] as TValue
-    }
-  }
+  // `ValueMember` stays deferred for a generic `TValue`. Only `AnyValue` selects the
+  // `unknown` accessor, and `table_getAllColumns` gives `unknown` for that def.
+  const accessorFn =
+    (resolvedColumnDef.accessorFn as AccessorFn<TData, TValue> | undefined) ||
+    keyAccessor<TData, TValue>(accessorKey as PropertyKey | undefined)
 
   if (!id) {
-    if (isDevelopingApp()) {
-      throw new Error(
-        resolvedColumnDef.accessorFn
-          ? `coreColumnsFeature require an id when using an accessorFn`
-          : `coreColumnsFeature require an id when using a non-string header`,
-      )
-    }
-    throw new Error()
+    throw missingIdError(!!resolvedColumnDef.accessorFn)
   }
 
   // Create column with shared prototype for memory efficiency

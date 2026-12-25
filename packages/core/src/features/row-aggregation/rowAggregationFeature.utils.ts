@@ -67,19 +67,17 @@ function collectNormalizedAggregationRow<TFeatures extends TableFeatures, TData 
   row: Row<TFeatures, TData>,
   depth: number,
   maxDepth: number,
-  seen: Set<string>,
-  result: Array<Row<TFeatures, TData>>,
+  collected: Map<string, Row<TFeatures, TData>>,
 ): void {
   if (row.subRows.length && depth < maxDepth) {
     for (let i = 0; i < row.subRows.length; i++) {
-      collectNormalizedAggregationRow(row.subRows[i]!, depth + 1, maxDepth, seen, result)
+      collectNormalizedAggregationRow(row.subRows[i]!, depth + 1, maxDepth, collected)
     }
     return
   }
 
-  if (!seen.has(row.id)) {
-    seen.add(row.id)
-    result.push(row)
+  if (!collected.has(row.id)) {
+    collected.set(row.id, row)
   }
 }
 
@@ -107,15 +105,15 @@ export function normalizeAggregationRows<TFeatures extends TableFeatures, TData 
   rows: ReadonlyArray<Row<TFeatures, TData>>,
   maxDepth = 0,
 ): Array<Row<TFeatures, TData>> {
-  const result: Array<Row<TFeatures, TData>> = []
-  const seen = new Set<string>()
+  // A Map keeps the encounter order
+  const collected = new Map<string, Row<TFeatures, TData>>()
   const normalizedMaxDepth = resolveMaxAggregationDepth(maxDepth)
 
   for (let i = 0; i < rows.length; i++) {
-    collectNormalizedAggregationRow(rows[i]!, 0, normalizedMaxDepth, seen, result)
+    collectNormalizedAggregationRow(rows[i]!, 0, normalizedMaxDepth, collected)
   }
 
-  return result
+  return Array.from(collected.values())
 }
 
 /**
@@ -131,15 +129,7 @@ export function normalizeUniqueAggregationRows<
 >(rows: ReadonlyArray<Row<TFeatures, TData>>, maxDepth = 0): ReadonlyArray<Row<TFeatures, TData>> {
   const normalizedMaxDepth = resolveMaxAggregationDepth(maxDepth)
 
-  let needsDescent = false
-  if (normalizedMaxDepth > 0) {
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i]!.subRows.length) {
-        needsDescent = true
-        break
-      }
-    }
-  }
+  const needsDescent = normalizedMaxDepth > 0 && rows.some(row => row.subRows.length > 0)
   if (!needsDescent) return rows
 
   const result: Array<Row<TFeatures, TData>> = []
@@ -233,56 +223,72 @@ export function column_getAggregationFns<
     return previous.value
   }
 
-  const finish = (value: ReadonlyArray<ResolvedAggregationFn<TFeatures, TData>>) => {
-    ;(column as typeof column & AggregationColumnCaches)._resolvedAggregationFnsCache = {
-      coreRowModel,
-      option,
-      registry,
-      value,
-    } satisfies ResolvedAggregationFnsCacheEntry<TFeatures, TData>
-    return value
-  }
+  const value = resolveAggregationOption(column, option)
+  ;(column as typeof column & AggregationColumnCaches)._resolvedAggregationFnsCache = {
+    coreRowModel,
+    option,
+    registry,
+    value,
+  } satisfies ResolvedAggregationFnsCacheEntry<TFeatures, TData>
+  return value
+}
 
-  if (option == null) return finish([])
+function resolveAggregationOption<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(
+  column: Column_Internal<TFeatures, TData, TValue>,
+  option: unknown,
+): ReadonlyArray<ResolvedAggregationFn<TFeatures, TData>> {
+  if (option == null) return []
+  if (Array.isArray(option)) return resolveAggregationItems(column, option)
 
-  if (!Array.isArray(option)) {
-    return finish([
-      {
-        aggregationFn: resolveAggregationFn(
-          column,
-          option as AggregationFnRef<TFeatures, TData, unknown, unknown>,
-        ),
-        id: typeof option === 'string' ? option : undefined,
-      },
-    ])
-  }
+  return [
+    {
+      aggregationFn: resolveAggregationFn(
+        column,
+        option as AggregationFnRef<TFeatures, TData, unknown, unknown>,
+      ),
+      id: typeof option === 'string' ? option : undefined,
+    },
+  ]
+}
 
+type AggregationItem<TFeatures extends TableFeatures, TData extends RowData> =
+  | AggregationFnRef<TFeatures, TData, unknown, unknown>
+  | { aggregationFn: AggregationFnRef<TFeatures, TData, unknown, unknown>; id: string }
+
+function aggregationItemId(item: unknown): string | undefined {
+  if (typeof item === 'string') return item
+  return isAggregationFnDescriptor(item) ? (item as { id: string }).id : undefined
+}
+
+/** Resolves a list of functions. An item with no id, or with the id of another, has no function. */
+function resolveAggregationItems<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(
+  column: Column_Internal<TFeatures, TData, TValue>,
+  items: ReadonlyArray<AggregationItem<TFeatures, TData>>,
+): Array<ResolvedAggregationFn<TFeatures, TData>> {
   const ids = makeObjectMap<number>()
-  for (let i = 0; i < option.length; i++) {
-    const item = option[i]
-    const id =
-      typeof item === 'string' ? item : isAggregationFnDescriptor(item) ? item.id : undefined
+  for (let i = 0; i < items.length; i++) {
+    const id = aggregationItemId(items[i])
     if (id !== undefined) ids[id] = (ids[id] ?? 0) + 1
   }
 
   const resolved: Array<ResolvedAggregationFn<TFeatures, TData>> = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    const id = aggregationItemId(item)
+    const problem = aggregationIdProblem(ids, id)
 
-  for (let i = 0; i < option.length; i++) {
-    const item = option[i]
-    const id =
-      typeof item === 'string' ? item : isAggregationFnDescriptor(item) ? item.id : undefined
-
-    if (id === undefined) {
+    if (problem) {
       if (isDevelopingApp()) {
-        console.warn(`aggregationFn at index ${i} for column '${column.id}' needs a stable id`)
-      }
-      resolved.push({ aggregationFn: undefined, id: undefined })
-      continue
-    }
-
-    if (ids[id]! > 1) {
-      if (isDevelopingApp()) {
-        console.warn(`aggregationFn id '${id}' for column '${column.id}' is duplicated`)
+        const name = id === undefined ? `at index ${i}` : `id '${id}'`
+        console.warn(`aggregationFn ${name} for column '${column.id}' ${problem}`)
       }
       resolved.push({ aggregationFn: undefined, id })
       continue
@@ -290,18 +296,34 @@ export function column_getAggregationFns<
 
     const ref = isAggregationFnDescriptor(item) ? item.aggregationFn : item
     resolved.push({
-      aggregationFn: resolveAggregationFn(column, ref),
+      aggregationFn: resolveAggregationFn(
+        column,
+        ref as AggregationFnRef<TFeatures, TData, unknown, unknown>,
+      ),
       id,
     })
   }
 
-  return finish(resolved)
+  return resolved
+}
+
+function aggregationIdProblem(ids: Record<string, number>, id: string | undefined) {
+  if (id === undefined) return 'needs a stable id'
+  return ids[id]! > 1 ? 'is duplicated' : undefined
 }
 
 function getSubRowResult(subRowValue: unknown, isMultiple: boolean, id: string | undefined) {
   if (!isMultiple) return subRowValue
   if (!id || !subRowValue || typeof subRowValue !== 'object') return undefined
   return hasOwn(subRowValue, id) ? (subRowValue as Record<string, unknown>)[id] : undefined
+}
+
+/** Tells if each sub-row is a group of another column, thus has a result for this column. */
+function canMergeSubRows(subRows: ReadonlyArray<object> | undefined, columnId: string) {
+  return (
+    !!subRows?.length &&
+    subRows.every(row => !!groupingColumnIdOf(row) && groupingColumnIdOf(row) !== columnId)
+  )
 }
 
 /** Executes every configured aggregation over a depth-selected row frontier. */
@@ -328,9 +350,7 @@ export function aggregateColumnValue<TFeatures extends TableFeatures, TData exte
     : normalizeAggregationRows(rows, maxDepth)
   const entries = column_getAggregationFns(internalColumn)
   const isMultiple = Array.isArray(aggregationOption(internalColumn))
-  const canMerge =
-    !!subRows?.length &&
-    subRows.every(row => !!groupingColumnIdOf(row) && groupingColumnIdOf(row) !== column.id)
+  const canMerge = canMergeSubRows(subRows, column.id)
 
   const getValue = (row: Row<TFeatures, TData>) => row.getValue(column.id)
 
@@ -349,7 +369,7 @@ export function aggregateColumnValue<TFeatures extends TableFeatures, TData exte
       table: column.table as unknown as Table<TFeatures, TData>,
     }
 
-    if (canMerge && definition.merge) {
+    if (canMerge && subRows && definition.merge) {
       return definition.merge({
         ...context,
         subRowResults: subRows.map(row =>
@@ -389,19 +409,7 @@ export function column_getAggregationValue<
   const resolvedMaxDepth = resolveMaxAggregationDepth(
     options?.maxDepth ?? column.columnDef.maxAggregationDepth,
   )
-  // `ValueMember` stays deferred for a generic `TValue`. Only `AnyValue` selects the erased
-  // callback, and `table_getAllColumns` gives `unknown` for that def.
-  const getAggregationValue = column.columnDef.getAggregationValue as
-    | ((
-        context: AggregationValueContext<TFeatures, TData, TValue>,
-      ) => AggregationValueResult | undefined)
-    | undefined
-  const providedResult = getAggregationValue?.({
-    column: column as unknown as Column<TFeatures, TData, TValue>,
-    maxDepth: resolvedMaxDepth,
-    rows,
-    table: column.table as unknown as Table<TFeatures, TData>,
-  })
+  const providedResult = getProvidedAggregation(column, resolvedMaxDepth, rows)
 
   if (providedResult) return providedResult.value as ColumnAggregationValue<TFeatures>
   if (column.table.options.manualAggregation) return undefined
@@ -414,6 +422,40 @@ export function column_getAggregationValue<
     }) as ColumnAggregationValue<TFeatures>
   }
 
+  return getCachedAggregationValue(column, resolvedMaxDepth) as ColumnAggregationValue<TFeatures>
+}
+
+/** Asks the `getAggregationValue` of the column definition, for example for a server total. */
+function getProvidedAggregation<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(
+  column: Column_Internal<TFeatures, TData, TValue>,
+  maxDepth: number,
+  rows: AggregationValueContext<TFeatures, TData, TValue>['rows'],
+): AggregationValueResult | undefined {
+  // `ValueMember` stays deferred for a generic `TValue`. Only `AnyValue` selects the erased
+  // callback, and `table_getAllColumns` gives `unknown` for that def.
+  const getAggregationValue = column.columnDef.getAggregationValue as
+    | ((
+        context: AggregationValueContext<TFeatures, TData, TValue>,
+      ) => AggregationValueResult | undefined)
+    | undefined
+  return getAggregationValue?.({
+    column: column as unknown as Column<TFeatures, TData, TValue>,
+    maxDepth,
+    rows,
+    table: column.table as unknown as Table<TFeatures, TData>,
+  })
+}
+
+/** The value of all the rows. It stays in the cache until the rows or the options change. */
+function getCachedAggregationValue<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData,
+>(column: Column_Internal<TFeatures, TData, TValue>, maxDepth: number): unknown {
   const model = column.table.getPreGroupedRowModel()
   const previous = (column as typeof column & AggregationColumnCaches)._aggregationValueCache
   const registry = column.table._rowModelFns.aggregationFns
@@ -422,27 +464,27 @@ export function column_getAggregationValue<
   if (
     previous &&
     previous.dependency === model &&
-    previous.maxDepth === resolvedMaxDepth &&
+    previous.maxDepth === maxDepth &&
     previous.registry === registry &&
     previous.aggregationFnOption === aggregationFnOption
   ) {
-    return previous.value as ColumnAggregationValue<TFeatures>
+    return previous.value
   }
 
   const value = aggregateColumnValue({
     column: column as unknown as Column<TFeatures, TData, unknown>,
-    maxDepth: resolvedMaxDepth,
+    maxDepth,
     rows: model.rows,
     uniqueRows: true,
   })
   ;(column as typeof column & AggregationColumnCaches)._aggregationValueCache = {
     aggregationFnOption,
     dependency: model,
-    maxDepth: resolvedMaxDepth,
+    maxDepth,
     registry,
     value,
   } satisfies AggregationCacheEntry
-  return value as ColumnAggregationValue<TFeatures>
+  return value
 }
 
 /** Implements `cell.getIsAggregated()` for synthetic grouped rows. */
