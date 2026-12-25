@@ -6,6 +6,7 @@ import type { CellData, RowData, Updater } from '../../types/type-utils.ts'
 import type { TableFeatures } from '../../types/TableFeatures.ts'
 import type { Table_Internal } from '../../types/Table.ts'
 import type { Column_Internal } from '../../types/Column.ts'
+import type { Row } from '../../types/Row.ts'
 import type { SortDirection, SortFn, SortingState } from './rowSortingFeature.types.ts'
 
 // State Utils
@@ -106,56 +107,57 @@ export function column_getAutoSortFn<
   TData extends RowData,
   TValue extends CellData = CellData,
 >(column: Column_Internal<TFeatures, TData, TValue>): SortFn<TFeatures, TData> {
-  const sortFns: Record<string, SortFn<TFeatures, TData>> | undefined =
-    column.table._rowModelFns.sortFns
-
   const firstRows = column.table.getFilteredRowModel().flatRows.slice(0, 10)
+  const sortFnName = getAutoSortFnName(firstRows, column.id)
 
-  let sortFnName: string | undefined
+  return (sortFnName && getRegisteredAutoSortFn(column, sortFnName)) || sortFn_basic
+}
+
+/** The first date or mixed text decides. Rows with only plain text use `text`. */
+function getAutoSortFnName<TFeatures extends TableFeatures, TData extends RowData>(
+  rows: Array<Row<TFeatures, TData>>,
+  columnId: string,
+): 'alphanumeric' | 'datetime' | 'text' | undefined {
   let isString = false
 
-  for (let i = 0; i < firstRows.length; i++) {
-    const value = firstRows[i]!.getValue(column.id)
+  for (let i = 0; i < rows.length; i++) {
+    const value = rows[i]!.getValue(columnId)
 
     if (Object.prototype.toString.call(value) === '[object Date]') {
-      sortFnName = 'datetime'
-      break
+      return 'datetime'
     }
 
     if (typeof value === 'string') {
       isString = true
 
       if (value.split(reSplitAlphaNumeric).length > 1) {
-        sortFnName = 'alphanumeric'
-        break
+        return 'alphanumeric'
       }
     }
   }
 
-  if (!sortFnName && isString) {
-    sortFnName = 'text'
+  return isString ? 'text' : undefined
+}
+
+function getRegisteredAutoSortFn<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData = CellData,
+>(
+  column: Column_Internal<TFeatures, TData, TValue>,
+  sortFnName: string,
+): SortFn<TFeatures, TData> | undefined {
+  const sortFns: Record<string, SortFn<TFeatures, TData>> | undefined =
+    column.table._rowModelFns.sortFns
+  const sortFn = sortFns?.[sortFnName]
+  if (sortFn) return sortFn
+
+  if (isDevelopingApp()) {
+    console.warn(`sortFn '${sortFnName}' (auto) for column '${column.id}' is not registered`)
   }
 
-  if (sortFnName) {
-    let sortFn = sortFns?.[sortFnName]
-
-    if (!sortFn) {
-      if (isDevelopingApp()) {
-        console.warn(`sortFn '${sortFnName}' (auto) for column '${column.id}' is not registered`)
-      }
-
-      // String columns degrade to a registered text sort before basic
-      if (sortFnName === 'alphanumeric') {
-        sortFn = sortFns?.text
-      }
-    }
-
-    if (sortFn) {
-      return sortFn
-    }
-  }
-
-  return sortFn_basic
+  // String columns degrade to a registered text sort before basic
+  return sortFnName === 'alphanumeric' ? sortFns?.text : undefined
 }
 
 /**
@@ -256,83 +258,42 @@ export function column_toggleSorting<
   const hasManualValue = typeof desc !== 'undefined'
 
   table_setSorting(column.table, old => {
-    // Find any existing sorting for this column
-    const existingIndex = old.findIndex(d => d.id === column.id)
-    const existingSorting = existingIndex === -1 ? undefined : old[existingIndex]
-
-    let newSorting: SortingState
-
-    // What should we do with this sort action?
-    let sortAction: 'add' | 'remove' | 'toggle' | 'replace'
+    const isSorted = old.some(d => d.id === column.id)
     const nextDesc = hasManualValue ? desc : nextSortingOrder === 'desc'
-
+    const nextSort = { id: column.id, desc: nextDesc }
     const isMultiMode = !!(old.length && column_getCanMultiSort(column) && multi)
 
-    // Multi-mode
-    if (isMultiMode) {
-      if (existingSorting) {
-        sortAction = 'toggle'
-      } else {
-        sortAction = 'add'
-      }
-    } else {
-      if (existingSorting) {
-        sortAction = 'toggle'
-      } else {
-        sortAction = 'replace'
-      }
+    if (!isSorted) {
+      return isMultiMode ? addSort(column, old, nextSort) : [nextSort]
     }
 
-    // Handle toggle states that will remove the sorting
-    if (sortAction === 'toggle') {
-      // If we are "actually" toggling (not a manual set value), should we remove the sorting?
-      if (!hasManualValue) {
-        // Is our intention to remove?
-        if (!nextSortingOrder) {
-          sortAction = 'remove'
-        }
-      }
+    // A toggle at the end of the cycle removes the sorting. A manual value does not.
+    if (!hasManualValue && !nextSortingOrder) {
+      return isMultiMode ? old.filter(d => d.id !== column.id) : []
     }
 
-    if (sortAction === 'add') {
-      newSorting = [
-        ...old,
-        {
-          id: column.id,
-          desc: nextDesc,
-        },
-      ]
-      // Take latest n columns
-      newSorting.splice(
-        0,
-        newSorting.length - (column.table.options.maxMultiSortColCount ?? Number.MAX_SAFE_INTEGER),
-      )
-    } else if (sortAction === 'toggle') {
-      // This flips (or sets) the
-      newSorting = isMultiMode
-        ? old.map(d => {
-            if (d.id === column.id) {
-              return {
-                ...d,
-                desc: nextDesc,
-              }
-            }
-            return d
-          })
-        : [{ id: column.id, desc: nextDesc }]
-    } else if (sortAction === 'remove') {
-      newSorting = isMultiMode ? old.filter(d => d.id !== column.id) : []
-    } else {
-      newSorting = [
-        {
-          id: column.id,
-          desc: nextDesc,
-        },
-      ]
-    }
-
-    return newSorting
+    return isMultiMode
+      ? old.map(d => (d.id === column.id ? { ...d, desc: nextDesc } : d))
+      : [nextSort]
   })
+}
+
+/** Adds a sort at the end, and keeps the latest `maxMultiSortColCount` columns. */
+function addSort<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData = CellData,
+>(
+  column: Column_Internal<TFeatures, TData, TValue>,
+  old: SortingState,
+  nextSort: SortingState[number],
+): SortingState {
+  const newSorting = [...old, nextSort]
+  newSorting.splice(
+    0,
+    newSorting.length - (column.table.options.maxMultiSortColCount ?? Number.MAX_SAFE_INTEGER),
+  )
+  return newSorting
 }
 
 /**
@@ -381,14 +342,21 @@ export function column_getNextSortingOrder<
     return firstSortDirection
   }
 
-  if (
-    isSorted !== firstSortDirection &&
-    (column.table.options.enableSortingRemoval ?? true) && // If enableSortRemove, enable in general
-    (multi ? (column.table.options.enableMultiRemove ?? true) : true) // If multi, don't allow if enableMultiRemove))
-  ) {
+  if (isSorted !== firstSortDirection && canRemoveSorting(column, multi)) {
     return false
   }
   return isSorted === 'desc' ? 'asc' : 'desc'
+}
+
+function canRemoveSorting<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+  TValue extends CellData = CellData,
+>(column: Column_Internal<TFeatures, TData, TValue>, multi: boolean | undefined) {
+  const options = column.table.options
+  if (!(options.enableSortingRemoval ?? true)) return false
+  // A multi-sort toggle also needs `enableMultiRemove`
+  return multi ? (options.enableMultiRemove ?? true) : true
 }
 
 /**

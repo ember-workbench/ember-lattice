@@ -7,7 +7,7 @@ import type { TableFeatures } from '../../types/TableFeatures.ts'
 import type { RowModel } from '../../core/row-models/coreRowModelsFeature.types.ts'
 import type { Table, Table_Internal } from '../../types/Table.ts'
 import type { Row } from '../../types/Row.ts'
-import type { SortFn } from './rowSortingFeature.types.ts'
+import type { SortFn, SortingState } from './rowSortingFeature.types.ts'
 import type { RowData } from '../../types/type-utils.ts'
 
 /**
@@ -38,35 +38,25 @@ export function createSortedRowModel<TFeatures extends TableFeatures, TData exte
   }
 }
 
-function _createSortedRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
+interface ResolvedSort<TFeatures extends TableFeatures, TData extends RowData> {
+  id: string
+  desc?: boolean
+  sortUndefined?: false | -1 | 1 | 'first' | 'last'
+  invertSorting?: boolean
+  sortFn: SortFn<TFeatures, TData>
+}
+
+/** Reads the options of the columns that sort, in the order of the sorting state. */
+function resolveSorting<TFeatures extends TableFeatures, TData extends RowData>(
   table: Table_Internal<TFeatures, TData>,
-): RowModel<TFeatures, TData> {
-  const preSortedRowModel = table.getPreSortedRowModel()
-  const sorting = table.atoms.sorting?.get()
-
-  if (!preSortedRowModel.rows.length || !sorting?.length) {
-    return preSortedRowModel
-  }
-
-  const sortedFlatRows: Array<Row<TFeatures, TData>> = []
-
+  sorting: SortingState,
+): Array<ResolvedSort<TFeatures, TData>> {
   // Filter out sortings that correspond to non existing columns
   const availableSorting = sorting.filter(sort => {
     const column = table.getColumn(sort.id)
     return column ? column_getCanSort(column) : false
   })
-
-  if (!availableSorting.length) {
-    return preSortedRowModel
-  }
-
-  const resolvedSorting: Array<{
-    id: string
-    desc?: boolean
-    sortUndefined?: false | -1 | 1 | 'first' | 'last'
-    invertSorting?: boolean
-    sortFn: SortFn<TFeatures, TData>
-  }> = []
+  const resolvedSorting: Array<ResolvedSort<TFeatures, TData>> = []
 
   for (let i = 0; i < availableSorting.length; i++) {
     const sortEntry = availableSorting[i]!
@@ -84,49 +74,79 @@ function _createSortedRowModel<TFeatures extends TableFeatures, TData extends Ro
     })
   }
 
+  return resolvedSorting
+}
+
+/** All sorting ints are in ascending order. This takes care of desc and inversion. */
+function applyDirection<TFeatures extends TableFeatures, TData extends RowData>(
+  sortEntry: ResolvedSort<TFeatures, TData>,
+  sortInt: number,
+): number {
+  if (sortEntry.desc) {
+    sortInt *= -1
+  }
+
+  if (sortEntry.invertSorting) {
+    sortInt *= -1
+  }
+
+  return sortInt
+}
+
+/** The order when only one of the two values is undefined. 'first' and 'last' ignore desc. */
+function compareUndefined<TFeatures extends TableFeatures, TData extends RowData>(
+  sortEntry: ResolvedSort<TFeatures, TData>,
+  sortUndefined: -1 | 1 | 'first' | 'last',
+  aUndefined: boolean,
+): number {
+  if (sortUndefined === 'first') return aUndefined ? -1 : 1
+  if (sortUndefined === 'last') return aUndefined ? 1 : -1
+  return applyDirection(sortEntry, aUndefined ? sortUndefined : -sortUndefined)
+}
+
+function compareRowsBy<TFeatures extends TableFeatures, TData extends RowData>(
+  sortEntry: ResolvedSort<TFeatures, TData>,
+  rowA: Row<TFeatures, TData>,
+  rowB: Row<TFeatures, TData>,
+): number {
+  const sortUndefined = sortEntry.sortUndefined
+
+  if (sortUndefined) {
+    const aValue = rowA.getValue(sortEntry.id)
+    const bValue = rowB.getValue(sortEntry.id)
+
+    const aUndefined = aValue === undefined
+    const bUndefined = bValue === undefined
+
+    if (aUndefined && bUndefined) return 0
+    if (aUndefined || bUndefined) return compareUndefined(sortEntry, sortUndefined, aUndefined)
+  }
+
+  return applyDirection(sortEntry, sortEntry.sortFn(rowA, rowB, sortEntry.id))
+}
+
+function _createSortedRowModel<TFeatures extends TableFeatures, TData extends RowData = RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): RowModel<TFeatures, TData> {
+  const preSortedRowModel = table.getPreSortedRowModel()
+  const sorting = table.atoms.sorting?.get()
+
+  if (!preSortedRowModel.rows.length || !sorting?.length) {
+    return preSortedRowModel
+  }
+
+  const sortedFlatRows: Array<Row<TFeatures, TData>> = []
+
+  const resolvedSorting = resolveSorting(table, sorting)
+
+  if (!resolvedSorting.length) {
+    return preSortedRowModel
+  }
+
   const compareRows = (rowA: Row<TFeatures, TData>, rowB: Row<TFeatures, TData>) => {
     for (let i = 0; i < resolvedSorting.length; i++) {
-      const sortEntry = resolvedSorting[i]!
-      const sortUndefined = sortEntry.sortUndefined
-      const isDesc = sortEntry.desc
-
-      let sortInt = 0
-
-      // All sorting ints should always return in ascending order
-      if (sortUndefined) {
-        const aValue = rowA.getValue(sortEntry.id)
-        const bValue = rowB.getValue(sortEntry.id)
-
-        const aUndefined = aValue === undefined
-        const bUndefined = bValue === undefined
-
-        if (aUndefined && bUndefined) {
-          continue
-        }
-
-        if (aUndefined || bUndefined) {
-          if (sortUndefined === 'first') return aUndefined ? -1 : 1
-          if (sortUndefined === 'last') return aUndefined ? 1 : -1
-          sortInt = aUndefined ? sortUndefined : -sortUndefined
-        }
-      }
-
-      if (sortInt === 0) {
-        sortInt = sortEntry.sortFn(rowA, rowB, sortEntry.id)
-      }
-
-      // If sorting is non-zero, take care of desc and inversion
-      if (sortInt !== 0) {
-        if (isDesc) {
-          sortInt *= -1
-        }
-
-        if (sortEntry.invertSorting) {
-          sortInt *= -1
-        }
-
-        return sortInt
-      }
+      const sortInt = compareRowsBy(resolvedSorting[i]!, rowA, rowB)
+      if (sortInt !== 0) return sortInt
     }
 
     return rowA.index - rowB.index

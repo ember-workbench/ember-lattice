@@ -26,7 +26,101 @@ import {
   table_toggleAllPageRowsSelected,
   table_toggleAllRowsSelected,
 } from './rowSelectionFeature.utils.ts'
-import type { TableFeature } from '../../types/TableFeatures.ts'
+import type { APIObject } from '../../utils.ts'
+import type { TableFeature, TableFeatures } from '../../types/TableFeatures.ts'
+import type { Table_Internal } from '../../types/Table.ts'
+import type { RowData } from '../../types/type-utils.ts'
+
+/** The commands that change the selection. */
+function commandAPIs<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): APIObject {
+  return {
+    table_setRowSelection: {
+      fn: updater => table_setRowSelection(table, updater),
+    },
+    table_resetRowSelection: {
+      fn: defaultState => table_resetRowSelection(table, defaultState),
+    },
+    table_toggleAllRowsSelected: {
+      fn: (value, opts) => table_toggleAllRowsSelected(table, value, opts),
+    },
+    table_toggleAllPageRowsSelected: {
+      fn: (value, opts) => table_toggleAllPageRowsSelected(table, value, opts),
+    },
+  }
+}
+
+/** The selected rows. */
+function selectedRowAPIs<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): APIObject {
+  return {
+    table_getPreSelectedRowModel: {
+      fn: () => table_getPreSelectedRowModel(table),
+    },
+    table_getSelectedRowModel: {
+      fn: () => table_getSelectedRowModel(table),
+      memoDeps: () => [table.atoms.rowSelection?.get(), table.getCoreRowModel()],
+    },
+    table_getFilteredSelectedRowModel: {
+      fn: () => table_getFilteredSelectedRowModel(table),
+      memoDeps: () => [table.atoms.rowSelection?.get(), table.getFilteredRowModel()],
+    },
+    table_getGroupedSelectedRowModel: {
+      fn: () => table_getGroupedSelectedRowModel(table),
+      memoDeps: () => [table.atoms.rowSelection?.get(), table.getSortedRowModel()],
+    },
+    table_getSelectedRowIds: {
+      fn: () => table_getSelectedRowIds(table),
+      memoDeps: () => [table.atoms.rowSelection?.get()],
+    },
+  }
+}
+
+/** What a "select all" checkbox shows, and its handlers. */
+function selectAllAPIs<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+): APIObject {
+  return {
+    table_getIsAllRowsSelected: {
+      fn: () => table_getIsAllRowsSelected(table),
+      memoDeps: () => [
+        table.atoms.rowSelection?.get(),
+        table.getFilteredRowModel(),
+        table.options.enableRowSelection,
+        table.options.enableSubRowSelection,
+      ],
+    },
+    table_getIsAllPageRowsSelected: {
+      fn: () => table_getIsAllPageRowsSelected(table),
+      memoDeps: () => [
+        table.atoms.rowSelection?.get(),
+        table.getPaginatedRowModel(),
+        table.options.enableRowSelection,
+        table.options.enableSubRowSelection,
+      ],
+    },
+    table_getIsSomeRowsSelected: {
+      fn: () => table_getIsSomeRowsSelected(table),
+      memoDeps: () => [table.atoms.rowSelection?.get()],
+    },
+    table_getIsSomePageRowsSelected: {
+      fn: () => table_getIsSomePageRowsSelected(table),
+      memoDeps: () => [
+        table.atoms.rowSelection?.get(),
+        table.getPaginatedRowModel(),
+        table.options.enableRowSelection,
+      ],
+    },
+    table_getToggleAllRowsSelectedHandler: {
+      fn: () => table_getToggleAllRowsSelectedHandler(table),
+    },
+    table_getToggleAllPageRowsSelectedHandler: {
+      fn: () => table_getToggleAllPageRowsSelectedHandler(table),
+    },
+  }
+}
 
 /**
  * Feature that adds row selection state and APIs for row and page selection.
@@ -105,73 +199,9 @@ export const rowSelectionFeature: TableFeature = {
 
   constructTableAPIs: table => {
     assignTableAPIs('rowSelectionFeature', table, {
-      table_setRowSelection: {
-        fn: updater => table_setRowSelection(table, updater),
-      },
-      table_resetRowSelection: {
-        fn: defaultState => table_resetRowSelection(table, defaultState),
-      },
-      table_toggleAllRowsSelected: {
-        fn: (value, opts) => table_toggleAllRowsSelected(table, value, opts),
-      },
-      table_toggleAllPageRowsSelected: {
-        fn: (value, opts) => table_toggleAllPageRowsSelected(table, value, opts),
-      },
-      table_getPreSelectedRowModel: {
-        fn: () => table_getPreSelectedRowModel(table),
-      },
-      table_getSelectedRowModel: {
-        fn: () => table_getSelectedRowModel(table),
-        memoDeps: () => [table.atoms.rowSelection?.get(), table.getCoreRowModel()],
-      },
-      table_getFilteredSelectedRowModel: {
-        fn: () => table_getFilteredSelectedRowModel(table),
-        memoDeps: () => [table.atoms.rowSelection?.get(), table.getFilteredRowModel()],
-      },
-      table_getGroupedSelectedRowModel: {
-        fn: () => table_getGroupedSelectedRowModel(table),
-        memoDeps: () => [table.atoms.rowSelection?.get(), table.getSortedRowModel()],
-      },
-      table_getSelectedRowIds: {
-        fn: () => table_getSelectedRowIds(table),
-        memoDeps: () => [table.atoms.rowSelection?.get()],
-      },
-      table_getIsAllRowsSelected: {
-        fn: () => table_getIsAllRowsSelected(table),
-        memoDeps: () => [
-          table.atoms.rowSelection?.get(),
-          table.getFilteredRowModel(),
-          table.options.enableRowSelection,
-          table.options.enableSubRowSelection,
-        ],
-      },
-      table_getIsAllPageRowsSelected: {
-        fn: () => table_getIsAllPageRowsSelected(table),
-        memoDeps: () => [
-          table.atoms.rowSelection?.get(),
-          table.getPaginatedRowModel(),
-          table.options.enableRowSelection,
-          table.options.enableSubRowSelection,
-        ],
-      },
-      table_getIsSomeRowsSelected: {
-        fn: () => table_getIsSomeRowsSelected(table),
-        memoDeps: () => [table.atoms.rowSelection?.get()],
-      },
-      table_getIsSomePageRowsSelected: {
-        fn: () => table_getIsSomePageRowsSelected(table),
-        memoDeps: () => [
-          table.atoms.rowSelection?.get(),
-          table.getPaginatedRowModel(),
-          table.options.enableRowSelection,
-        ],
-      },
-      table_getToggleAllRowsSelectedHandler: {
-        fn: () => table_getToggleAllRowsSelectedHandler(table),
-      },
-      table_getToggleAllPageRowsSelectedHandler: {
-        fn: () => table_getToggleAllPageRowsSelectedHandler(table),
-      },
+      ...commandAPIs(table),
+      ...selectedRowAPIs(table),
+      ...selectAllAPIs(table),
     })
   },
 }

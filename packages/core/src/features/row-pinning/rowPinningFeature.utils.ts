@@ -95,6 +95,19 @@ export function table_getIsSomeRowsPinned<TFeatures extends TableFeatures, TData
   return Boolean(rowPinning?.[position].length)
 }
 
+/**
+ * Gets a row that is pinned even if it would not be otherwise visible.
+ * Accounts for expanded parent rows, but not pagination/filtering.
+ */
+function getKeptPinnedRow<TFeatures extends TableFeatures, TData extends RowData>(
+  table: Table_Internal<TFeatures, TData>,
+  rowId: string,
+): Row<TFeatures, TData> | undefined {
+  const row =
+    table.getPrePaginatedRowModel().rowsById[rowId] ?? table.getCoreRowModel().rowsById[rowId]
+  return row && getIsAllParentsExpanded(row) ? row : undefined
+}
+
 function table_getPinnedRows<TFeatures extends TableFeatures, TData extends RowData>(
   table: Table_Internal<TFeatures, TData>,
   position: 'top' | 'bottom',
@@ -106,17 +119,10 @@ function table_getPinnedRows<TFeatures extends TableFeatures, TData extends RowD
   const result: Array<Row<TFeatures, TData>> = []
   for (let i = 0; i < pinnedRowIds.length; i++) {
     const rowId = pinnedRowIds[i]!
-    let row: Row<TFeatures, TData> | undefined
-    if (keepPinnedRows) {
-      // get all rows that are pinned even if they would not be otherwise
-      // visible; account for expanded parent rows, but not pagination/filtering
-      const fullRow =
-        table.getPrePaginatedRowModel().rowsById[rowId] ?? table.getCoreRowModel().rowsById[rowId]
-      if (fullRow && getIsAllParentsExpanded(fullRow)) row = fullRow
-    } else {
-      // else get only visible rows that are pinned
-      row = visibleRows.find(r => r.id === rowId)
-    }
+    const row = keepPinnedRows
+      ? getKeptPinnedRow(table, rowId)
+      : // else get only visible rows that are pinned
+        visibleRows.find(r => r.id === rowId)
     if (!row) continue
     // Assign position property directly to preserve prototype chain
     ;(row as { position?: typeof position }).position = position

@@ -140,11 +140,21 @@ export const sortFn_basic = /* @__PURE__ */ constructSortFn({
 
 // Generic, so that `>` and `<` compare the values the way JavaScript does, with no coercion here.
 function compareBasic<T>(a: T, b: T) {
-  return a === b ? 0 : a > b ? 1 : -1
+  if (a === b || isKeyedResult(a) || isKeyedResult(b)) return 0
+  return a > b ? 1 : -1
 }
 
 function compareRelational<T>(a: T, b: T) {
+  if (isKeyedResult(a) || isKeyedResult(b)) return 0
   return a > b ? 1 : a < b ? -1 : 0
+}
+
+/**
+ * Lattice: a group has a map with no prototype as the value of a column with two or more
+ * aggregations. `>` and `<` throw for such a map, thus these groups keep their order.
+ */
+function isKeyedResult(value: unknown) {
+  return typeof value === 'object' && value !== null && !('valueOf' in value)
 }
 
 function toDateSortValue(value: unknown) {
@@ -177,29 +187,18 @@ function compareAlphanumeric(aStr: string, bStr: string) {
     const aIsNumeric = isDigit(aStr.charCodeAt(ai))
     const bIsNumeric = isDigit(bStr.charCodeAt(bi))
 
-    const aEnd = findChunkEnd(aStr, ai, aIsNumeric)
-    const bEnd = findChunkEnd(bStr, bi, bIsNumeric)
-
-    // Both are string chunks
-    if (!aIsNumeric && !bIsNumeric) {
-      const stringComparison = compareStringChunks(aStr, ai, aEnd, bStr, bi, bEnd)
-      if (stringComparison) {
-        return stringComparison
-      }
-      ai = aEnd
-      bi = bEnd
-      continue
-    }
-
     // One is a string chunk, one is a number chunk — the string sorts first
     if (aIsNumeric !== bIsNumeric) {
       return aIsNumeric ? 1 : -1
     }
 
-    // Both are numeric chunks
-    const numericComparison = compareNumericChunks(aStr, ai, aEnd, bStr, bi, bEnd)
-    if (numericComparison) {
-      return numericComparison
+    const aEnd = findChunkEnd(aStr, ai, aIsNumeric)
+    const bEnd = findChunkEnd(bStr, bi, bIsNumeric)
+    const comparison = aIsNumeric
+      ? compareNumbers(parseChunk(aStr, ai, aEnd), parseChunk(bStr, bi, bEnd))
+      : compareTextChunks(aStr, ai, bStr, bi)
+    if (comparison) {
+      return comparison
     }
 
     ai = aEnd
@@ -222,88 +221,43 @@ function findChunkEnd(str: string, start: number, isNumeric: boolean) {
   return end
 }
 
-function compareStringChunks(
-  aStr: string,
-  aStart: number,
-  aEnd: number,
-  bStr: string,
-  bStart: number,
-  bEnd: number,
-) {
-  const aLength = aEnd - aStart
-  const bLength = bEnd - bStart
-  const minLength = aLength < bLength ? aLength : bLength
+/** Compares the text chunks that start at the two indexes. A chunk stops at a digit. */
+function compareTextChunks(aStr: string, aStart: number, bStr: string, bStart: number) {
+  for (let i = 0; ; i++) {
+    const aCode = textCodeAt(aStr, aStart + i)
+    const bCode = textCodeAt(bStr, bStart + i)
 
-  for (let i = 0; i < minLength; i++) {
-    const aCode = aStr.charCodeAt(aStart + i)
-    const bCode = bStr.charCodeAt(bStart + i)
-
-    if (aCode > bCode) {
-      return 1
+    if (aCode !== bCode) {
+      return aCode > bCode ? 1 : -1
     }
-    if (bCode > aCode) {
-      return -1
+    if (aCode === -1) {
+      return 0
     }
   }
-
-  if (aLength > bLength) {
-    return 1
-  }
-  if (bLength > aLength) {
-    return -1
-  }
-  return 0
 }
 
-function compareNumericChunks(
-  aStr: string,
-  aStart: number,
-  aEnd: number,
-  bStr: string,
-  bStart: number,
-  bEnd: number,
-) {
-  let aSignificantStart = aStart
-  while (aSignificantStart < aEnd && aStr.charCodeAt(aSignificantStart) === 48) {
-    aSignificantStart++
+/** The character code in a text chunk, or -1 after its end, so a shorter chunk sorts first. */
+function textCodeAt(str: string, index: number) {
+  if (index >= str.length) return -1
+  const code = str.charCodeAt(index)
+  return isDigit(code) ? -1 : code
+}
+
+function compareNumbers(a: number, b: number) {
+  return a > b ? 1 : a < b ? -1 : 0
+}
+
+/** The number that a chunk of digits is. */
+function parseChunk(str: string, start: number, end: number) {
+  let significantStart = start
+  while (significantStart < end && str.charCodeAt(significantStart) === 48) {
+    significantStart++
   }
 
-  let bSignificantStart = bStart
-  while (bSignificantStart < bEnd && bStr.charCodeAt(bSignificantStart) === 48) {
-    bSignificantStart++
-  }
-
-  const aSignificantLength = aEnd - aSignificantStart
-  const bSignificantLength = bEnd - bSignificantStart
-
-  if (aSignificantLength === 0 && bSignificantLength === 0) {
-    return 0
-  }
-
-  if (aSignificantLength <= 15 && bSignificantLength <= 15) {
-    const an = parseSmallInt(aStr, aSignificantStart, aEnd)
-    const bn = parseSmallInt(bStr, bSignificantStart, bEnd)
-
-    if (an > bn) {
-      return 1
-    }
-    if (bn > an) {
-      return -1
-    }
-    return 0
-  }
-
-  // Preserve parseInt precision-collapse behavior for unusually large chunks.
-  const an = parseInt(aStr.slice(aStart, aEnd), 10)
-  const bn = parseInt(bStr.slice(bStart, bEnd), 10)
-
-  if (an > bn) {
-    return 1
-  }
-  if (bn > an) {
-    return -1
-  }
-  return 0
+  return end - significantStart <= 15
+    ? parseSmallInt(str, significantStart, end)
+    : // Preserve parseInt precision-collapse behavior for unusually large chunks.
+      parseInt(str.slice(start, end), 10)
 }
 
 function parseSmallInt(str: string, start: number, end: number) {
