@@ -1,0 +1,126 @@
+/*
+ * The shared look of the Workbench guides, in the `workbench` layer: above the guide's own rules,
+ * and below Joinery and Lattice, so that it does not change the parts in an example.
+ */
+@import './workbench-guide.css' layer(workbench);
+
+/* On a phone the header shows only the logo of the Workbench. Its link keeps its name for a screen
+   reader. */
+@media (max-width: 859px) {
+  body .wb-header:not(.wb-hub) .wb-home span {
+    position: absolute;
+    display: block;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The contents scroll in their box, so the box has room at the left for the mark of the current
+   page. */
+@layer workbench {
+  @media (min-width: 861px) {
+    .guide-sidebar {
+      margin-left: -12px;
+      padding-left: 12px;
+    }
+  }
+}
+
+/* The names of the modules and the exports of the API reference: headings, but small ones. */
+@layer workbench {
+  .guide-prose .api-module-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .guide-prose .api-export-name {
+    margin: 0 0 8px;
+    font-size: 17px;
+  }
+}
+
+/* ---- the API reference (Kolay renders it, with styles in no layer) ---- */
+
+/* Kolay puts each type at the right edge of a grid that grows with its depth. Here a name and its
+   type are on one line, and the parts of a type go below it, so the page keeps its width. */
+.guide-prose .typedoc__declaration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.guide-prose .typedoc__declaration > :is(.typedoc-rendered-comment, .typedoc__declaration-children),
+.guide-prose .typedoc__declaration > :has(.typedoc__declaration, .typedoc__declaration-children) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.guide-prose .typedoc__declaration-type {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.guide-prose .typedoc__declaration-children {
+  margin: 0;
+  padding: 0 0 0 16px;
+}
+
+.guide-prose .typedoc__declaration-children li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--g-border);
+}
+
+.guide-prose .typedoc__declaration-children li:last-child {
+  border-bottom: 0;
+}
+
+.guide-prose .typedoc-rendered-comment p {
+  margin: 0;
+  color: var(--g-muted);
+}
+
+.guide-prose .typedoc__declaration-name {
+  font-weight: 600;
+}
+
+.guide-prose :is(.typedoc__type-link, .typedoc__unknown__yield, .typedoc__intrinsic) {
+  border-color: var(--g-border);
+  border-radius: 5px;
+  font-family: var(--g-mono);
+  font-style: normal;
+}
+
+/* Kolay writes the names and the types in `pre`: they are not code blocks. */
+.guide-prose [class^='typedoc'] pre,
+.guide-prose pre[class^='typedoc'] {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A long signature goes on more than one line, so a phone does not scroll sideways. */
+.guide-prose
+  :is(.typedoc__function, .typedoc__function__type, .typedoc__union, .typedoc__reference) {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.guide-prose [class^='typedoc'],
+.guide-prose [class^='typedoc'] li {
+  min-width: 0;
+}
+
+.guide-prose .typedoc__declaration-signatures {
+  padding-left: 0;
+}

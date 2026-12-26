@@ -1,7 +1,7 @@
 // Checks on the landing page in docs/site. It runs in `pnpm test`, with no build: the static
 // checks hold the page to the repository (sections, links, the parity totals, the install
 // commands), and the browser checks serve the page on the loopback interface, block every other
-// request, and run axe in light and dark mode at desktop and phone width.
+// request, and run axe for a light and a dark system at desktop and phone width.
 // `pnpm site:check` checks the built site (guide, stories, Joinery tokens) after `pnpm site:build`.
 import assert from 'node:assert/strict'
 import {
@@ -173,12 +173,14 @@ describe('docs/site links and files', () => {
     }
   })
 
-  it("loads Joinery's CSS from where `pnpm site:css` copies it, after site.css", () => {
+  it("loads Joinery's CSS from where `pnpm site:css` copies it, before the CSS of the page", () => {
     assert.equal(SITE_CSS_DIR, 'docs/site/joinery')
     const at = file => html.indexOf(`href="${file}"`)
-    assert.ok(at('site.css') !== -1 && at('site.css') < at('joinery/tokens.css'))
-    assert.ok(at('joinery/tokens.css') < at('joinery/joinery.css'))
-    assert.match(readFileSync(join(site, 'site.css'), 'utf8'), /^@layer site-base, joinery;$/m)
+    assert.ok(
+      at('joinery/tokens.css') !== -1 && at('joinery/tokens.css') < at('joinery/joinery.css'),
+    )
+    assert.ok(at('joinery/joinery.css') < at('workbench-landing.css'))
+    assert.ok(at('workbench-landing.css') < at('site.css'))
   })
 
   it("uses only the jn- classes that Joinery's CSS has, and the Joinery parts of the page", () => {
@@ -190,7 +192,7 @@ describe('docs/site links and files', () => {
         .flatMap(value => value.split(/\s+/))
         .filter(name => name.startsWith('jn-')),
     )
-    for (const part of ['jn-button', 'jn-card', 'jn-table', 'jn-tabs', 'jn-badge']) {
+    for (const part of ['jn-table', 'jn-tabs', 'jn-badge']) {
       assert.ok(classes.has(part), `the page has no ${part}`)
     }
     for (const name of classes)
@@ -207,14 +209,10 @@ describe('docs/site links and files', () => {
     }
   })
 
-  it('gives the guide the accent of the site and the gem, in light and dark mode', () => {
-    const accent = css => [...css.matchAll(/--(?:g|site)-accent:\s*(#[0-9a-f]{6})/g)].map(m => m[1])
-    const guide = accent(readFileSync(join(root, 'docs-app', 'app', 'styles', 'app.css'), 'utf8'))
-    const page = accent(readFileSync(join(site, 'site.css'), 'utf8'))
-    assert.deepEqual(page, ['#a21caf', '#f0abfc'])
-    // The guide has the light value, then the dark value two times (the media query and the
-    // data attribute).
-    assert.deepEqual(guide, ['#a21caf', '#f0abfc', '#f0abfc'])
+  it('gives the guide the light tool colour of the site', () => {
+    const css = readFileSync(join(root, 'docs-app', 'app', 'styles', 'app.css'), 'utf8')
+    assert.equal(html.match(/--at: (#[0-9a-f]{6})/)[1], '#dd93e8')
+    assert.equal(css.match(/--wb-tool: (#[0-9a-f]{6})/)[1], '#dd93e8')
   })
 
   it('llms.txt names the packages and links the guide', () => {
@@ -250,7 +248,6 @@ describe('docs/site links and files', () => {
     assert.match(text(body), /<:cell as \|c\|>/)
     assert.doesNotMatch(body, /constructTable\(/)
     assert.match(body, /href="guide\/features\/engine-api\.md"/)
-    assert.match(html, /<a href="#template">/, 'the site nav links the section')
   })
 
   it('llms.txt teaches the template form first, and the engine form only for generated columns', () => {
@@ -396,9 +393,12 @@ describe('docs/site in a browser', () => {
     ]) {
       it(`${colorScheme}, ${name}: no axe violation, no horizontal scroll, no request off the page`, async () => {
         const { context, page, external, errors, missing } = await open({ colorScheme, viewport })
+        // The page is dark for each setting of the system.
         assert.equal(
-          await page.evaluate(() => globalThis.document.documentElement.classList.contains('dark')),
-          colorScheme === 'dark',
+          await page.evaluate(
+            () => globalThis.getComputedStyle(globalThis.document.body).backgroundColor,
+          ),
+          'rgb(27, 28, 30)',
         )
         assert.deepEqual(await audit(page), [])
         // Each tab of the preview, too.
@@ -445,18 +445,6 @@ describe('docs/site in a browser', () => {
       await page.$$eval('[role="tab"]', tabs => tabs.map(tab => tab.tabIndex)),
       [0, -1, -1, -1],
     )
-    await context.close()
-  })
-
-  it('the scheme button switches light and dark mode, and keeps the choice', async () => {
-    const { context, page } = await open({ colorScheme: 'light' })
-    await page.click('[data-site-scheme-toggle]')
-    const dark = () =>
-      page.evaluate(() => globalThis.document.documentElement.classList.contains('dark'))
-    assert.ok(await dark())
-    assert.equal(await page.getAttribute('[data-site-scheme-toggle]', 'aria-pressed'), 'true')
-    await page.reload()
-    assert.ok(await dark())
     await context.close()
   })
 })

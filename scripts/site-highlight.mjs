@@ -18,6 +18,17 @@ const page = join(repoRoot, 'docs', 'site', 'index.html')
 // The code blocks are dark in the two schemes, so one theme: the guide's dark theme, whose
 // tokens meet WCAG AA contrast on a dark background.
 const THEME = 'github-dark-high-contrast'
+// Its colours, as the code colours of the Workbench design (docs-app/app/highlight.ts has the same).
+const COLORS = {
+  '#f0f3f6': '#ededee',
+  '#ff9492': '#cf9bee',
+  '#dbb7ff': '#c2a8f2',
+  '#addcff': '#7bcf9d',
+  '#91cbff': '#8fb7f0',
+  '#72f088': '#8fb7f0',
+  '#ffb757': '#e6b962',
+  '#bdc4cc': '#9da0a6',
+}
 
 // Prettier can put the attribute on a line of its own: `<pre\n  data-lang="css"\n>`.
 const BLOCK = /(<pre\s+data-lang="([\w-]+)"\s*>)<code>([\s\S]*?)<\/code><\/pre>/g
@@ -39,7 +50,11 @@ export async function highlightPage(html) {
   const blocks = [...html.matchAll(BLOCK)]
   const highlighted = await Promise.all(
     blocks.map(async ([, open, lang, body]) => {
-      const shiki = await codeToHtml(decode(body), { lang, theme: THEME })
+      const shiki = await codeToHtml(decode(body), {
+        lang,
+        theme: THEME,
+        colorReplacements: COLORS,
+      })
       return `${open}<code>${shiki.match(/<code>([\s\S]*)<\/code>/)[1]}</code></pre>`
     }),
   )

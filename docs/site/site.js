@@ -1,34 +1,5 @@
-// Two parts of the page respond. The light and dark toggle puts `.dark` on <html> and keeps the
-// choice. The preview tabs follow the WAI-ARIA APG tabs pattern: one tab stop, the arrow keys,
+// The tabs of the four views follow the WAI-ARIA APG tabs pattern: one tab stop, the arrow keys,
 // Home and End move the selection.
-const SCHEME_KEY = 'lattice-site-scheme'
-const root = document.documentElement
-
-// ---- light and dark ------------------------------------------------------------------------
-
-function showScheme(dark) {
-  root.classList.toggle('dark', dark)
-  for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-    toggle.setAttribute('aria-pressed', String(dark))
-  }
-}
-
-showScheme(root.classList.contains('dark'))
-
-for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-  toggle.addEventListener('click', () => {
-    const dark = !root.classList.contains('dark')
-    try {
-      localStorage.setItem(SCHEME_KEY, dark ? 'dark' : 'light')
-    } catch {
-      // Storage is off: the choice lasts until the page closes.
-    }
-    showScheme(dark)
-  })
-}
-
-// ---- the preview tabs ----------------------------------------------------------------------
-
 for (const list of document.querySelectorAll('[role="tablist"]')) {
   const tabs = [...list.querySelectorAll('[role="tab"]')]
 

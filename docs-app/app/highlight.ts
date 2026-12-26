@@ -7,6 +7,27 @@ import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
  */
 export const THEMES = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' }
 
+/** The dark theme in the code colours of the Workbench design (`--hk`, `--hs`, `--hf`, `--hn`). */
+const WORKBENCH_COLORS = {
+  'github-dark-high-contrast': {
+    '#f0f3f6': '#ededee',
+    '#ff9492': '#cf9bee',
+    '#dbb7ff': '#c2a8f2',
+    '#addcff': '#7bcf9d',
+    '#91cbff': '#8fb7f0',
+    '#72f088': '#8fb7f0',
+    '#ffb757': '#e6b962',
+    '#bdc4cc': '#9da0a6',
+  },
+}
+
+/** How the pages and the example frames colour their code. */
+export const CODE_THEMES = {
+  themes: THEMES,
+  defaultColor: 'light-dark()',
+  colorReplacements: WORKBENCH_COLORS,
+} as const
+
 let instance: Promise<HighlighterCore> | undefined
 
 /** One Shiki instance for the pages and the example frames. */
@@ -44,8 +65,7 @@ export async function highlight(
 ): Promise<string> {
   return (await highlighter()).codeToHtml(code.trimEnd(), {
     lang,
-    themes: THEMES,
-    defaultColor: 'light-dark()',
+    ...CODE_THEMES,
     transformers: preClass
       ? [
           {
