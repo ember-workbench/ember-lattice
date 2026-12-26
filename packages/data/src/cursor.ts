@@ -2,7 +2,7 @@
 // before the first block, from an optional anchor cursor. For lists, deep scroll and chats.
 import { tracked } from '@glimmer/tracking'
 import type { TableFeatures } from '@ember-lattice/core'
-import type { CursorRange, Transaction } from '@ember-lattice/protocol'
+import type { CursorRange, RowsResponse, Transaction } from '@ember-lattice/protocol'
 import { BaseRowModel, type RowModelOptions } from './base.ts'
 import { Block, BlockState } from './block.ts'
 import { checkBlockOptions } from './block-cache.ts'
@@ -91,13 +91,16 @@ export class CursorRowModel<
       if (this.key !== null) this.reset()
       this.key = key
     }
+    if (this.blocks.length === 0) this.load('after')
+    else this.loadNear()
+  }
+
+  /** Loads the next block at each end that is near the rows in view. */
+  private loadNear() {
     const [first, end] = this.range
     const near = Math.ceil(this.blockSize / 2)
-    if (this.blocks.length === 0) this.load('after')
-    else {
-      if (this.more.after && end >= this.loadedCount - near) this.load('after')
-      if (this.more.before && first <= near) this.load('before')
-    }
+    if (this.more.after && end >= this.loadedCount - near) this.load('after')
+    if (this.more.before && first <= near) this.load('before')
   }
 
   private load(direction: Direction, retry = false) {
@@ -109,34 +112,16 @@ export class CursorRowModel<
     if (!signal) return
     this.edge = { ...this.edge, [direction]: block }
     const cursor = initial ? this.start : { [direction]: this.cursors[direction] }
-    const range: CursorRange = { limit: this.blockSize }
-    if (cursor.after !== undefined) range.after = cursor.after
-    if (cursor.before !== undefined) range.before = cursor.before
     this.onPending(1)
     this.source
-      .getRows(toRowsRequest(this.query, { range }), signal)
+      .getRows(toRowsRequest(this.query, { range: this.rangeFrom(cursor) }), signal)
       .then(
         response => {
           if (signal.aborted) return
           block.finish(response)
-          const next = response.cursor?.next
-          const prev = response.cursor?.prev
           const { [direction]: _done, ...rest } = this.edge
           this.edge = rest
-          if (direction === 'after' || initial) {
-            this.cursors.after = next
-            this.more = { ...this.more, after: next !== undefined }
-          }
-          if (direction === 'before' || initial) {
-            this.cursors.before = prev
-            this.more = { ...this.more, before: prev !== undefined }
-          }
-          if (direction === 'before' && !initial) {
-            this.blocks = [block, ...this.blocks]
-            this.prepended += response.rows.length
-          } else {
-            this.blocks = [...this.blocks, block]
-          }
+          this.place(block, response, initial ? 'initial' : direction)
           this.schedule()
         },
         (error: unknown) => {
@@ -144,6 +129,31 @@ export class CursorRowModel<
         },
       )
       .finally(() => this.onPending(-1))
+  }
+
+  private rangeFrom({ after, before }: { after?: string; before?: string }): CursorRange {
+    return {
+      limit: this.blockSize,
+      ...(after !== undefined && { after }),
+      ...(before !== undefined && { before }),
+    }
+  }
+
+  /** Puts a loaded block at its end of the rows. The first block gives the cursors of both ends. */
+  private place(block: Block<Row>, { cursor, rows }: RowsResponse<Row>, at: Direction | 'initial') {
+    if (at !== 'before') this.setCursor('after', cursor?.next)
+    if (at !== 'after') this.setCursor('before', cursor?.prev)
+    if (at === 'before') {
+      this.blocks = [block, ...this.blocks]
+      this.prepended += rows.length
+    } else {
+      this.blocks = [...this.blocks, block]
+    }
+  }
+
+  private setCursor(direction: Direction, cursor: string | undefined) {
+    this.cursors[direction] = cursor
+    this.more = { ...this.more, [direction]: cursor !== undefined }
   }
 
   private reset() {
@@ -172,6 +182,12 @@ export class CursorRowModel<
    * `addIndex: 0`, at the start) only when that end is loaded; else the paging brings it.
    */
   applyTransaction(tx: Transaction<Row>) {
+    this.change(tx)
+    if (tx.add?.length) this.add(tx.add, tx.addIndex)
+  }
+
+  /** Updates and removes rows in place. A block with no such row keeps its rows. */
+  private change(tx: Transaction<Row>) {
     const updates = new Map((tx.update ?? []).map(row => [this.rowId(row), row]))
     const removed = new Set(tx.remove ?? [])
     for (const block of this.blocks) {
@@ -182,14 +198,15 @@ export class CursorRowModel<
           .map(r => updates.get(this.rowId(r)) ?? r),
       )
     }
-    const add = tx.add ?? []
-    if (add.length === 0) return
+  }
+
+  private add(add: readonly Row[], index: number | undefined) {
     const first = this.blocks[0]
     const last = this.blocks[this.blocks.length - 1]
-    if (tx.addIndex === 0 && first && !this.more.before) {
+    if (index === 0 && first && !this.more.before) {
       first.replaceRows([...add, ...first.rows])
       this.prepended += add.length
-    } else if (tx.addIndex === undefined && last && !this.more.after) {
+    } else if (index === undefined && last && !this.more.after) {
       last.replaceRows([...last.rows, ...add])
     }
   }

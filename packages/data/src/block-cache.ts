@@ -54,21 +54,34 @@ export class BlockCache<Row> {
    * blocks in flight outside the range, and evict the oldest blocks above `maxBlocks`.
    */
   ensure(start: number, end: number) {
-    const size = this.options.blockSize
-    const wanted = new Set<number>()
-    for (let b = Math.floor(start / size); b * size < Math.max(end, start + 1); b++) wanted.add(b)
+    const wanted = this.blocksOf(start, Math.max(end, start + 1))
     for (const block of [...this.blocks.values()]) {
       if (block.busy && !wanted.has(block.index)) this.blocks.delete(block.index)
     }
-    for (const b of wanted) {
-      let block = this.blocks.get(b)
-      if (!block) {
-        block = new Block<Row>(b, b * size)
-        this.blocks.set(b, block)
-      } else this.blocks.touch(b)
+    for (const index of wanted) {
+      const block = this.use(index)
       if (block.state === BlockState.Idle || block.state === BlockState.Stale) this.load(block)
     }
     this.blocks.evict(wanted)
+  }
+
+  /** The indexes of the blocks that hold the rows `start` to `end` (exclusive). */
+  private blocksOf(start: number, end: number) {
+    const size = this.options.blockSize
+    const indexes = new Set<number>()
+    for (let b = Math.floor(start / size); b * size < end; b++) indexes.add(b)
+    return indexes
+  }
+
+  /** The block at `index`, new or from the cache. It is the most recently used block now. */
+  private use(index: number): Block<Row> {
+    let block = this.blocks.get(index)
+    if (block) this.blocks.touch(index)
+    else {
+      block = new Block<Row>(index, index * this.options.blockSize)
+      this.blocks.set(index, block)
+    }
+    return block
   }
 
   load(block: Block<Row>) {

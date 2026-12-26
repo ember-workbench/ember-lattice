@@ -21,6 +21,15 @@ const req = (start: number, end: number): RowsRequest => ({
   aggregate: [],
 })
 
+describe('applyTransaction', () => {
+  it('adds more rows than a call can take as arguments', () => {
+    const add = Array.from({ length: 200_000 }, (_, i) => ({ id: i + 10, name: 'x' }))
+    const next = applyTransaction(rows, { v: 1, add, addIndex: 1 }, row => String(row.id))
+    expect(next).toHaveLength(200_003)
+    expect([next[0]!.id, next[1]!.id, next.at(-1)!.id]).toEqual([1, 10, 3])
+  })
+})
+
 describe('arrayDataSource', () => {
   it('answers a request with the protocol evaluate', async () => {
     const source = arrayDataSource(rows, allow)

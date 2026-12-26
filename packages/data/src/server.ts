@@ -15,6 +15,7 @@ import {
 import { BaseRowModel, type RowModelOptions } from './base.ts'
 import { BlockState } from './block.ts'
 import { BlockCache, checkBlockOptions } from './block-cache.ts'
+import { CountRequest } from './count-request.ts'
 import { toRowsRequest } from './request.ts'
 
 export interface ServerRowModelOptions<
@@ -48,6 +49,7 @@ class GroupNode<Row> {
   /** The index of the group row in the parent node. It moves when the parent loads again. */
   index: number
   readonly cache: BlockCache<Row>
+  readonly countRequest = new CountRequest<Row>()
   /** The rows of the level, or null before the first block loads. */
   @tracked count: number | null = null
   /** The loaded group rows of the level, by group row ID. */
@@ -68,6 +70,12 @@ class GroupNode<Row> {
 
   get level() {
     return this.route.length
+  }
+
+  /** Load the rows and the count again. The old rows stay until the new rows come. */
+  invalidate() {
+    this.cache.refresh(false)
+    this.countRequest.invalidate()
   }
 
   /** The expanded child nodes, in index order. They come from the table expanded state. */
@@ -219,15 +227,25 @@ export class ServerRowModel<
             ...(this.options.tree && { tree: node.route as Scalar[] }),
             ...(aggregate && { aggregate }),
             ...(pivot && { pivot }),
-            count: block.index === 0,
+            count: node.countRequest.wants(block),
           }),
         fetch: (request, signal) => this.source.getRows(request, signal),
         onLoad: (block, response) => {
-          if (response.count !== undefined) node.count = response.count
-          else if (response.rows.length < this.blockSize)
-            node.count = block.start + response.rows.length
+          // The end of the level, when this response tells it: `node.count` can be from before.
+          const isLast = response.rows.length < this.blockSize
+          const end = response.count ?? (isLast ? block.start + response.rows.length : undefined)
+          if (end !== undefined) node.count = end
+          if (response.count !== undefined) node.countRequest.done()
           if (this.options.tree || node.level < this.groupBy.length) {
-            const groups = new Map(node.groups)
+            const before = node.groups
+            // The groups that this block had before, and the groups after the end, can be gone.
+            const groups = new Map(
+              [...before].filter(
+                ([, { index }]) =>
+                  index < (end ?? Infinity) &&
+                  (index < block.start || index >= block.start + this.blockSize),
+              ),
+            )
             response.rows.forEach((row, i) => {
               const group = this.groupOf(node, row)
               if (!group) return
@@ -235,6 +253,7 @@ export class ServerRowModel<
               const id = this.options.tree ? this.rowId(row) : groupId([...node.route, group.key])
               if (!this.options.tree) this.groupIds.set(row, id)
               groups.set(id, { index: block.start + i, key: group.key })
+              if (!before.has(id)) this.comeBack(id)
             })
             node.groups = groups
           }
@@ -248,6 +267,16 @@ export class ServerRowModel<
       })
     }
     return new GroupNode<Row>(route, index, make, this.childrenOf)
+  }
+
+  /** A group that was gone is in the rows again. Its node missed the reloads after that. */
+  private comeBack(id: string) {
+    const child = this.childNodes.get(id)
+    if (!child) return
+    // A node with no rows has no row in view that loads it, so a new node takes its place.
+    if (child.count === 0) this.childNodes.delete(id)
+    else for (const node of this.nodes(child)) node.invalidate()
+    this.schedule()
   }
 
   /** The grand total as an engine row, so the columns of the table read and format it. */
@@ -406,7 +435,7 @@ export class ServerRowModel<
   /** Load the rows again. Without `purge` the old rows stay on screen until the new rows come. */
   refresh({ purge = false }: { purge?: boolean } = {}) {
     if (purge) this.reset()
-    else for (const node of this.nodes()) node.cache.refresh(false)
+    else for (const node of this.nodes()) node.invalidate()
     this.schedule()
   }
 
@@ -421,7 +450,7 @@ export class ServerRowModel<
     if (!node) return
     if (tx.update?.length) node.cache.update(tx.update, row => this.rowId(row))
     if (tx.add?.length || tx.remove?.length) {
-      node.cache.refresh(false)
+      node.invalidate()
       this.schedule()
     }
   }
