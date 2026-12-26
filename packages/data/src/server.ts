@@ -78,6 +78,12 @@ class GroupNode<Row> {
     this.countRequest.invalidate()
   }
 
+  /** The same, for the blocks whose request is from before the change `asOf`. */
+  invalidateBefore(asOf: number) {
+    for (const block of this.cache.blocks.values()) if (block.asOf < asOf) block.invalidate()
+    this.countRequest.invalidate()
+  }
+
   /** The expanded child nodes, in index order. They come from the table expanded state. */
   @cached get children(): GroupNode<Row>[] {
     return this.childrenOf(this)
@@ -106,6 +112,8 @@ export class ServerRowModel<
   @tracked pivotColumns: PivotColumn[] | undefined = undefined
   private groupIds = new WeakMap<Row, string>()
   private key: string | null = null
+  /** The number of changes of the rows: each refresh, and each transaction that adds or removes. */
+  private changes = 0
   /** The node of each expanded group row that rendered, by group row ID. */
   private childNodes = new Map<string, GroupNode<Row>>()
   /** The expanded state when the table has no row expanding feature. */
@@ -219,8 +227,9 @@ export class ServerRowModel<
       return new BlockCache<Row>({
         blockSize: this.blockSize,
         maxBlocks: this.maxBlocks,
-        request: block =>
-          toRowsRequest(this.query, {
+        request: block => {
+          block.asOf = this.changes
+          return toRowsRequest(this.query, {
             range: { start: block.start, end: block.start + this.blockSize },
             keys: node.route,
             // A tree route holds row keys, and a row key is never null.
@@ -228,22 +237,25 @@ export class ServerRowModel<
             ...(aggregate && { aggregate }),
             ...(pivot && { pivot }),
             count: node.countRequest.wants(block),
-          }),
+          })
+        },
         fetch: (request, signal) => this.source.getRows(request, signal),
         onLoad: (block, response) => {
+          // The rows changed during the load: the answers that other blocks got after that win.
+          const isOld = block.state === BlockState.Stale
           // The end of the level, when this response tells it: `node.count` can be from before.
           const isLast = response.rows.length < this.blockSize
           const end = response.count ?? (isLast ? block.start + response.rows.length : undefined)
-          if (end !== undefined) node.count = end
-          if (response.count !== undefined) node.countRequest.done()
+          if (end !== undefined && !(isOld && node.countRequest.isKnown)) node.count = end
+          if (response.count !== undefined && !isOld) node.countRequest.done()
           if (this.options.tree || node.level < this.groupBy.length) {
             const before = node.groups
             // The groups that this block had before, and the groups after the end, can be gone.
+            const last = isOld ? Infinity : (end ?? Infinity)
             const groups = new Map(
               [...before].filter(
                 ([, { index }]) =>
-                  index < (end ?? Infinity) &&
-                  (index < block.start || index >= block.start + this.blockSize),
+                  index < last && (index < block.start || index >= block.start + this.blockSize),
               ),
             )
             response.rows.forEach((row, i) => {
@@ -252,8 +264,10 @@ export class ServerRowModel<
               // A tree row keeps its own row ID, so the expanded state names the row.
               const id = this.options.tree ? this.rowId(row) : groupId([...node.route, group.key])
               if (!this.options.tree) this.groupIds.set(row, id)
+              // The group is in another block now.
+              if (isOld && groups.has(id)) return
               groups.set(id, { index: block.start + i, key: group.key })
-              if (!before.has(id)) this.comeBack(id)
+              if (!before.has(id)) this.comeBack(id, block.asOf)
             })
             node.groups = groups
           }
@@ -263,19 +277,23 @@ export class ServerRowModel<
             this.setPivotColumns(response.pivotColumns)
           }
         },
+        onStale: () => this.schedule(),
         onPending: this.onPending,
       })
     }
     return new GroupNode<Row>(route, index, make, this.childrenOf)
   }
 
-  /** A group that was gone is in the rows again. Its node missed the reloads after that. */
-  private comeBack(id: string) {
+  /**
+   * A group that was gone is in the rows again, as of a change. Its rows can be from before that
+   * change. When the group only went to another block, its rows are not older.
+   */
+  private comeBack(id: string, asOf: number) {
     const child = this.childNodes.get(id)
     if (!child) return
     // A node with no rows has no row in view that loads it, so a new node takes its place.
     if (child.count === 0) this.childNodes.delete(id)
-    else for (const node of this.nodes(child)) node.invalidate()
+    else for (const node of this.nodes(child)) node.invalidateBefore(asOf)
     this.schedule()
   }
 
@@ -390,9 +408,11 @@ export class ServerRowModel<
     if (row === undefined || !this.groupOf(node, row)) return
     const id = this.rowId(row)
     const open = this.isExpanded(id)
-    if (open) {
-      // A group that opens again loads its rows again.
-      this.childNodes.get(id)?.cache.refresh(true)
+    const child = open && this.childNodes.get(id)
+    if (child) {
+      // A group that opens again loads its rows again, and the rows of the open groups in it.
+      for (const nested of this.nodes(child)) nested.invalidate()
+      child.cache.refresh(true)
       this.childNodes.delete(id)
     }
     this.setExpanded(id, !open)
@@ -432,10 +452,21 @@ export class ServerRowModel<
     return [node, ...node.children.flatMap(c => this.nodes(c))]
   }
 
+  /** The root and each node that was made, also of a group that is not in the rows now. */
+  private get allNodes(): GroupNode<Row>[] {
+    return [this.root, ...this.childNodes.values()]
+  }
+
+  /** The rows of these nodes changed. */
+  private invalidate(nodes: readonly GroupNode<Row>[]) {
+    this.changes++
+    for (const node of nodes) node.invalidate()
+  }
+
   /** Load the rows again. Without `purge` the old rows stay on screen until the new rows come. */
   refresh({ purge = false }: { purge?: boolean } = {}) {
     if (purge) this.reset()
-    else for (const node of this.nodes()) node.invalidate()
+    else this.invalidate(this.allNodes)
     this.schedule()
   }
 
@@ -446,11 +477,11 @@ export class ServerRowModel<
   /** Apply a transaction to the node of its route. Adds and removes reload that node. */
   applyTransaction(tx: Transaction<Row>) {
     const route = tx.route ?? []
-    const node = this.nodes().find(n => sameRoute(n.route, route))
+    const node = this.allNodes.find(n => sameRoute(n.route, route))
     if (!node) return
     if (tx.update?.length) node.cache.update(tx.update, row => this.rowId(row))
     if (tx.add?.length || tx.remove?.length) {
-      node.invalidate()
+      this.invalidate([node])
       this.schedule()
     }
   }

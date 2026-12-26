@@ -25,7 +25,7 @@ interface Person {
 }
 
 const allow: AllowList = [
-  { name: 'id', type: 'number', key: true, sort: true },
+  { name: 'id', type: 'number', key: true, sort: true, group: true },
   { name: 'team', type: 'string', group: true },
 ]
 const features = tableFeatures({
@@ -377,5 +377,317 @@ describe('BlockCache.ensure', () => {
     expect(aborted).toEqual([30])
     expect([...cache.blocks.keys()]).toEqual([4, 5])
     expect(started).toEqual([0, 10, 20, 30, 40, 50])
+  })
+})
+
+describe('a refresh during a load', () => {
+  /** A source whose answers have the rows of the time of the request, and wait for `answer`. */
+  function held(rows: Person[], options: { count?: boolean } = {}) {
+    const { inner, requests, source } = sourceOf(rows, options)
+    const waiting: { name: unknown; end: (error?: Error) => void }[] = []
+    const slow: DataSource<Person> = {
+      ...source,
+      async getRows(request, signal) {
+        const response = await source.getRows(request, signal)
+        const { start = 0 } = request.range as { start?: number }
+        await new Promise<void>((resolve, reject) => {
+          const end = (error?: Error) => (error ? reject(error) : resolve())
+          waiting.push({ name: request.group?.keys[0] ?? start, end })
+        })
+        return response
+      },
+    }
+    /** Ends the oldest request that waits for the rows from `name`, or for the rows of a group. */
+    const answer = async (name: number | string, error?: Error) => {
+      await settle()
+      const at = waiting.findIndex(w => w.name === name)
+      if (at < 0) throw new Error(`No request waits for the rows of ${name}.`)
+      waiting.splice(at, 1)[0]!.end(error)
+      await settle()
+    }
+    /** Ends the requests, the oldest first, until no request waits. */
+    const answerAll = async () => {
+      await settle()
+      while (waiting.length) {
+        waiting.shift()!.end()
+        await settle()
+      }
+    }
+    return { inner, requests, source: slow, answer, answerAll, waiting }
+  }
+  const add = (id: number, team = 'red'): Transaction<Person> => ({ v: 1, add: [{ id, team }] })
+  interface Changes {
+    refresh(): void
+    applyTransaction(tx: Transaction<Person>): void
+  }
+
+  it.each([
+    ['refresh', (model: Changes) => model.refresh()],
+    ['applyTransaction', (model: Changes) => model.applyTransaction(add(9))],
+  ])('%s: the infinite model loads the block again, one time', async (_, change) => {
+    const { inner, requests, source, answer, waiting } = held(people(2))
+    const model = new InfiniteRowModel({ source, table: tableOf(), blockSize: 10 })
+    model.setRange(0, 10)
+    await settle()
+    inner.push(add(9))
+    change(model)
+    change(model)
+    await answer(0)
+    expect(idsOf(model)).toEqual([0, 1])
+    expect(model.idle).toBe(false)
+    await answer(0)
+    expect(idsOf(model)).toEqual([0, 1, 9])
+    expect(model.idle).toBe(true)
+    expect(requests).toHaveLength(2)
+    expect(waiting).toEqual([])
+  })
+
+  it('the server model loads the block again', async () => {
+    const { inner, source, answer } = held(people(2, () => 'blue'))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
+    model.setRange(0, 10)
+    await settle()
+    inner.push(add(9))
+    model.refresh()
+    await answer(0)
+    await answer(0)
+    expect([0, 1].map(i => model.groupAt(i)?.label)).toEqual(['blue (2)', 'red (1)'])
+    expect(model.idle).toBe(true)
+  })
+
+  describe.each([
+    ['infinite', InfiniteRowModel],
+    ['server', ServerRowModel],
+  ] as const)('the count of the %s model', (_, Model) => {
+    it('stays when an old answer comes after a new one', async () => {
+      const { inner, source, answer, answerAll } = held(people(6))
+      const model = new Model({ source, table: tableOf(), blockSize: 2 })
+      model.setRange(0, 1)
+      await answer(0)
+      model.setRange(0, 6)
+      await settle()
+      inner.push({ v: 1, remove: ['5'] })
+      model.refresh()
+      await answer(0)
+      expect(model.rowCount).toBe(5)
+      // The end of the rows from before the change: 6 rows.
+      await answer(4)
+      expect(model.rowCount).toBe(5)
+      await answerAll()
+      expect(idsOf(model)).toEqual([0, 1, 2, 3, 4])
+    })
+
+    it('comes again after an old answer that has the count', async () => {
+      const { inner, requests, source, answer } = held(people(4))
+      const model = new Model({ source, table: tableOf(), blockSize: 2 })
+      model.setRange(0, 1)
+      await answer(0)
+      model.setRange(2, 4)
+      await settle()
+      inner.push(add(4))
+      inner.push(add(5))
+      model.refresh()
+      await answer(2)
+      expect(model.rowCount).toBe(4)
+      await answer(2)
+      expect(requests.at(-1)!.count).toBe(true)
+      expect(model.rowCount).toBe(6)
+    })
+  })
+
+  it('more rows can come after an old answer that shows the end, from a source with no count', async () => {
+    const { inner, source, answer } = held(people(3), { count: false })
+    const model = new InfiniteRowModel({ source, table: tableOf(), blockSize: 2 })
+    model.setRange(0, 1)
+    await answer(0)
+    model.setRange(2, 3)
+    await settle()
+    inner.push(add(3))
+    inner.push(add(4))
+    model.refresh()
+    await answer(2)
+    expect(model.rowCount).toBe(3)
+    await answer(2)
+    expect(model.rowCount).toBeNull()
+    model.setRange(4, 5)
+    await answer(4)
+    expect(model.rowCount).toBe(5)
+  })
+
+  it('an old answer does not move an open group that a new answer shows', async () => {
+    const teams = (n: number) => people(n, i => `t${i + 1}`)
+    const { inner, source, answer, answerAll } = held(teams(4))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 2 })
+    model.setRange(0, 1)
+    await answer(0)
+    model.setRange(0, 4)
+    await answer(2)
+    model.toggleGroup(1)
+    model.setRange(0, 5)
+    await answer('t2')
+    expect(model.displayCount).toBe(5)
+    // The first block loads with t1 and t2. Then a new group moves t2 to the second block.
+    model.refresh()
+    await answer(2)
+    inner.push(add(9, 't0'))
+    model.refresh()
+    await answer(2)
+    await answer(0)
+    await answerAll()
+    model.setRange(0, 6)
+    await answerAll()
+    const labels = [0, 1, 2, 4, 5].map(i => model.groupAt(i)?.label)
+    expect(labels).toEqual(['t0 (1)', 't1 (1)', 't2 (1)', 't3 (1)', 't4 (1)'])
+    expect(idsOf(model)[3]).toBe(1)
+  })
+
+  /** A model whose open group t2 goes to the second block, because the new group t0 is first. */
+  async function movedGroup() {
+    const source = held(people(4, i => `t${i + 1}`))
+    const model = new ServerRowModel({ ...source, table: tableOf(['team']), blockSize: 2 })
+    model.setRange(0, 1)
+    await source.answer(0)
+    model.toggleGroup(1)
+    model.setRange(0, 5)
+    await source.answerAll()
+    source.inner.push(add(9, 't0'))
+    model.refresh()
+    await settle()
+    const loads = () => source.requests.filter(request => request.group?.keys[0] === 't2').length
+    return { ...source, model, loads }
+  }
+
+  it.each([['t2', 0, 2] as const, [0, 't2', 2] as const, [0, 2, 't2'] as const])(
+    'the rows of a group that goes to another block load one time: %s, %s, %s',
+    async (...order) => {
+      const { model, answer, answerAll, loads } = await movedGroup()
+      const before = loads()
+      for (const name of order) await answer(name)
+      await answerAll()
+      expect(loads()).toBe(before)
+      expect(model.groupAt(2)?.label).toBe('t2 (1)')
+      expect(idsOf(model)[3]).toBe(1)
+    },
+  )
+
+  it.each([
+    ['refresh', (model: Changes) => model.refresh()],
+    [
+      'applyTransaction',
+      (model: Changes) => {
+        model.applyTransaction({ ...add(10, 't2'), route: ['t2'] })
+        model.applyTransaction(add(10, 't2'))
+      },
+    ],
+  ])('%s while no block shows the group: its rows load again', async (_, change) => {
+    const { model, inner, answer, answerAll } = await movedGroup()
+    await answer(0)
+    // The first block does not have t2 now, and the second block did not load again.
+    expect(model.displayCount).toBe(5)
+    inner.push(add(10, 't2'))
+    change(model)
+    await answerAll()
+    expect(model.groupAt(2)?.label).toBe('t2 (2)')
+    expect(idsOf(model).slice(3, 5)).toEqual([1, 10])
+  })
+
+  it('a group that goes and comes back with other rows shows them', async () => {
+    const { inner, source } = sourceOf(people(2, i => `t${i + 1}`))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
+    model.setRange(0, 10)
+    await settle()
+    model.toggleGroup(1)
+    await settle()
+    expect(idsOf(model)[2]).toBe(1)
+    // The app tells only that the groups changed.
+    for (const tx of [{ v: 1 as const, remove: ['1'] }, add(7, 't2')]) {
+      inner.push(tx)
+      model.applyTransaction(tx)
+      await settle()
+    }
+    expect(model.groupAt(1)?.label).toBe('t2 (1)')
+    expect(idsOf(model)[2]).toBe(7)
+  })
+
+  it('an old answer does not take away an open group after its end', async () => {
+    const { inner, source, answer, answerAll } = held(people(5, i => `t${i + 1}`))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 2 })
+    model.setRange(0, 1)
+    await answer(0)
+    model.setRange(0, 6)
+    await answerAll()
+    model.toggleGroup(4)
+    await answerAll()
+    expect(model.displayCount).toBe(6)
+    // The second block asks while t4 is not there, so it ends with t5. Then t4 comes back, and
+    // the third block, which loads first, has t5 again.
+    inner.push({ v: 1, remove: ['3'] })
+    model.refresh()
+    await settle()
+    inner.push(add(3, 't4'))
+    model.refresh()
+    await answer(4)
+    await answer(4)
+    await answer(2)
+    await answerAll()
+    expect(model.groupAt(4)?.label).toBe('t5 (1)')
+    expect(idsOf(model)[5]).toBe(4)
+  })
+
+  it('a group that opens again loads the rows of the open groups in it again', async () => {
+    const { inner, requests, source } = sourceOf(people(2, () => 'blue'))
+    const model = new ServerRowModel({ source, table: tableOf(['team', 'id']), blockSize: 10 })
+    model.setRange(0, 10)
+    await settle()
+    model.toggleGroup(0)
+    await settle()
+    model.toggleGroup(1)
+    await settle()
+    expect(model.displayCount).toBe(4)
+    const loads = () => requests.filter(request => request.group?.keys.length === 2).length
+    expect(loads()).toBe(1)
+    model.toggleGroup(0)
+    await settle()
+    inner.push({ v: 1, update: [{ id: 0, team: 'blue' }] })
+    model.toggleGroup(0)
+    await settle()
+    expect(model.displayCount).toBe(4)
+    expect(loads()).toBe(2)
+  })
+
+  it('a load that fails after a refresh stays failed until the retry', async () => {
+    const { requests, source, answer } = held(people(2))
+    const model = new InfiniteRowModel({ source, table: tableOf(), blockSize: 10 })
+    model.setRange(0, 10)
+    await settle()
+    model.refresh()
+    await answer(0, new Error('offline'))
+    expect(model.failedAt(0)).toBe(true)
+    expect(requests).toHaveLength(1)
+    model.retryFailed()
+    await answer(0)
+    expect(idsOf(model)).toEqual([0, 1])
+    expect(requests).toHaveLength(2)
+    expect(model.idle).toBe(true)
+  })
+
+  it('a block that is out of view does not load again', async () => {
+    const { requests, source, answer } = held(people(4, i => (i < 2 ? 'blue' : 'red')))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })
+    model.setRange(0, 5)
+    await answer(0)
+    model.toggleGroup(1)
+    model.setRange(0, 3)
+    await settle()
+    // The rows of the group load. Then the first group alone is in view.
+    model.setRange(0, 1)
+    model.refresh()
+    await settle()
+    const before = requests.length
+    await answer('red')
+    expect(requests).toHaveLength(before)
+    await answer(0)
+    expect(requests).toHaveLength(before)
+    expect(model.idle).toBe(true)
   })
 })

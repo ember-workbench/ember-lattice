@@ -10,8 +10,13 @@ export interface BlockCacheOptions<Row> {
   /** Make the request of a block. */
   request(block: Block<Row>): RowsRequest
   fetch(request: RowsRequest, signal: AbortSignal): Promise<RowsResponse<Row>>
-  /** Called after each block loads. */
+  /**
+   * Called after each block loads. The block is stale when the rows changed during the load: its
+   * answer can be older than the answers of the other blocks.
+   */
   onLoad?(block: Block<Row>, response: RowsResponse<Row>): void
+  /** Called after a block loads and is stale. A block in view must load again (`ensure`). */
+  onStale?(): void
   /** Called when a load starts or ends, for the pending count. */
   onPending?(delta: number): void
 }
@@ -96,6 +101,7 @@ export class BlockCache<Row> {
           if (signal.aborted) return
           block.finish(response)
           this.options.onLoad?.(block, response)
+          if (block.state === BlockState.Stale) this.options.onStale?.()
         },
         (error: unknown) => {
           if (!signal.aborted) block.failWith(error)

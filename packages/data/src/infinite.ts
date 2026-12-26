@@ -64,6 +64,7 @@ export class InfiniteRowModel<
         }),
       fetch: (request, signal) => this.source.getRows(request, signal),
       onLoad: (block, response) => this.onLoad(block, response.rows.length, response.count),
+      onStale: () => this.schedule(),
       onPending: this.onPending,
     })
   }
@@ -93,12 +94,15 @@ export class InfiniteRowModel<
 
   private onLoad(block: Block<Row>, length: number, count: number | undefined) {
     const end = block.start + length
+    // The rows changed during the load. The count that another block got after that wins.
+    const isOld = block.state === BlockState.Stale
+    if (isOld && this.countRequest.isKnown) return
     if (count !== undefined) {
       this.count = count
-      this.countRequest.done()
+      if (!isOld) this.countRequest.done()
     } else if (length < this.blockSize) {
       this.count = end
-      this.endMoved = false
+      if (!isOld) this.endMoved = false
     } else {
       // A source with no count: a full block at the old end means that more rows can come.
       const hasCount = this.source.capabilities.count
