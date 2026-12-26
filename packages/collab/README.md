@@ -4,7 +4,7 @@ Live collaboration for Lattice sheets: an op log client with rebase, presence, c
 selections, soft locks and undo. The server part is in `@ember-lattice/server`
 (`createDocServer`). The design is in [ADR 0016](https://ember-workbench.dev/lattice/docs/adr/0016-collaboration/index.html).
 
-Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/).
 
 ## How it works
 

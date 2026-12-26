@@ -4,7 +4,7 @@ Row models for Lattice: client, infinite, cursor, server and viewport, over one 
 interface, with block caches, transactions and live updates. The design is in
 [ADR 0010](https://ember-workbench.dev/lattice/docs/adr/0010-row-models/index.html).
 
-Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/).
 
 ## A row model on the grid
 
