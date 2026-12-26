@@ -1,5 +1,19 @@
 # @ember-lattice/data-ag-grid
 
+## 1.6.1
+
+### Patch Changes
+
+- abcd76a: `toAgGridRequest` with no allow-list takes the filter type of a range from its values, and the filter type of a column of numbers from its first condition that has a value. Before, `between` on numbers and a column of numbers that started with `blank` got the type `text`.
+
+  `fromLoadSuccess` takes the longest value column that a pivot field ends with. Before, `west_base_salary` could give the value `salary` and the key `west_base`.
+
+- Updated dependencies [85d1422]
+- Updated dependencies [5beb728]
+- Updated dependencies [ae8a88a]
+  - @ember-lattice/data@1.6.1
+  - @ember-lattice/protocol@1.6.1
+
 ## 1.6.0
 
 ### Patch Changes

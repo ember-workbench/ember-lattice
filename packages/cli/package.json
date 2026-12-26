@@ -1,6 +1,6 @@
 {
   "name": "ember-lattice",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Copy the Lattice components (Grid, List, Board, Sheet and their parts) into your Ember app, and update them: shadcn's `add`, for Ember.",
   "keywords": [
     "ember",

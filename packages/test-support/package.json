@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/test-support",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Test harnesses for Lattice surfaces (Grid, List, Board, Sheet), built on harnessed. They run under QUnit, Vitest, Playwright and the other harnessed drivers.",
   "keywords": [
     "ember-addon",

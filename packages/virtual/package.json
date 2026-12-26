@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/virtual",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Row and column virtualization for Lattice, ported from TanStack Virtual to Ember-native code.",
   "keywords": [
     "ember-addon",

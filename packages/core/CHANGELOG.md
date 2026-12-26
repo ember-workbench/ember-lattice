@@ -1,5 +1,14 @@
 # @ember-lattice/core
 
+## 1.6.1
+
+### Patch Changes
+
+- b75fea5: - `moveCellSelection` and `extendCellSelection` cross the merged cell of the row on a page after the first. Before, they looked for a merge at the same place of the first page.
+  - A `spanColumns` with a fraction covers the columns that it spans, and no more.
+- b75fea5: The filters `between` and `betweenInclusive` read a `null` endpoint as no limit. Flex columns fill the free width when one column is below its minimum and another is above its maximum. A calculated column compares two dates by time, and evaluates a long sum. After a function of the app throws, the next read calls it again.
+- b75fea5: A pinned row that a filter removes from its group does not stop the table. "Select all" operates directly after a change of the grouping. The aggregation `last` gives the last row when the rows have two or more groupings. A sort by a column with two or more aggregations does not stop a grouped table.
+
 ## 1.6.0
 
 No changes in this release.

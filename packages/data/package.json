@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/data",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Row models for Lattice: client, infinite, server and viewport, over one DataSource interface, with block caches, transactions and live updates.",
   "keywords": [
     "ember-addon",

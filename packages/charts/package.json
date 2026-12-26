@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/charts",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Sparklines and integrated charts for Lattice, through the Joinery chart add-on.",
   "keywords": [
     "ember-addon",

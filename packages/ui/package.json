@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/ui",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Grid chrome for Lattice: column and context menus, the side bar and tool panels, filter UIs, the advanced filter builder, status bar, toolbar and find.",
   "keywords": [
     "ember-addon",

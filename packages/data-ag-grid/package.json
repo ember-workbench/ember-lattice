@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/data-ag-grid",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "A Lattice DataSource for a server that speaks the AG Grid server-side row model protocol.",
   "keywords": [
     "data-grid",
