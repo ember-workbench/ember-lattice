@@ -21,12 +21,15 @@ import math
 import os
 import re
 import struct
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import wasmtime
 
 from lattice_grid.collab.refs import (
+    REF_ERROR,
+    IdRef,
     RefContext,
     SheetAxes,
     has_range,
@@ -49,24 +52,30 @@ class EngineError(Exception):
     """IronCalc refused an op (for example, a bad name ref)."""
 
 
+def _find_wasm() -> str | Path:
+    wasm = os.environ.get(WASM_ENV) or (_PACKAGED if _PACKAGED.exists() else None)
+    if wasm is None:
+        raise FileNotFoundError(
+            f"Lattice: no IronCalc .wasm. Give `wasm=` or set {WASM_ENV} to the path of "
+            "ironcalc_wasi.wasm."
+        )
+    return wasm
+
+
+def _compile(engine: wasmtime.Engine, wasm: str | os.PathLike[str] | bytes) -> wasmtime.Module:
+    if isinstance(wasm, bytes):
+        return wasmtime.Module(engine, wasm)
+    return wasmtime.Module.from_file(engine, wasm)
+
+
 def _module(wasm: str | os.PathLike[str] | bytes | None) -> tuple[wasmtime.Engine, wasmtime.Module]:
     if wasm is None:
-        wasm = os.environ.get(WASM_ENV) or (_PACKAGED if _PACKAGED.exists() else None)
-        if wasm is None:
-            raise FileNotFoundError(
-                f"Lattice: no IronCalc .wasm. Give `wasm=` or set {WASM_ENV} to the path of "
-                "ironcalc_wasi.wasm."
-            )
+        wasm = _find_wasm()
     key = hashlib.sha256(wasm).hexdigest() if isinstance(wasm, bytes) else str(wasm)
     found = _compiled.get(key)
     if found is None:
         engine = wasmtime.Engine()
-        module = (
-            wasmtime.Module(engine, wasm)
-            if isinstance(wasm, bytes)
-            else wasmtime.Module.from_file(engine, wasm)
-        )
-        found = _compiled[key] = (engine, module)
+        found = _compiled[key] = (engine, _compile(engine, wasm))
     return found
 
 
@@ -199,6 +208,22 @@ class _Book:
         return out
 
 
+def _is_gone(key: Key, sheet: str, rows: bool, gone: set[str]) -> bool:
+    """True when a delete of rows (or columns) of the sheet removes the cell."""
+    return key[0] == sheet and key[1 if rows else 2] in gone
+
+
+def _names_deleted(formula: str, sheet: str, deleted: str, gone: set[str]) -> bool:
+    """True when a ref of the formula names a deleted row or column of the sheet `deleted`."""
+    refs = (t.ref for t in scan_stored(formula) if t.ref is not None)
+    return any((r.sheet or sheet) == deleted and not gone.isdisjoint(_ids_of(r)) for r in refs)
+
+
+def _ids_of(ref: IdRef) -> list[str | None]:
+    parts = (ref.start, ref.end or ref.start)
+    return [id_ for p in parts for id_ in (p.row, p.col)]
+
+
 class IronCalcEngine:
     """Keeps one IronCalc workbook for a doc and applies the ops of each submit in place.
 
@@ -217,17 +242,25 @@ class IronCalcEngine:
         self._ctx: RefContext | None = None
         self._batch: list[Json] = []
 
-    def load(self, doc: Json) -> list[Json]:
+    def _start(self) -> None:
+        """Starts with an empty workbook."""
         if self._book is None:
             self._book = _Book(self._engine, self._module)
         else:
             self._book.reset()
         self._values, self._sheets, self._ranges, self._ctx = {}, [], {}, None
         self._batch = []
+
+    def load(self, doc: Json) -> list[Json]:
+        self._start()
         for i, s in enumerate(doc["sheets"]):
             self._add_sheet(s, i)
         for n in doc.get("names") or []:
-            self._set_name(n)
+            # IronCalc refuses a name whose row, column or sheet is gone, and a doc keeps such a
+            # name. Without it, the doc opens, and a formula with the name gives `#NAME?`.
+            # IronCalc takes a ref with spaces around it.
+            if to_a1(n["ref"], self._first_sheet(), self._refs()).strip() != REF_ERROR:
+                self._set_name(n)
         for s in doc["sheets"]:
             for c in s["cells"]:
                 self._set_cell((s["id"], c["row"], c["col"]), c)
@@ -254,38 +287,40 @@ class IronCalcEngine:
             s = self._sheets[sheet]
             key = (s["id"], s["rows"][row - 1], s["cols"][col - 1])
             value = _read(typed)
-            prev = self._values.get(key, _MISSING)
-            if (value is not None) if prev is _MISSING else not _same(prev, value):
+            if self._keep(key, value):
                 changes.append({"sheet": key[0], "row": key[1], "col": key[2], "value": value})
-            if value is None:
-                self._values.pop(key, None)
-            else:
-                self._values[key] = value
         return changes
 
+    def _keep(self, key: Key, value: Any) -> bool:
+        """Keeps a value that the module gave. True when it is not the last one."""
+        prev = self._values.get(key, _MISSING)
+        if value is None:
+            self._values.pop(key, None)
+        else:
+            self._values[key] = value
+        return value is not None if prev is _MISSING else not _same(prev, value)
+
     def _op(self, op: Json) -> None:
+        """Formats, styles and merges are Lattice state: they do not change a computed value."""
         kind = op["type"]
         if kind == "setCell":
             self._set_cell((op["sheet"], op["row"], op["col"]), op)
-        elif kind in ("insertRows", "insertCols"):
-            self._insert(op)
-        elif kind in ("deleteRows", "deleteCols"):
-            self._delete(op)
-        elif kind == "setName":
-            self._set_name(op)
         elif kind == "addSheet":
             self._add_sheet(op, len(self._sheets))
-        elif kind == "removeSheet":
-            index = self._index(op["id"])
-            self._batch.append({"op": "removeSheet", "sheet": index})
-            del self._sheets[index]
-            self._forget(lambda k: k[0] == op["id"])
-        elif kind == "renameSheet":
-            index = self._index(op["id"])
-            self._batch.append({"op": "renameSheet", "sheet": index, "name": op["name"]})
-            self._sheets[index]["name"] = op["name"]
-            self._ctx = None
-        # Formats, styles and merges are Lattice state. They do not change a computed value.
+        elif kind in _OPS:
+            _OPS[kind](self, op)
+
+    def _remove_sheet(self, op: Json) -> None:
+        index = self._index(op["id"])
+        self._batch.append({"op": "removeSheet", "sheet": index})
+        del self._sheets[index]
+        self._forget(lambda k: k[0] == op["id"])
+
+    def _rename_sheet(self, op: Json) -> None:
+        index = self._index(op["id"])
+        self._batch.append({"op": "renameSheet", "sheet": index, "name": op["name"]})
+        self._sheets[index]["name"] = op["name"]
+        self._ctx = None
 
     def _refs(self) -> RefContext:
         if self._ctx is None:
@@ -314,28 +349,37 @@ class IronCalcEngine:
         )
         self._ctx = None
 
+    def _first_sheet(self) -> str:
+        """The sheet of a name ref that names no sheet."""
+        return self._sheets[0]["id"] if self._sheets else ""
+
     def _set_name(self, op: Json) -> None:
         ref = op.get("ref")
-        first = self._sheets[0]["id"] if self._sheets else ""
-        formula = None if ref is None else to_a1(ref, first, self._refs())
+        formula = None if ref is None else to_a1(ref, self._first_sheet(), self._refs())
         self._batch.append({"op": "setName", "name": op["name"], "formula": formula})
 
     def _set_cell(self, key: Key, cell: Json) -> None:
-        sheet_id, row, col = key
+        sheet_id = key[0]
         formula = cell.get("formula")
         if formula and has_range(formula):
             self._ranges[key] = formula
         else:
             self._ranges.pop(key, None)
         ctx = self._refs()
-        axes = ctx.by_id.get(sheet_id)
-        r = -1 if axes is None else axes.index("row", row)
-        c = -1 if axes is None else axes.index("col", col)
-        if r < 0 or c < 0:
-            raise EngineError(f'Lattice: no cell at row "{row}", column "{col}" on "{sheet_id}"')
+        r, c = self._place(key, ctx)
         text = to_a1(formula, sheet_id, ctx) if formula else _to_input(cell.get("value"))
         index = self._index(sheet_id)
         self._batch.append({"op": "set", "sheet": index, "row": r + 1, "col": c + 1, "input": text})
+
+    @staticmethod
+    def _place(key: Key, ctx: RefContext) -> tuple[int, int]:
+        """The row and column index of a cell."""
+        sheet_id, row, col = key
+        axes = ctx.by_id.get(sheet_id)
+        r, c = (-1, -1) if axes is None else (axes.index("row", row), axes.index("col", col))
+        if r < 0 or c < 0:
+            raise EngineError(f'Lattice: no cell at row "{row}", column "{col}" on "{sheet_id}"')
+        return r, c
 
     def _insert(self, op: Json) -> None:
         index = self._index(op["sheet"])
@@ -352,17 +396,14 @@ class IronCalcEngine:
 
     def _delete(self, op: Json) -> None:
         rows = op["type"] == "deleteRows"
-        axis = "rows" if rows else "cols"
         index = self._index(op["sheet"])
-        sheet = self._sheets[index]
+        sheet, axis = self._sheets[index], "rows" if rows else "cols"
         gone = set(op["ids"])
         shrunk = self._shrink(op["sheet"], rows, gone)
-        positions = [i for i, id_ in enumerate(sheet[axis]) if id_ in gone]
-        for start, count in _runs(positions):
+        for start, count in _runs([i for i, id_ in enumerate(sheet[axis]) if id_ in gone]):
             self._batch.append({"op": op["type"], "sheet": index, "at": start + 1, "count": count})
         sheet[axis] = [id_ for id_ in sheet[axis] if id_ not in gone]
-        on_axis = 1 if rows else 2
-        self._forget(lambda k: k[0] == op["sheet"] and k[on_axis] in gone)
+        self._forget(lambda k: _is_gone(k, op["sheet"], rows, gone))
         for key, formula in shrunk:
             self._set_cell(key, {"formula": formula})
 
@@ -370,37 +411,30 @@ class IronCalcEngine:
         """IronCalc 0.9.1 turns a range end that a delete removes into ``#REF!``; Excel moves
         the end inward. Gives the range formulas to set again after the delete."""
         ctx = self._refs()
+        lines = {"rows" if rows else "cols": gone}
         out: list[tuple[Key, str]] = []
         for key, formula in self._ranges.items():
-            if key[0] == sheet_id and (key[1] if rows else key[2]) in gone:
-                continue
             # A formula that names no deleted ID does not change: skip the scan.
-            if not any(id_ in formula for id_ in gone):
+            named = any(id_ in formula for id_ in gone)
+            if not named or _is_gone(key, sheet_id, rows, gone):
                 continue
-            after = shrink_deleted(
-                formula,
-                key[0],
-                ctx,
-                sheet_id,
-                rows=gone if rows else (),
-                cols=() if rows else gone,
-            )
-            if after != formula or self._lost(after, key[0], sheet_id, gone):
+            after = shrink_deleted(formula, key[0], ctx, sheet_id, **lines)
+            if after != formula or _names_deleted(after, key[0], sheet_id, gone):
                 out.append((key, after))
         return out
-
-    @staticmethod
-    def _lost(formula: str, sheet: str, deleted: str, gone: set[str]) -> bool:
-        for t in scan_stored(formula):
-            ref = t.ref
-            if ref is None or (ref.sheet or sheet) != deleted:
-                continue
-            for p in (ref.start, ref.end):
-                if p is not None and (p.row in gone or p.col in gone):
-                    return True
-        return False
 
     def _forget(self, gone: Any) -> None:
         self._values = {k: v for k, v in self._values.items() if not gone(k)}
         self._ranges = {k: v for k, v in self._ranges.items() if not gone(k)}
         self._ctx = None
+
+
+_OPS: dict[str, Callable[[IronCalcEngine, Json], None]] = {
+    "insertRows": IronCalcEngine._insert,
+    "insertCols": IronCalcEngine._insert,
+    "deleteRows": IronCalcEngine._delete,
+    "deleteCols": IronCalcEngine._delete,
+    "setName": IronCalcEngine._set_name,
+    "removeSheet": IronCalcEngine._remove_sheet,
+    "renameSheet": IronCalcEngine._rename_sheet,
+}
