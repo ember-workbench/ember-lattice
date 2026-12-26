@@ -1,6 +1,6 @@
 [project]
 name = "lattice-grid"
-version = "0.2.0"
+version = "1.6.1"
 description = "The Lattice grid wire protocol for Python servers: a parser, a SQLAlchemy query layer and the collab op log server."
 readme = "README.md"
 license = "MIT"

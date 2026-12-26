@@ -2,6 +2,6 @@
 
 module Lattice
   module Grid
-    VERSION = "0.2.0"
+    VERSION = "1.6.1"
   end
 end
