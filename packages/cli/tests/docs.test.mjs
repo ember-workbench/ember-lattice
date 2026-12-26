@@ -117,7 +117,7 @@ test('the guide links the copy page from the installation page', () => {
 
 test('the site shows the copy command in the hero, and links the guide page', () => {
   const html = read('docs/site/index.html')
-  const hero = html.slice(html.indexOf('<h1>'), html.indexOf('<section class="preview"'))
+  const hero = html.slice(html.indexOf('<h1>'), html.indexOf('<section id="surfaces"'))
   assert.match(hero, /<code>npx ember-lattice add grid<\/code>/)
   assert.match(hero, /class="install-note"/)
   assert.match(html, /<h3>Or copy the source in<\/h3>/)

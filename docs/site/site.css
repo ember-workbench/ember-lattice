@@ -54,19 +54,29 @@
   padding-bottom: 112px;
 }
 
-.wb-page :is(.sub, .note, .more1, td) a {
+.wb-page :is(.sub, .note, .install-note, .more1, td) a {
   color: #fff;
   text-decoration: underline;
   text-decoration-color: rgb(255 255 255 / 0.4);
   text-underline-offset: 3px;
 }
 
-.wb-page :is(.sub, .note, .more1, td) a:hover {
+.wb-page :is(.sub, .note, .install-note, .more1, td) a:hover {
   text-decoration-color: #fff;
 }
 
 .wb-page .scn > h2 {
   max-width: 18em;
+}
+
+.wb-page .install-note {
+  max-width: 48em;
+  padding-top: 36px;
+  color: #b5b7bc;
+}
+
+.wb-page .install-note code {
+  color: #ededee;
 }
 
 .wb-page .note {
@@ -75,15 +85,15 @@
   color: #b5b7bc;
 }
 
-.wb-page .note code {
+.wb-page :is(.note, .install-note) code {
   overflow-wrap: anywhere;
 }
 
-.wb-page .more-h {
+.wb-page #install > h3 {
   padding-top: 56px;
 }
 
-.wb-page .more-h + .note {
+.wb-page #install > h3 + .note {
   padding-top: 8px;
 }
 
