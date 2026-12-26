@@ -1,6 +1,6 @@
 // The server row model (plan 5.2): lazy group levels, a block cache for each group node, server
 // group, aggregate and pivot, the grand total and transactions by route (group path).
-import { cached, tracked } from '@glimmer/tracking'
+import { tracked } from '@glimmer/tracking'
 import is from '@sindresorhus/is'
 import type { ColumnDef, ExpandedState, TableFeatures } from '@ember-lattice/core'
 import {
@@ -9,13 +9,14 @@ import {
   type GroupKey,
   type PivotColumn,
   type RowsRequest,
+  type RowsResponse,
   type Scalar,
   type Transaction,
 } from '@ember-lattice/protocol'
 import { BaseRowModel, type RowModelOptions } from './base.ts'
-import { BlockState } from './block.ts'
+import { BlockState, type Block } from './block.ts'
 import { BlockCache, checkBlockOptions } from './block-cache.ts'
-import { CountRequest } from './count-request.ts'
+import { GroupNode, isOldAnswer } from './group-node.ts'
 import { toRowsRequest } from './request.ts'
 
 export interface ServerRowModelOptions<
@@ -35,59 +36,6 @@ export interface ServerRowModelOptions<
    * column that the group cell shows. The table grouping is not used.
    */
   tree?: { key: string; label: string }
-}
-
-/** A group row that a block of a node loaded: its local index and its group key. */
-interface LoadedGroup {
-  index: number
-  key: GroupKey
-}
-
-/** One level of rows: the root, or the children of one group row. */
-class GroupNode<Row> {
-  readonly route: GroupKey[]
-  /** The index of the group row in the parent node. It moves when the parent loads again. */
-  index: number
-  readonly cache: BlockCache<Row>
-  readonly countRequest = new CountRequest<Row>()
-  /** The rows of the level, or null before the first block loads. */
-  @tracked count: number | null = null
-  /** The loaded group rows of the level, by group row ID. */
-  @tracked groups = new Map<string, LoadedGroup>()
-  private childrenOf: (node: GroupNode<Row>) => GroupNode<Row>[]
-
-  constructor(
-    route: GroupKey[],
-    index: number,
-    cache: (node: GroupNode<Row>) => BlockCache<Row>,
-    childrenOf: (node: GroupNode<Row>) => GroupNode<Row>[],
-  ) {
-    this.route = route
-    this.index = index
-    this.cache = cache(this)
-    this.childrenOf = childrenOf
-  }
-
-  get level() {
-    return this.route.length
-  }
-
-  /** Load the rows and the count again. The old rows stay until the new rows come. */
-  invalidate() {
-    this.cache.refresh(false)
-    this.countRequest.invalidate()
-  }
-
-  /** The same, for the blocks whose request is from before the change `asOf`. */
-  invalidateBefore(asOf: number) {
-    for (const block of this.cache.blocks.values()) if (block.asOf < asOf) block.invalidate()
-    this.countRequest.invalidate()
-  }
-
-  /** The expanded child nodes, in index order. They come from the table expanded state. */
-  @cached get children(): GroupNode<Row>[] {
-    return this.childrenOf(this)
-  }
 }
 
 /** A plain column def fits each feature set: the feature options of a def are all optional. */
@@ -240,48 +188,60 @@ export class ServerRowModel<
           })
         },
         fetch: (request, signal) => this.source.getRows(request, signal),
-        onLoad: (block, response) => {
-          // The rows changed during the load: the answers that other blocks got after that win.
-          const isOld = block.state === BlockState.Stale
-          // The end of the level, when this response tells it: `node.count` can be from before.
-          const isLast = response.rows.length < this.blockSize
-          const end = response.count ?? (isLast ? block.start + response.rows.length : undefined)
-          if (end !== undefined && !(isOld && node.countRequest.isKnown)) node.count = end
-          if (response.count !== undefined && !isOld) node.countRequest.done()
-          if (this.options.tree || node.level < this.groupBy.length) {
-            const before = node.groups
-            // The groups that this block had before, and the groups after the end, can be gone.
-            const last = isOld ? Infinity : (end ?? Infinity)
-            const groups = new Map(
-              [...before].filter(
-                ([, { index }]) =>
-                  index < last && (index < block.start || index >= block.start + this.blockSize),
-              ),
-            )
-            response.rows.forEach((row, i) => {
-              const group = this.groupOf(node, row)
-              if (!group) return
-              // A tree row keeps its own row ID, so the expanded state names the row.
-              const id = this.options.tree ? this.rowId(row) : groupId([...node.route, group.key])
-              if (!this.options.tree) this.groupIds.set(row, id)
-              // The group is in another block now.
-              if (isOld && groups.has(id)) return
-              groups.set(id, { index: block.start + i, key: group.key })
-              if (!before.has(id)) this.comeBack(id, block.asOf)
-            })
-            node.groups = groups
-          }
-          if (node === this.root && block.index === 0) {
-            this.grandTotal = response.total
-            if (response.total) this.groupIds.set(response.total as Row, 'total')
-            this.setPivotColumns(response.pivotColumns)
-          }
-        },
+        onLoad: (block, response) => this.onLoad(node, block, response),
         onStale: () => this.schedule(),
         onPending: this.onPending,
       })
     }
     return new GroupNode<Row>(route, index, make, this.childrenOf)
+  }
+
+  /** A block of `node` loaded. */
+  private onLoad(node: GroupNode<Row>, block: Block<Row>, response: RowsResponse<Row>) {
+    node.setCount(block, response)
+    if (this.options.tree || node.level < this.groupBy.length) {
+      node.groups = this.groupsAfter(node, block, response)
+    }
+    if (node === this.root && block.index === 0) this.setTotals(response)
+  }
+
+  /** The groups of `node` after a block loaded: the groups of the other blocks, and its own. */
+  private groupsAfter(node: GroupNode<Row>, block: Block<Row>, response: RowsResponse<Row>) {
+    const isOld = isOldAnswer(block)
+    const before = node.groups
+    // The groups that this block had before, and the groups after the end, can be gone.
+    const last = isOld ? Infinity : (node.endOf(block, response) ?? Infinity)
+    const groups = new Map(
+      [...before].filter(
+        ([, { index }]) =>
+          index < last && (index < block.start || index >= block.start + this.blockSize),
+      ),
+    )
+    response.rows.forEach((row, i) => {
+      const group = this.groupOf(node, row)
+      if (!group) return
+      const id = this.groupIdOf(node, row, group.key)
+      // The group is in another block now.
+      if (isOld && groups.has(id)) return
+      groups.set(id, { index: block.start + i, key: group.key })
+      if (!before.has(id)) this.comeBack(id, block.asOf)
+    })
+    return groups
+  }
+
+  /** The ID of a group row. A tree row keeps its own row ID, so the expanded state names the row. */
+  private groupIdOf(node: GroupNode<Row>, row: Row, key: GroupKey): string {
+    if (this.options.tree) return this.rowId(row)
+    const id = groupId([...node.route, key])
+    this.groupIds.set(row, id)
+    return id
+  }
+
+  /** The grand total and the pivot columns come with the first block of the root. */
+  private setTotals({ total, pivotColumns }: RowsResponse<Row>) {
+    this.grandTotal = total
+    if (total) this.groupIds.set(total as Row, 'total')
+    this.setPivotColumns(pivotColumns)
   }
 
   /**
@@ -425,7 +385,14 @@ export class ServerRowModel<
       if (this.key !== null) this.reset()
       this.key = key
     }
-    // The local range of each node in view.
+    for (const [node, [from, to]] of this.rangesInView()) {
+      node.cache.ensure(from, to)
+      this.ensureEmpty(node, from, to)
+    }
+  }
+
+  /** The local range of each node in view. */
+  private rangesInView() {
     const ranges = new Map<GroupNode<Row>, [number, number]>()
     const [start, end] = this.range
     for (let i = start; i < Math.max(end, start + 1); i++) {
@@ -433,12 +400,13 @@ export class ServerRowModel<
       const r = ranges.get(node)
       ranges.set(node, r ? [Math.min(r[0], local), Math.max(r[1], local + 1)] : [local, local + 1])
     }
-    for (const [node, [from, to]] of ranges) {
-      node.cache.ensure(from, to)
-      // An open group with no rows has no row in view that loads it. Its rows can be there again.
-      for (const child of node.children) {
-        if (child.count === 0 && child.index >= from && child.index < to) child.cache.ensure(0, 1)
-      }
+    return ranges
+  }
+
+  /** An open group with no rows has no row in view that loads it. Its rows can be there again. */
+  private ensureEmpty(node: GroupNode<Row>, from: number, to: number) {
+    for (const child of node.children) {
+      if (child.count === 0 && child.index >= from && child.index < to) child.cache.ensure(0, 1)
     }
   }
 

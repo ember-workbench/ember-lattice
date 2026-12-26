@@ -103,12 +103,15 @@ export class InfiniteRowModel<
     } else if (length < this.blockSize) {
       this.count = end
       if (!isOld) this.endMoved = false
-    } else {
-      // A source with no count: a full block at the old end means that more rows can come.
-      const hasCount = this.source.capabilities.count
-      if (!hasCount && this.endMoved && this.count !== null && end >= this.count) this.count = null
-      if (end > this.seen) this.seen = end
-    }
+    } else this.onFullBlock(end)
+  }
+
+  /** A full block with no count loaded: the rows go to `end`, or after it. */
+  private onFullBlock(end: number) {
+    // A source with no count: a full block at the old end means that more rows can come.
+    const hasCount = this.source.capabilities.count
+    if (!hasCount && this.endMoved && this.count !== null && end >= this.count) this.count = null
+    if (end > this.seen) this.seen = end
   }
 
   protected flush() {
