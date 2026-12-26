@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/core",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "The Lattice engine: columns, rows, state atoms, features and the row model pipeline, in Ember-native code.",
   "keywords": [
     "ember-addon",

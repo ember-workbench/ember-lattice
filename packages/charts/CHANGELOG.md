@@ -1,5 +1,17 @@
 # @ember-lattice/charts
 
+## 1.6.1
+
+### Patch Changes
+
+- 3f160fc: `LatticeChart`: a series of a column with an ID that is not a CSS name, such as `Net sales` or `cost.total`, has its color. Before, its shapes were black.
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [a4d65fa]
+  - @ember-lattice/core@1.6.1
+  - @ember-lattice/ember@1.6.1
+
 ## 1.6.0
 
 ### Patch Changes

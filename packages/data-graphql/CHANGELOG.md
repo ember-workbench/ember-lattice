@@ -1,5 +1,16 @@
 # @ember-lattice/data-graphql
 
+## 1.6.1
+
+### Patch Changes
+
+- 3803468: `relayDataSource`: an edge with a null `node` gives no row (its cursor still counts), and an abort during the read of the body rejects with the abort error.
+- Updated dependencies [85d1422]
+- Updated dependencies [5beb728]
+- Updated dependencies [ae8a88a]
+  - @ember-lattice/data@1.6.1
+  - @ember-lattice/protocol@1.6.1
+
 ## 1.6.0
 
 ### Patch Changes

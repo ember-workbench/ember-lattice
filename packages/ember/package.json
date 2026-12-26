@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/ember",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Lattice surfaces for Ember: Grid, List, Board and Sheet.",
   "keywords": [
     "ember-addon",

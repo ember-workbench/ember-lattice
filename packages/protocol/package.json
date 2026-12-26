@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/protocol",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "The Lattice wire protocol: row requests and responses, the filter tree, JSON Schema and the AG Grid translator. No framework.",
   "keywords": [
     "data-grid",

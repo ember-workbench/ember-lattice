@@ -1,5 +1,32 @@
 # @ember-lattice/sheet
 
+## 1.6.1
+
+### Patch Changes
+
+- 0fd2070: - A General number with ten digits or more keeps the zeros at its end. Before, 1234567890 showed as 123456789.
+  - The cell editor, a fill and `replace` keep all the digits of a number. Before, an edit with no change cut 123456789012 to 123457000000, and in a locale with a decimal comma it made 1.5 a text.
+  - A number in a cell with the format `@` shows, and `[m]` gives the right minute.
+  - `LatticeSheet` shows the new workbook when `@workbook` changes.
+  - When another user removes the open sheet, the first sheet shows. Before, the render threw.
+  - An undo or a redo after a switch to another sheet goes to the sheet of the edit.
+  - Remote ops on a row that goes in the same message do not throw.
+  - A list validation takes the options `TRUE`, `FALSE` and `1.0`.
+  - `replace` does nothing for an empty query, puts a replacement such as `$$` in as it is, and does not write a cell with no match.
+  - The formula of a conditional format or a validation follows a delete of rows or columns, and a formula rule runs again when a cell that it reads changes. A color scale works on a range of more than 125,000 cells.
+  - A new style does not take the ID of a style of the doc.
+- 85d1422: - `LatticeSheet`: the text of an open editor stays in its own sheet. A press outside the grid (a tab, "Add sheet", the formula bar, a control of the page) and a focus that goes there save the editor. Before, the editor stayed open over the other sheet.
+  - With `@collab`, a remote change reads the sheet of the open editor. Before, after a switch of the tab, the editor could take the value of the other sheet, and Enter wrote it into the first sheet.
+  - A user removes a sheet while another user has an editor open there: this gives no error in the session.
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [a4d65fa]
+- Updated dependencies [06bc715]
+  - @ember-lattice/core@1.6.1
+  - @ember-lattice/ember@1.6.1
+  - @ember-lattice/formula@1.6.1
+
 ## 1.6.0
 
 ### Patch Changes

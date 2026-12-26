@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/theme",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Lattice styles on Joinery tokens: grid presets for density, borders, zebra rows, sheet, list and board, in light, dark and high contrast.",
   "keywords": [
     "ember",

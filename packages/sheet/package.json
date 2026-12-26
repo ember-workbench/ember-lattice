@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/sheet",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "The Lattice spreadsheet model: sparse cells, references by ID, formats, merges, conditional formats, data validation, notes and named ranges.",
   "keywords": [
     "ember-addon",

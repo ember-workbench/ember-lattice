@@ -1,6 +1,6 @@
 {
   "name": "@ember-lattice/collab",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Live collaboration for Lattice sheets and grids: an op log client with rebase, presence, cursors and selections.",
   "keywords": [
     "ember-addon",

@@ -1,5 +1,21 @@
 # @ember-lattice/data
 
+## 1.6.1
+
+### Patch Changes
+
+- 85d1422: - The server row model loads the rows of an open group again when all its rows went and then came back while the row of the group was out of view. Before, the open group had no rows until the user closed and opened it.
+- 5beb728: `refresh()` during a load is not lost. When the rows change while a block of `InfiniteRowModel` or `ServerRowModel` loads, the block shows the answer, and then loads again if it is in view. Before, the model showed the old rows until the next refresh. An answer from before the change does not replace a newer row count, and it does not move or remove an open group. A block that was already loading, or that loaded after the change, does not load a second time when its group moves to a different block.
+- ae8a88a: - The server row models send the filters of `@ember-lattice/ui` to the server: a set filter with "(Blanks)", "does not contain", a multi filter, the quick filter and the advanced filter. Before, `toRowsRequest` dropped each filter value that was not one leaf, and the server gave all the rows.
+  - The infinite and the server row model ask for the row count again after rows come or go, also when the first block is out of view. Before, rows that a push added at the end could stay out of reach.
+  - The server row model drops an expanded group that the server does not have after a reload. When the group comes back, its rows load again.
+  - `applyTransaction` takes more than 100,000 new rows.
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+  - @ember-lattice/core@1.6.1
+  - @ember-lattice/protocol@1.6.1
+
 ## 1.6.0
 
 ### Patch Changes
