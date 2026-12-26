@@ -1,15 +1,6 @@
-import { isArray, isNumber, isPlainObject } from '@sindresorhus/is'
 import { evaluate, ProtocolValidationError } from '../evaluate'
 import { LIMITS } from '../limits'
-import type {
-  AllowList,
-  FilterNode,
-  IssueCode,
-  ProtocolIssue,
-  Row,
-  RowsRequest,
-  RowsResponse,
-} from '../types'
+import type { FilterNode, IssueCode, Row, RowsRequest } from '../types'
 import {
   peopleColumns,
   peopleRows,
@@ -20,36 +11,10 @@ import {
   wideColumns,
   wideRows,
 } from './dataset'
+import type { ConformanceCase, ConformanceSuite } from './types'
 
-/** A request and the exact response every server must give. */
-export interface ResponseCase {
-  name: string
-  dataset: string
-  request: RowsRequest
-  expected: RowsResponse
-}
-/** A cursor walk: send `request`, then follow `cursor.next` until it is absent. Cursors are opaque. */
-export interface WalkCase {
-  name: string
-  dataset: string
-  request: RowsRequest
-  pages: Row[][]
-  count: number
-}
-/** A request the server must reject with an error that has this code. */
-export interface ErrorCase {
-  name: string
-  dataset: string
-  request: unknown
-  error: IssueCode
-}
-export type ConformanceCase = ResponseCase | WalkCase | ErrorCase
-
-export interface ConformanceSuite {
-  version: 1
-  datasets: Record<string, { columns: AllowList; rows: Row[] }>
-  cases: ConformanceCase[]
-}
+export * from './check'
+export type * from './types'
 
 const base: RowsRequest = {
   v: 1,
@@ -466,88 +431,4 @@ function errorCodes(f: () => unknown): IssueCode[] {
     if (e instanceof ProtocolValidationError) return e.errors.map(x => x.code)
     throw e
   }
-}
-
-/** A server under test: it answers a request, or rejects it with errors. */
-export type ConformanceHandler = (
-  request: RowsRequest,
-  dataset: string,
-) =>
-  RowsResponse | { errors: ProtocolIssue[] } | Promise<RowsResponse | { errors: ProtocolIssue[] }>
-
-/** Run one case. Returns the list of differences; an empty list is a pass. */
-export async function checkCase(
-  c: ConformanceCase,
-  handler: ConformanceHandler,
-): Promise<string[]> {
-  const call = (r: RowsRequest) => handler(r, c.dataset)
-  if ('error' in c) {
-    const res = await call(c.request as RowsRequest)
-    if (!('errors' in res)) return [`${c.name}: the server must reject the request`]
-    return res.errors.some(e => e.code === c.error)
-      ? []
-      : [`${c.name}: no error with code "${c.error}"`]
-  }
-  if ('expected' in c) {
-    const res = await call(c.request)
-    return 'errors' in res
-      ? [`${c.name}: unexpected errors`]
-      : compareResponse(res, c.expected).map(d => `${c.name}: ${d}`)
-  }
-  const out: string[] = []
-  const limit = (c.request.range as { limit: number }).limit
-  let res = await call(c.request)
-  for (let i = 0; ; i++) {
-    if ('errors' in res) return [`${c.name}: unexpected errors on page ${i}`]
-    if (i >= c.pages.length) return [`${c.name}: more pages than expected`]
-    out.push(...diff(res.rows, c.pages[i], `page ${i}`).map(d => `${c.name}: ${d}`))
-    const next = res.cursor?.next
-    if (!next) {
-      if (i !== c.pages.length - 1)
-        out.push(`${c.name}: ${c.pages.length} pages expected, got ${i + 1}`)
-      if (res.count !== c.count) out.push(`${c.name}: the last page must have count ${c.count}`)
-      return out
-    }
-    res = await call({ ...c.request, range: { after: next, limit } })
-  }
-}
-
-/**
- * Compare a response with the expected one. Rules for every port:
- * - Rows come in the same order, and each row has the same keys.
- * - Numbers match within 1e-9, relative to the larger value (or absolute below 1).
- * - Cursor values are opaque: only the presence of `next` and `prev` must match.
- * - `count`, `total`, `pivotColumns` and `cursor` are present exactly when expected.
- */
-export function compareResponse(actual: RowsResponse, expected: RowsResponse): string[] {
-  const out = diff(actual.rows, expected.rows, 'rows')
-  for (const k of ['count', 'total', 'pivotColumns'] as const)
-    out.push(...diff(actual[k], expected[k], k))
-  const presence = (r: RowsResponse) =>
-    r.cursor === undefined
-      ? 'none'
-      : `next:${r.cursor.next !== undefined} prev:${r.cursor.prev !== undefined}`
-  if (presence(actual) !== presence(expected))
-    out.push(`cursor: expected ${presence(expected)}, got ${presence(actual)}`)
-  return out
-}
-
-function diff(a: unknown, e: unknown, path: string): string[] {
-  if (isNumber(a) && isNumber(e)) {
-    return Math.abs(a - e) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(e))
-      ? []
-      : [`${path}: expected ${e}, got ${a}`]
-  }
-  if (isArray(a) && isArray(e)) {
-    if (a.length !== e.length) return [`${path}: expected ${e.length} items, got ${a.length}`]
-    return a.flatMap((x, i) => diff(x, e[i], `${path}[${i}]`))
-  }
-  if (isPlainObject(a) && isPlainObject(e)) {
-    const ka = Object.keys(a).sort()
-    const ke = Object.keys(e).sort()
-    if (ka.join('\u0000') !== ke.join('\u0000'))
-      return [`${path}: expected keys ${ke.join(',')}, got ${ka.join(',')}`]
-    return ke.flatMap(k => diff(a[k], e[k], `${path}.${k}`))
-  }
-  return a === e ? [] : [`${path}: expected ${JSON.stringify(e)}, got ${JSON.stringify(a)}`]
 }
