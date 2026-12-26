@@ -56,6 +56,10 @@ export class Block<Row> {
   response: RowsResponse<Row> | null = null
   readonly machine = new BlockMachine()
   private controller: AbortController | null = null
+  /** The rows changed after the request in flight, so its answer can be old. */
+  private changed = false
+  /** The number of the last change of the rows before the request, when the model counts them. */
+  asOf = 0
 
   readonly index: number
   /** The first row of the block in its level. */
@@ -80,16 +84,19 @@ export class Block<Row> {
     else if (m.can.reload) m.reload()
     else if (m.can.retry) m.retry()
     else return null
+    this.changed = false
     this.controller = new AbortController()
     return this.controller.signal
   }
 
+  /** The answer came. When the rows changed during the load, the block is stale, not loaded. */
   finish(response: RowsResponse<Row>) {
     this.controller = null
     this.response = response
     this.rows = response.rows
     this.error = null
     this.machine.resolve()
+    if (this.changed) this.machine.invalidate()
   }
 
   failWith(error: unknown) {
@@ -106,8 +113,10 @@ export class Block<Row> {
     else if (this.machine.can.cancelReload) this.machine.cancelReload()
   }
 
+  /** The rows changed. A block with a request in flight keeps it, and is stale after the answer. */
   invalidate() {
-    if (this.machine.can.invalidate) this.machine.invalidate()
+    if (this.busy) this.changed = true
+    else if (this.machine.can.invalidate) this.machine.invalidate()
   }
 
   /** Replace the rows in place (a live update). */

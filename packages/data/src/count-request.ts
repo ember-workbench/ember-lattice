@@ -18,6 +18,11 @@ export class CountRequest<Row> {
     return true
   }
 
+  /** True when the count came after the last change of the rows. */
+  get isKnown() {
+    return !this.stale
+  }
+
   /** The count came. */
   done() {
     this.stale = false
