@@ -297,6 +297,29 @@ describe('IronCalcEngine', () => {
     expect(await engine.evaluate('s1', '=Total')).toBe(4)
   })
 
+  it.each([
+    ['a space before a ref that is gone', ' {{s1!$c1,$gone}}'],
+    ['a space after a ref that is gone', '{{s1!$c1,$gone}}\u00a0'],
+    ['a formula sign', '={{s1!$c1,$r1}}'],
+    ['a formula', '{{s1!$c1,$r1}}*2'],
+    ['no ref', ''],
+  ])('loads a doc with a name that IronCalc refuses: %s', async (_, ref) => {
+    const engine = await newEngine()
+    const cells = [{ row: 'r1', col: 'c1', value: 4 }]
+    await engine.load({
+      sheets: [{ id: 's1', name: 'Main', rows: ['r1'], cols: ['c1'], cells }],
+      names: [
+        { name: 'Refused', ref },
+        { name: 'Kept', ref: ' {{s1!$c1,$r1}}' },
+      ],
+    })
+    expect(await engine.evaluate('s1', '=Kept')).toBe(4)
+    expect(await engine.evaluate('s1', '=Refused')).toEqual({ error: '#NAME?' })
+    await engine.apply([{ type: 'setName', name: 'Refused', ref: null }])
+    await engine.apply([{ type: 'setName', name: 'Refused', ref: '{{s1!$c1,$r1}}' }])
+    expect(await engine.evaluate('s1', '=Refused')).toBe(4)
+  })
+
   it('asks for load() first, and after dispose()', async () => {
     const engine = await newEngine()
     await expect(engine.apply([])).rejects.toThrow('Lattice: call load()')
