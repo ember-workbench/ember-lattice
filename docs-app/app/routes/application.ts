@@ -4,7 +4,7 @@ import rehypeShikiFromHighlighter from '@shikijs/rehype/core'
 import { setupKolay } from 'kolay/setup'
 import type RouterService from '@ember/routing/router-service'
 import type { Manifest } from 'kolay'
-import { highlighter, THEMES } from '../highlight.ts'
+import { CODE_THEMES, highlighter } from '../highlight.ts'
 import { routeLinks } from '../links.ts'
 import { Example } from '../components/example.gts'
 import { SectionList } from '../components/section-list.gts'
@@ -24,9 +24,7 @@ export default class ApplicationRoute extends Route {
     const manifest = await setupKolay(this, {
       // Usable in any page without an import.
       topLevelScope: { Example, SectionList, PackageReference },
-      rehypePlugins: [
-        [rehypeShikiFromHighlighter, shiki, { themes: THEMES, defaultColor: 'light-dark()' }],
-      ],
+      rehypePlugins: [[rehypeShikiFromHighlighter, shiki, CODE_THEMES]],
     })
 
     return { manifest }

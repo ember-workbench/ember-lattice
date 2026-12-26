@@ -1,6 +1,6 @@
 {
   "slug": "ember-lattice",
-  "name": "Lattice",
+  "header": true,
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
@@ -13,6 +13,7 @@
     { "type": "html", "root": "docs/site", "pages": ["index.html"] },
     {
       "type": "gts",
+      "header": "docs-app/app/components/workbench-header.gts",
       "file": "docs-app/app/components/workbench-footer.gts",
       "base": "https://ember-workbench.dev/lattice/",
       "css": "docs-app/app/styles/workbench-footer.css"
