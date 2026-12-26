@@ -1,7 +1,7 @@
 // Rich select: the combobox editor with a filtered, virtualized list (APG combobox pattern).
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { find, render } from '@ember/test-helpers'
+import { find, render, settled, waitFor, waitUntil } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { GridEditHarness, RichSelectHarness } from '@ember-lattice/test-support'
 import { tracked } from '@glimmer/tracking'
@@ -69,6 +69,45 @@ module('Editing | rich select', function (hooks) {
     await select.pickOption((await select.optionTexts())[2]!)
     assert.strictEqual(h.value, 'Option 991')
     await a11yAuditChecked()
+  })
+
+  test('a search that ends after the editor closed changes no value', async function (assert) {
+    const h = new Holder()
+    const onChange = (v: unknown) => (h.value = v)
+    let release = () => {}
+    const search = (query: string) =>
+      new Promise<string[]>(resolve => (release = () => resolve(query ? ['Found'] : [])))
+    class Open {
+      @tracked open = true
+    }
+    const view = new Open()
+    // `render` waits for the first search.
+    const rendered = render(
+      <template>
+        {{#if view.open}}
+          <RichSelect
+            @id="pick"
+            @name="pick"
+            @type="custom"
+            @value={{h.value}}
+            @onChange={{onChange}}
+            @search={{search}}
+            aria-label="Pick"
+          />
+        {{/if}}
+      </template>,
+    )
+    await waitFor('#pick')
+    release()
+    await rendered
+    const input = find('#pick') as HTMLInputElement
+    input.value = 'f'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    view.open = false
+    await waitUntil(() => find('#pick') === null)
+    release()
+    await settled()
+    assert.strictEqual(h.value, null)
   })
 
   test('async values from @search, and a custom item component', async function (assert) {

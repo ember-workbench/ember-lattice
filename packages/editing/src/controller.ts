@@ -196,6 +196,8 @@ export class EditController {
     const row = this.activeRow
     if (!row) return true
     const machine = this.machine
+    // A second Enter while the first one validates.
+    if (!machine.can.validate) return false
     const draft = this.rowDraft
     const cells = this.rowColumns.map(column => ({ row, column }))
     machine.validate()
@@ -236,6 +238,7 @@ export class EditController {
     const cell = this.active
     if (!cell) return true
     const machine = this.machine
+    if (!machine.can.validate) return false
     const value = this.draft
     machine.validate()
     const errors = await this.validate(cell, value)
@@ -355,9 +358,16 @@ export class EditController {
     if (this.batch) return true
     const results = await Promise.all(entries.map(p => this.save(p)))
     const saved = results.every(Boolean)
-    // A failed save has no undo step: an undo would write the old value again.
-    if (!saved && side === 'after') this.stack.remove(changes)
+    if (!saved && side === 'after') this.keepSaved(changes, results)
     return saved
+  }
+
+  /** The undo step keeps only the saved changes: an undo of a failed one would write its old value. */
+  private keepSaved(changes: Change[], results: boolean[]) {
+    const kept = changes.filter((_, i) => results[i])
+    changes.length = 0
+    for (const change of kept) changes.push(change)
+    if (kept.length === 0) this.stack.remove(changes)
   }
 
   private async save(entry: Pending): Promise<boolean> {
@@ -369,8 +379,9 @@ export class EditController {
     } catch (error) {
       this.lastError = messageOf(error)
       // A batch value stays staged, so the user can try again. Else the value rolls back.
-      if (this.batch) this.mark([entry], true)
-      else this.drop([entry])
+      // A newer value for the same cell stays.
+      if (!this.batch) this.drop([entry])
+      else if (this.pendingValue(cell.row.id, cell.column.id) === entry) this.mark([entry], true)
       return false
     }
   }

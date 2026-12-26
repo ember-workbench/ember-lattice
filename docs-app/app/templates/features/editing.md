@@ -12,9 +12,10 @@ type gets the number control. `date` and `datetime` get the date controls, and `
 checkbox. `enum` gets a select of the type values with the type labels. `text` and `email` get an
 input.
 
-`money`, `decimal` and `percent` get a text input with the plain text of the value. The text
-reads back through the type `parse`. Other types have no default editor. Without `@parse` on
-the column, a typed key and a paste read through the type `parse`.
+`money`, `decimal` and `percent` get a text input with the plain text of the value, with the
+decimal sign of the locale (`1234,5` in `de-DE`). The text reads back through the type `parse`
+in the same locale, so `1.234` in `de-DE` is 1234. Other types have no default editor. Without
+`@parse` on the column, a typed key and a paste read through the type `parse`.
 
 <Example @name="editing-cells" @title="Edit, undo, redo and ranges" @fullWidth={{true}} />
 
@@ -46,7 +47,8 @@ In a range of one column, Ctrl+R copies the column at the inline start.
   when the cell is not editable.
 - With `@stopEditingWhenCellsLoseFocus`, the edit saves when the focus leaves the editor.
 - A component as `@editor` gets `@id`, `@label`, `@value`, `@onChange` and `@invalid`. Put `@id`
-  on its input. An `<:editor>` block gets the same values. The
+  on its input. An `<:editor>` block gets the same values. For a money, decimal or percent type,
+  a component gets `@value` as text with the decimal sign of the locale (`1234,5` in German). The
   [custom editors demo](/demos/custom-editors.md) has Joinery editors.
 - The editor is in an overlay above the cell, outside `role="grid"`.
 - The save is optimistic. The cell shows the new value at once. When the save fails, the value

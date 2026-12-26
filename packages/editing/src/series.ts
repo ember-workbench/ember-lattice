@@ -5,6 +5,8 @@ import is from '@sindresorhus/is'
 const DAY = 86_400_000
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const TRAILING_NUMBER = /^(.*?)(\d+)$/
+/** The text before the count is a part of an amount: a sign, a currency sign, `1.` or `1,`. */
+const AMOUNT_PREFIX = /^[\s\p{Sc}+-]*$|\d[.,'’\s]$/u
 
 /** The step of the last two values, or `single` when there is one value. */
 const stepOf = (list: readonly number[], single: number) =>
@@ -19,6 +21,17 @@ const extend = <T>(
   const step = stepOf(list, single)
   const last = list[list.length - 1]!
   return Array.from({ length: count }, (_, i) => out(last + step * (i + 1)))
+}
+
+/** Writes a number of a series after its prefix, with at least `width` digits. */
+function countedText(prefix: string, width: number): (n: number) => string {
+  const pad = (n: number) => String(Math.abs(n)).padStart(width, '0')
+  // After zero the count goes up again, as in a spreadsheet: there is no `Item -1`.
+  if (!AMOUNT_PREFIX.test(prefix)) return n => `${prefix}${pad(n)}`
+  // An amount goes below zero: `2`, `1`, `0`, `-1`.
+  const sign = prefix.endsWith('-') ? -1 : 1
+  const start = sign < 0 ? prefix.slice(0, -1) : prefix
+  return n => `${start}${n * sign < 0 ? '-' : ''}${pad(n)}`
 }
 
 /** The `count` values after `source`. */
@@ -40,10 +53,13 @@ export function fillSeries(source: readonly unknown[], count: number): unknown[]
     }
     const parts = source.map(s => TRAILING_NUMBER.exec(s))
     const prefix = parts[0]?.[1]
-    if (parts.every(p => p !== null && p[1] === prefix)) {
+    // A number that is too large is a serial number: the count would change its other digits.
+    const isCounted = (p: RegExpExecArray | null) =>
+      p !== null && p[1] === prefix && Number.isSafeInteger(Number(p[2]))
+    if (parts.every(isCounted)) {
       const digits = parts[parts.length - 1]![2]!
       const numbers = parts.map(p => Number(p![2]))
-      return extend(numbers, 1, count, n => `${prefix}${String(n).padStart(digits.length, '0')}`)
+      return extend(numbers, 1, count, countedText(prefix!, digits.length))
     }
   }
   return Array.from({ length: count }, (_, i) => source[i % source.length])

@@ -2,10 +2,10 @@
 // not depend on `@ember-lattice/column-types`, so the types here are small stand-ins of its shape.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, typeIn } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { GridEditHarness } from '@ember-lattice/test-support'
-import { constructTable } from '@ember-lattice/core'
+import { constructTable, setLatticeLocale } from '@ember-lattice/core'
 import type { ColumnDef } from '@ember-lattice/core'
 import { LatticeGrid } from '@ember-lattice/ember'
 import { EditController } from '@ember-lattice/editing'
@@ -180,6 +180,65 @@ module('Editing | typed editors', function (hooks) {
       [{ amount: '13.25', currency: 'USD' }],
       'the type parse makes the value',
     )
+    await a11yAuditChecked()
+  })
+
+  test('the text that a user types key by key stays in the control', async function (assert) {
+    setLatticeLocale(this.owner, { locale: 'de-DE' })
+    // The shape of the decimal type: a value object, a plain text and a parse with a locale.
+    const decimalType = {
+      name: 'decimal',
+      format: (v: unknown) => (v as { text: string }).text,
+      plain: (v: unknown) => (v as { text: string }).text,
+      parse: (text: string, locale?: string) => {
+        const plain =
+          locale === 'de-DE' ? text.replaceAll('.', '').replace(',', '.') : text.replaceAll(',', '')
+        return /^\d+\.?\d*$/.test(plain) ? { text: plain.replace(/\.$/, '') } : undefined
+      },
+    }
+    interface Line {
+      id: string
+      price: { text: string }
+    }
+    const priceColumns: Array<ColumnDef<typeof editFeatures, Line>> = [
+      {
+        id: 'price',
+        header: 'Price',
+        accessorKey: 'price',
+        meta: { columnType: decimalType, lattice: { editable: true } },
+      },
+    ]
+    const data: Line[] = [{ id: 'l0', price: { text: '7.5' } }]
+    const table = constructTable({
+      features: editFeatures,
+      columns: priceColumns,
+      data,
+      getRowId: l => l.id,
+    })
+    const saved: string[] = []
+    const editing = new EditController({
+      owner: this.owner,
+      onCellEdit: (_row, _column, value) => {
+        saved.push((value as { text: string }).text)
+        return Promise.resolve()
+      },
+    })
+    await render(
+      <template>
+        <LatticeGrid @table={{table}} @label="Prices" @rowHeight={{32}} @editing={{editing}} />
+      </template>,
+    )
+    const grid = GridEditHarness.named(ember(), 'Prices')
+    for (const text of ['1.234,6', '1234,6', '1.234']) {
+      await grid.openEditor(0, 'price')
+      const input = document.activeElement as HTMLInputElement
+      assert.strictEqual(input.value, '7,5', 'the value has the decimal sign of the locale')
+      input.value = ''
+      await typeIn(input, text)
+      assert.strictEqual(input.value, text)
+      await grid.pressInEditor('Enter')
+    }
+    assert.deepEqual(saved, ['1234.6', '1234.6', '1234'])
     await a11yAuditChecked()
   })
 })
