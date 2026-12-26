@@ -375,13 +375,17 @@ export class IronCalcEngine implements FormulaEngine {
   }
 
   /**
-   * Adds the names of a doc. IronCalc refuses a name whose row, column or sheet is gone, and a doc
-   * keeps such a name. Without it, the doc loads, and a formula with the name gives `#NAME?`.
+   * Adds the names of a doc. IronCalc refuses a name whose row, column or sheet is gone, and a name
+   * that is not a ref, such as `=Data!$A$2`. A doc can have such a name. Without the name, the doc
+   * loads, and a formula with the name gives `#NAME?`.
    */
   #addNames(m: Model, names: NonNullable<SheetDoc['names']>) {
     for (const { name, ref } of names) {
-      const a1 = this.#a1Name(ref)
-      if (a1 !== '#REF!') m.newDefinedName(name, null, a1)
+      try {
+        m.newDefinedName(name, null, this.#a1Name(ref))
+      } catch {
+        // The other names and the cells of the doc still load.
+      }
     }
   }
 
