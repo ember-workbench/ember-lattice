@@ -149,6 +149,10 @@ export const keyDelta = (key: string, viewportSize: number): number | null => {
   }
 }
 
+/** The key of an event, with Space and Shift+Space as the page keys that they are. */
+const pageKey = ({ key, shiftKey }: KeyboardEvent) =>
+  key === ' ' ? (shiftKey ? 'PageUp' : 'PageDown') : key
+
 /**
  * The 1-based row at a virtual offset, for the "row N of M" hint during a scrollbar drag.
  * shortcut: assumes rows of one size; with measured rows, use the virtualizer's
@@ -165,8 +169,13 @@ export const rowAt = (virtualOffset: number, count: number, totalSize: number): 
 export function bindScaledInput(element: HTMLElement, scroll: ScaledScroll): () => void {
   const move = (delta: number, event: Event) => {
     if (!scroll.scaled) return
+    const { virtualOffset, realOffset } = scroll
+    const real = scroll.scrollBy(delta)
+    // At an end there is no more to scroll: the browser can scroll the page. A list that became
+    // shorter can end at the same virtual offset, but at a different real one.
+    if (scroll.virtualOffset === virtualOffset && Math.abs(real - realOffset) < 1) return
     event.preventDefault()
-    element.scrollTop = scroll.scrollBy(delta)
+    element.scrollTop = real
   }
   const onWheel = (event: WheelEvent) => {
     // ctrl+wheel is zoom, and a sideways wheel is for the columns: the browser keeps both.
@@ -176,8 +185,9 @@ export function bindScaledInput(element: HTMLElement, scroll: ScaledScroll): () 
     if (event.defaultPrevented && event.deltaX !== 0) element.scrollLeft += event.deltaX
   }
   const onKey = (event: KeyboardEvent) => {
-    if (event.target !== element) return
-    const delta = keyDelta(event.key, scroll.size.viewportSize)
+    // A key with a modifier is a shortcut of the browser or the app.
+    if (event.target !== element || event.ctrlKey || event.altKey || event.metaKey) return
+    const delta = keyDelta(pageKey(event), scroll.size.viewportSize)
     if (delta !== null) move(delta, event)
   }
   // A scroll that this layer did not write (a scrollbar drag) moves the virtual offset.

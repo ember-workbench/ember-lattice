@@ -8,6 +8,30 @@ export type NoInfer<A> = [A][A extends unknown ? 0 : never]
 
 export type PartialKeys<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
 
+// Lattice: the debug log of `memo`.
+function logTiming(key: false | string, depTime: number, resultTime: number) {
+  const depEndTime = Math.round((Date.now() - depTime) * 100) / 100
+  const resultEndTime = Math.round((Date.now() - resultTime) * 100) / 100
+  const resultFpsPercentage = resultEndTime / 16
+
+  const pad = (str: number | string, num: number) => {
+    str = String(str)
+    while (str.length < num) {
+      str = ' ' + str
+    }
+    return str
+  }
+
+  console.info(
+    `%c⏱ ${pad(resultEndTime, 5)} /${pad(depEndTime, 5)} ms`,
+    `
+        font-size: .6rem;
+        font-weight: bold;
+        color: hsl(${Math.max(0, Math.min(120 - 120 * resultFpsPercentage, 120))}deg 100% 31%);`,
+    key,
+  )
+}
+
 export function memo<TDeps extends ReadonlyArray<unknown>, TResult>(
   getDeps: () => [...TDeps],
   fn: (...args: NoInfer<[...TDeps]>) => TResult,
@@ -45,31 +69,7 @@ export function memo<TDeps extends ReadonlyArray<unknown>, TResult>(
 
     result = fn(...newDeps)
 
-    if (debugEnabled) {
-      const depEndTime = Math.round((Date.now() - depTime) * 100) / 100
-      const resultEndTime = Math.round((Date.now() - resultTime) * 100) / 100
-      const resultFpsPercentage = resultEndTime / 16
-
-      const pad = (str: number | string, num: number) => {
-        str = String(str)
-        while (str.length < num) {
-          str = ' ' + str
-        }
-        return str
-      }
-
-      console.info(
-        `%c⏱ ${pad(resultEndTime, 5)} /${pad(depEndTime, 5)} ms`,
-        `
-            font-size: .6rem;
-            font-weight: bold;
-            color: hsl(${Math.max(
-              0,
-              Math.min(120 - 120 * resultFpsPercentage, 120),
-            )}deg 100% 31%);`,
-        opts?.key,
-      )
-    }
+    if (debugEnabled) logTiming(opts.key, depTime, resultTime)
 
     if (opts?.onChange && !(isInitial && opts.skipInitialOnChange)) {
       opts.onChange(result)
