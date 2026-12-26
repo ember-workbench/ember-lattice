@@ -2,7 +2,7 @@
 const WorkbenchHeader = <template>
 <header class="wb-header">
 <div class="wb-bar">
-<a class="wb-home" href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="26" height="26"><span>Ember Workbench</span></a>
+<a class="wb-home" href="https://ember-workbench.dev/" aria-label="Ember Workbench"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="26" height="26"><span>Ember Workbench</span></a>
 <a class="wb-tool" href="https://ember-workbench.dev/lattice/"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="26" height="26">Lattice</a>
 <nav class="wb-nav" aria-label="Site">
 <ul>
