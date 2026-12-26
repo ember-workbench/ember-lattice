@@ -7,5 +7,16 @@
   },
   "tracker": {
     "pagesUrl": "https://ember-workbench.dev/lattice"
+  },
+  "quality": {
+    "gate": {
+      "min": 95,
+      "margin": 1,
+      "packages": {
+        "packages/virtual": 84,
+        "docs-app": 89,
+        "spikes/ironcalc": 90
+      }
+    }
   }
 }
