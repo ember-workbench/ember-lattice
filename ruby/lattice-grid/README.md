@@ -4,7 +4,7 @@ The Lattice grid wire protocol, version 1, for Rails and ActiveRecord. The gem a
 row requests of a Lattice grid from an ActiveRecord relation. The protocol is in
 [ADR 0005](https://ember-workbench.dev/lattice/docs/adr/0005-wire-protocol/index.html).
 
-Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/).
 
 ## Install
 

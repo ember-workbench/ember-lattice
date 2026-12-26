@@ -2,7 +2,7 @@
 
 Row and column virtualization for Lattice, ported from TanStack Virtual to Ember-native code.
 
-Part of [Lattice](https://ember-workbench.dev/lattice/). Not released yet.
+Part of [Lattice](https://ember-workbench.dev/lattice/).
 
 ## Use
 

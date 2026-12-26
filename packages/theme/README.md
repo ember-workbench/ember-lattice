@@ -2,7 +2,7 @@
 
 The styles for the Lattice grid, list, board, editing, UI components and charts. They use the Joinery tokens, so all Joinery themes and the
 dark mode of Joinery work with no more configuration. Part of
-[Lattice](https://ember-workbench.dev/lattice/). Not released yet.
+[Lattice](https://ember-workbench.dev/lattice/).
 
 ## Load the CSS
 
