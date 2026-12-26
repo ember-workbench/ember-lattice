@@ -257,6 +257,46 @@ describe('ServerRowModel', () => {
     expect(ids).not.toContain(0)
   })
 
+  it('loads the rows of an open group again after all its rows went while its row was out of view', async () => {
+    const { inner, source } = sourceOf(people(10, i => `t${i}`))
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 2 })
+    const load = async (start: number, end: number) => {
+      model.setRange(start, end)
+      await settle()
+    }
+    await load(0, 5)
+    await load(0, 5)
+    model.toggleGroup(1)
+    await load(0, 6)
+    expect(model.displayCount).toBe(11)
+    // The row of the group is above the view, and its own row is in the view.
+    await load(2, 6)
+    inner.push({ v: 1, remove: ['1'] })
+    model.refresh()
+    await load(2, 6)
+    expect(model.displayCount).toBe(9)
+    inner.push({ v: 1, add: [{ id: 11, team: 't1' }] })
+    model.refresh()
+    await load(2, 6)
+    await load(0, 6)
+    await load(0, 6)
+    expect(model.groupAt(1)).toMatchObject({ label: 't1 (1)', expanded: true })
+    expect(idsOf(model)[2]).toBe(11)
+    expect(model.displayCount).toBe(11)
+  })
+
+  it('shows no row while an empty level loads again', async () => {
+    const { source } = sourceOf([])
+    const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 2 })
+    model.setRange(0, 5)
+    await settle()
+    expect(model.displayCount).toBe(0)
+    model.refresh()
+    expect(model.displayCount).toBe(0)
+    await settle()
+    expect(model.displayCount).toBe(0)
+  })
+
   it('drops an expanded group that the server does not have after a reload', async () => {
     const { inner, source } = sourceOf(people(6))
     const model = new ServerRowModel({ source, table: tableOf(['team']), blockSize: 10 })

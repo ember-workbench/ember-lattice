@@ -3,7 +3,7 @@
 import { module, test } from 'qunit'
 import * as QUnit from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { settled, render } from '@ember/test-helpers'
+import { focus, render, settled, triggerKeyEvent } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { install } from '@harnessed-ts/qunit'
@@ -86,6 +86,151 @@ module('Sheet | faults', function (hooks) {
     await settled()
     assert.strictEqual(await sheet().text('A1'), 'second book')
     await a11yAuditChecked()
+  })
+
+  /** The values of A1 on the two sheets of `setup`. */
+  const firstCells = (book: Workbook) =>
+    ['s1', 's2'].map(id => book.sheet(id).cell('r1', 'c1')?.value)
+
+  test('a tab, the arrow keys on the tabs and "Add sheet" save the open editor on its own sheet', async function (assert) {
+    const { engine, book, editing } = await setup()
+    await render(
+      <template>
+        <div style="block-size: 300px">
+          <LatticeSheet @workbook={{book}} @label="Budget" @editing={{editing}} />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    const type = async (text: string) => {
+      await s.openEditor('A1')
+      await s.typeInEditor(text)
+    }
+    const done = async () => {
+      await engine.idle()
+      await settled()
+      assert.strictEqual(editing.active, null, 'the editor is closed')
+    }
+    await type('by the tab')
+    await s.switchTo('Data')
+    await done()
+    assert.strictEqual(await s.activeTab(), 'Data')
+    assert.deepEqual(firstCells(book), ['by the tab', 'two'])
+
+    await type('by the keys')
+    const tab = document.querySelector('[role="tab"][aria-selected="true"]')!
+    await focus(tab)
+    await triggerKeyEvent(tab, 'keydown', 'ArrowLeft')
+    await done()
+    assert.strictEqual(await s.activeTab(), 'Main')
+    assert.deepEqual(firstCells(book), ['by the tab', 'by the keys'])
+
+    await type('by the button')
+    await s.addSheet()
+    await done()
+    assert.strictEqual(await s.activeTab(), 'Sheet3')
+    assert.deepEqual(firstCells(book), ['by the button', 'by the keys'])
+    await a11yAuditChecked()
+  })
+
+  test('the formula bar takes the text of the open editor', async function (assert) {
+    const { engine, book, editing } = await setup()
+    await render(
+      <template>
+        <div style="block-size: 300px">
+          <LatticeSheet @workbook={{book}} @label="Budget" @editing={{editing}} />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    await s.openEditor('A1')
+    await s.typeInEditor('typed')
+    await s.formulaBar.click()
+    await engine.idle()
+    await settled()
+    assert.strictEqual(editing.active, null, 'the editor is closed')
+    assert.strictEqual(await s.formula(), 'typed')
+    await s.enterFormula('in the bar')
+    await engine.idle()
+    await settled()
+    assert.deepEqual(firstCells(book), ['in the bar', 'two'])
+    await a11yAuditChecked()
+  })
+
+  test('a remote change after a switch does not put a value of the other sheet into the open editor', async function (assert) {
+    const { engine, book, editing } = await setup()
+    const { collab, remote } = session(book)
+    await render(
+      <template>
+        <div style="block-size: 300px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    const idle = async () => {
+      await engine.idle()
+      await settled()
+    }
+    // The user types nothing, and selects the other sheet.
+    await s.openEditor('A1')
+    await s.switchTo('Data')
+    remote(1, [{ type: 'setCell', sheet: 's2', row: 'r2', col: 'c1', value: 'by Ann' }])
+    await idle()
+    if (await s.isEditorOpen()) await s.commitEditor()
+    await idle()
+    assert.deepEqual(firstCells(book), ['one', 'two'])
+    assert.strictEqual(editing.active, null, 'the editor is closed')
+
+    // A click with no press and no focus, as some assistive technology sends it: the editor stays.
+    await s.switchTo('Main')
+    await s.openEditor('A1')
+    const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].at(-1)!
+    tab.click()
+    await settled()
+    remote(2, [{ type: 'setCell', sheet: 's2', row: 'r2', col: 'c1', value: 'by Bo' }])
+    await idle()
+    assert.strictEqual(await s.activeTab(), 'Data')
+    assert.strictEqual(await s.editorValue(), 'one', 'the text of its own sheet')
+    await s.commitEditor()
+    await idle()
+    assert.deepEqual(firstCells(book), ['one', 'two'])
+    await a11yAuditChecked()
+    collab.close()
+  })
+
+  test('another user removes the sheet of the open editor', async function (assert) {
+    const { engine, book, editing } = await setup()
+    const { collab, remote } = session(book)
+    await render(
+      <template>
+        <div style="block-size: 300px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    await s.switchTo('Data')
+    await s.openEditor('A1')
+    remote(1, [{ type: 'removeSheet', id: 's2' }])
+    await settled()
+    assert.strictEqual(await s.activeTab(), 'Main')
+    editing.cancel()
+    await engine.idle()
+    await settled()
+    assert.strictEqual(await s.text('A1'), 'one')
+    await a11yAuditChecked()
+    collab.close()
   })
 
   test('an undo after a switch goes to the sheet of the edit', async function (assert) {

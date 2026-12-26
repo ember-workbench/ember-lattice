@@ -433,7 +433,13 @@ export class ServerRowModel<
       const r = ranges.get(node)
       ranges.set(node, r ? [Math.min(r[0], local), Math.max(r[1], local + 1)] : [local, local + 1])
     }
-    for (const [node, [from, to]] of ranges) node.cache.ensure(from, to)
+    for (const [node, [from, to]] of ranges) {
+      node.cache.ensure(from, to)
+      // An open group with no rows has no row in view that loads it. Its rows can be there again.
+      for (const child of node.children) {
+        if (child.count === 0 && child.index >= from && child.index < to) child.cache.ensure(0, 1)
+      }
+    }
   }
 
   private reset() {

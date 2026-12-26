@@ -47,6 +47,10 @@ selection into the rows below it. Ctrl+R copies the first column into the column
 With one row or one column selected, the source is the row above or the column to the left. A
 formula moves as it does with the fill handle. A fill is one undo step.
 
+A press outside the grid saves the open editor, for example a press on a tab, on **Add sheet** or
+in the formula bar. The text goes into the sheet of the editor. The arrow keys on the tabs do the
+same, because the focus leaves the grid.
+
 The cell editor has the cell address as its name. A cell with a value that breaks a validation
 has `aria-invalid`, and its description is the validation note. The marks of other users are in
 the cell description too, for example "Locked: Ann is editing this cell."
