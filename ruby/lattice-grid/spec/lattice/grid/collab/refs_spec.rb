@@ -21,6 +21,12 @@ RSpec.describe Lattice::Grid::Collab::Refs do
       .to eq("=SUM({{c1,r2:c1,r2}})+{{c1,r1}}+SUM({{c1,r2:c1,r2}})")
   end
 
+  it "moves the ends of a range that goes from the bottom to the top" do
+    deletion = { "sheet" => "s1", "rows" => %w[r4 r1], "cols" => %w[c2] }
+    expect(described_class.shrink_deleted("=SUM({{c2,r4:c1,r1}})", "s1", ctx, deletion))
+      .to eq("=SUM({{c1,r3:c1,r2}})")
+  end
+
   it "keeps a range on another sheet as it is" do
     formula = "=SUM({{s2!k1,q1:k1,q1}})"
     expect(described_class.shrink_deleted(formula, "s1", ctx, { "sheet" => "s1", "rows" => %w[r1] })).to eq(formula)

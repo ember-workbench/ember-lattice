@@ -53,6 +53,55 @@ describe('parseA1 and printA1', () => {
   })
 })
 
+describe('parseA1 at the edges of a sheet', () => {
+  it('takes the last cell, column and row, and rejects what is after them', () => {
+    expect(parseA1('XFD1048576')?.start).toMatchObject({ col: 16_383, row: 1_048_575 })
+    expect(parseA1('A:XFD')?.end).toEqual({ col: 16_383, colAbs: false, rowAbs: false })
+    expect(parseA1('1:1048576')?.end).toEqual({ row: 1_048_575, colAbs: false, rowAbs: false })
+    for (const text of ['XFE1', 'A1:XFE2', 'A1:B0', 'XFE:A', 'A:XFE', '0:1', '1:0', '1048577:1']) {
+      expect(parseA1(text), text).toBeUndefined()
+    }
+    expect(parseA1('1:1048577')).toBeUndefined()
+  })
+
+  it('has no sheet and no end when the text has none', () => {
+    expect(Object.keys(parseA1('A1')!)).toEqual(['start'])
+    expect(Object.keys(parseA1('S!A1:B2')!).sort()).toEqual(['end', 'sheet', 'start'])
+  })
+})
+
+describe('names with letters that are not ASCII', () => {
+  const kinds = (formula: string) => scanFormula(formula).map(token => [token.kind, token.text])
+
+  it('reads a sheet name with no quotes', () => {
+    expect(kinds('=Umsätze!A1+Données.2!B$2+売上!C3')).toEqual([
+      ['text', '='],
+      ['ref', 'Umsätze!A1'],
+      ['text', '+'],
+      ['ref', 'Données.2!B$2'],
+      ['text', '+'],
+      ['ref', '売上!C3'],
+    ])
+    expect(parseA1('Umsätze!A1')?.sheet).toBe('Umsätze')
+  })
+
+  it('does not read a part of a name as a ref', () => {
+    expect(kinds('=Straße1+Größe+A1é')).toEqual([['text', '=Straße1+Größe+A1é']])
+    expect(formulaNames('=Straße1*Größe+größe+été(1)')).toEqual(['Straße1', 'Größe'])
+  })
+
+  it('reads a ref after a space or a sign that is not a letter', () => {
+    expect(kinds('=A1\u00a0+\u00a0B2×C3')).toEqual([
+      ['text', '='],
+      ['ref', 'A1'],
+      ['text', '\u00a0+\u00a0'],
+      ['ref', 'B2'],
+      ['text', '×'],
+      ['ref', 'C3'],
+    ])
+  })
+})
+
 describe('scanFormula', () => {
   const refs = (formula: string) =>
     scanFormula(formula)
@@ -74,6 +123,12 @@ describe('scanFormula', () => {
 
   it('does not take a name that looks like R1C1, a long name or a table column', () => {
     expect(refs('=R2C3+ABCD1+Table1[Col]+A1.5')).toEqual([])
+  })
+
+  it('takes a string with no end as text, and no ref after a quote, a bracket or a brace', () => {
+    expect(refs('="A1')).toEqual([])
+    expect(refs('="a""A1"&B1')).toEqual(['B1'])
+    expect(refs("=x'A1+]A1+}A1")).toEqual([])
   })
 
   it('keeps the text of every token, so the tokens join back to the formula', () => {

@@ -23,6 +23,19 @@ describe('R1C1', () => {
     expect(fromR1C1('=Tax+"RC"+RC[1]', base)).toBe('=Tax+"RC"+D5')
   })
 
+  it('reads a lone row or column as a whole row or column, on a sheet too', () => {
+    expect(fromR1C1("=SUM(R2)+SUM(C[1])+SUM(R)+SUM('My Sheet'!C3)", base)).toBe(
+      "=SUM($2:$2)+SUM(D:D)+SUM(5:5)+SUM('My Sheet'!$C:$C)",
+    )
+    expect(fromR1C1('=Umsätze!R1C1+Größe', base)).toBe("='Umsätze'!$A$1+Größe")
+  })
+
+  it('gives #REF! for each end of a range outside the sheet', () => {
+    expect(fromR1C1('=R[-9]C:RC+RC:RC[-3]+C[-3]+R[-5]+S!RC[-9]', base)).toBe(
+      '=#REF!+#REF!+#REF!+#REF!+#REF!',
+    )
+  })
+
   it('gives #REF! for an offset outside the sheet', () => {
     expect(fromR1C1('=R[-9]C', base)).toBe('=#REF!')
   })

@@ -134,23 +134,42 @@ function toIdPart(part: A1Part, rows: Axis, cols: Axis): IdPart | undefined {
   return out
 }
 
+/** The rows and the columns of a sheet, or undefined when the sheet is not there. */
+function axesOf(ctx: RefContext, sheetId: string | undefined) {
+  if (sheetId === undefined) return undefined
+  const rows = ctx.rows(sheetId)
+  const cols = ctx.cols(sheetId)
+  return rows && cols ? { sheetId, rows, cols } : undefined
+}
+
+/** Converts the start and the end of a ref. Gives undefined when one of them has no result. */
+function mapEnds<From, To>(
+  ref: { start: From; end?: From },
+  convert: (part: From) => To | undefined,
+): { start: To; end?: To } | undefined {
+  const start = convert(ref.start)
+  if (!start) return undefined
+  if (!ref.end) return { start }
+  const end = convert(ref.end)
+  return end && { start, end }
+}
+
+/** The ID ref of an A1 ref, or undefined when it is outside its sheet. */
+function toIdRef(ref: A1Ref, sheetId: string, ctx: RefContext): IdRef | undefined {
+  const axes = axesOf(ctx, ref.sheet === undefined ? sheetId : ctx.sheetId(ref.sheet))
+  if (!axes) return undefined
+  const out: IdRef | undefined = mapEnds(ref, part => toIdPart(part, axes.rows, axes.cols))
+  if (out && ref.sheet !== undefined) out.sheet = axes.sheetId
+  return out
+}
+
 /** Converts the A1 refs of a formula on sheet `sheetId` to the stored ID form. */
 export function toStored(formula: string, sheetId: string, ctx: RefContext): string {
   return scanFormula(formula)
     .map(token => {
       if (token.kind === 'text') return token.text
-      const ref = token.ref
-      const sid = ref.sheet === undefined ? sheetId : ctx.sheetId(ref.sheet)
-      const rows = sid === undefined ? undefined : ctx.rows(sid)
-      const cols = sid === undefined ? undefined : ctx.cols(sid)
-      if (!rows || !cols || sid === undefined) return REF_ERROR
-      const start = toIdPart(ref.start, rows, cols)
-      const end = ref.end && toIdPart(ref.end, rows, cols)
-      if (!start || (ref.end && !end)) return REF_ERROR
-      const out: IdRef = { start }
-      if (ref.sheet !== undefined) out.sheet = sid
-      if (end) out.end = end
-      return printStored(out)
+      const ref = toIdRef(token.ref, sheetId, ctx)
+      return ref ? printStored(ref) : REF_ERROR
     })
     .join('')
 }
@@ -173,16 +192,11 @@ function toA1Part(part: IdPart, rows: Axis, cols: Axis): A1Part | undefined {
 /** Resolves a stored ref to A1 indices, or undefined when a row, column or sheet is gone. */
 export function resolveRef(ref: IdRef, sheetId: string, ctx: RefContext): A1Ref | undefined {
   const sid = ref.sheet ?? sheetId
-  const rows = ctx.rows(sid)
-  const cols = ctx.cols(sid)
+  const axes = axesOf(ctx, sid)
   const name = ctx.sheetName(sid)
-  if (!rows || !cols || name === undefined) return undefined
-  const start = toA1Part(ref.start, rows, cols)
-  const end = ref.end && toA1Part(ref.end, rows, cols)
-  if (!start || (ref.end && !end)) return undefined
-  const out: A1Ref = { start }
-  if (ref.sheet !== undefined) out.sheet = name
-  if (end) out.end = end
+  if (!axes || name === undefined) return undefined
+  const out: A1Ref | undefined = mapEnds(ref, part => toA1Part(part, axes.rows, axes.cols))
+  if (out && ref.sheet !== undefined) out.sheet = name
   return out
 }
 
@@ -197,10 +211,41 @@ export function toA1(stored: string, sheetId: string, ctx: RefContext): string {
     .join('')
 }
 
+/** The first ID that stays, from `from` to `to`. A range can go from the bottom to the top. */
+function nearest(axis: Axis, from: string, to: string, gone: ReadonlySet<string>) {
+  if (!gone.has(from)) return from
+  const last = axis.index(to)
+  if (last < 0) return undefined
+  let i = axis.index(from)
+  const step = i <= last ? 1 : -1
+  for (; step > 0 ? i <= last : i >= last; i += step) {
+    const id = axis.id(i)
+    if (id !== undefined && !gone.has(id)) return id
+  }
+  return undefined
+}
+
 export interface Deletion {
   sheet: string
   rows?: readonly string[]
   cols?: readonly string[]
+}
+
+type Range = IdRef & { end: IdPart }
+
+/** Moves the ends of the range on one axis, when the delete removes them. */
+function shrinkAxis(
+  range: Range,
+  key: 'row' | 'col',
+  axis: Axis | undefined,
+  ids: readonly string[],
+) {
+  const a = range.start[key]
+  const b = range.end[key]
+  if (!axis || a === undefined || b === undefined) return
+  const gone = new Set(ids)
+  range.start[key] = nearest(axis, a, b, gone) ?? a
+  range.end[key] = nearest(axis, b, a, gone) ?? b
 }
 
 /**
@@ -214,40 +259,15 @@ export function shrinkDeleted(
   ctx: RefContext,
   deletion: Deletion,
 ): string {
+  const { sheet, rows, cols } = deletion
   return scanStored(stored)
     .map(token => {
       if (token.kind === 'text') return token.text
       const ref = token.ref
-      if ((ref.sheet ?? sheetId) !== deletion.sheet || !ref.end) return token.text
-      const out: IdRef = { ...ref, start: { ...ref.start }, end: { ...ref.end } }
-      for (const [key, ids] of [
-        ['row', deletion.rows],
-        ['col', deletion.cols],
-      ] as const) {
-        if (!ids?.length) continue
-        const gone = new Set(ids)
-        const axis = key === 'row' ? ctx.rows(deletion.sheet) : ctx.cols(deletion.sheet)
-        const a = out.start[key]
-        const b = out.end![key]
-        if (!axis || a === undefined || b === undefined) continue
-        const from = axis.index(a)
-        const to = axis.index(b)
-        const pick = (i: number, step: number) => {
-          for (; step > 0 ? i <= to : i >= from; i += step) {
-            const id = axis.id(i)
-            if (id !== undefined && !gone.has(id)) return id
-          }
-          return undefined
-        }
-        if (gone.has(a)) {
-          const id = pick(from, 1)
-          if (id !== undefined) out.start[key] = id
-        }
-        if (gone.has(b)) {
-          const id = pick(to, -1)
-          if (id !== undefined) out.end![key] = id
-        }
-      }
+      if ((ref.sheet ?? sheetId) !== sheet || !ref.end) return token.text
+      const out: Range = { ...ref, start: { ...ref.start }, end: { ...ref.end } }
+      if (rows) shrinkAxis(out, 'row', ctx.rows(sheet), rows)
+      if (cols) shrinkAxis(out, 'col', ctx.cols(sheet), cols)
       return printStored(out)
     })
     .join('')
