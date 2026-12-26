@@ -33,7 +33,7 @@ const isSelected = (option: string, value: unknown) => option === textOf(value)
 abstract class SheetEditor extends Component<SheetEditorSignature> {
   abstract readonly surface: SheetSurface
   /** The edited cell: the active cell when the edit opened. The subclass sets it. */
-  cell: { row: string; col: string } | null = null
+  cell: { sheet: string; row: string; col: string } | null = null
   /** The cell text in the model that the editor started from. */
   base = ''
   /** Another user changed the cell after the user typed. */
@@ -53,8 +53,10 @@ abstract class SheetEditor extends Component<SheetEditorSignature> {
   /** The surface calls this after the ops of another user. */
   remoteChange(): void {
     const cell = this.cell
-    if (!cell) return
-    const now = this.surface.workbook.formulaText(this.surface.sheetId, cell.row, cell.col)
+    const { workbook } = this.surface
+    // Not the sheet on the page: a tab can change it. Another user can also remove the sheet.
+    if (!cell || !workbook.sheets.some(sheet => sheet.id === cell.sheet)) return
+    const now = workbook.formulaText(cell.sheet, cell.row, cell.col)
     if (now === this.base) return
     const untouched = this.text === this.base
     this.base = now
@@ -123,9 +125,10 @@ export function editorFor(surface: SheetSurface): ComponentLike<SheetEditorSigna
     constructor(owner: Owner, args: SheetEditorSignature['Args']) {
       super(owner, args)
       const a = surface.active
-      this.cell = a && { row: a.rowId, col: a.columnId }
+      this.cell = a && { sheet: surface.sheetId, row: a.rowId, col: a.columnId }
       if (this.cell) {
-        this.base = surface.workbook.formulaText(surface.sheetId, this.cell.row, this.cell.col)
+        const { sheet, row, col } = this.cell
+        this.base = surface.workbook.formulaText(sheet, row, col)
       }
       surface.editor = this
       surface.editing(this.cell)

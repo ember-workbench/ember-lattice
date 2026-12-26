@@ -98,6 +98,7 @@ class SheetView extends Component<LatticeSheetSignature> {
           @label={{@label}}
           @rowHeight={{this.surface.rowHeight}}
           @editing={{@editing}}
+          @stopEditingWhenCellsLoseFocus={{true}}
           @stateHost={{this.surface.stateHost}}
           @notes={{this.notes}}
           data-lt-preset='sheet'
