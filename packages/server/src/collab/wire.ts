@@ -131,8 +131,8 @@ const SHEET_NAME = /^[^[\]:*?/\\']{1,31}$/
 const NAME = /^[A-Za-z_\\][\w.]{0,254}$/
 const ERRORS = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'])
 const STYLE_FLAGS = ['bold', 'italic', 'underline', 'strike', 'wrap'] as const
-const ALIGN = new Set(['left', 'center', 'right'])
-const VALIGN = new Set(['top', 'middle', 'bottom'])
+const ALIGN: ReadonlySet<unknown> = new Set(['left', 'center', 'right'])
+const VALIGN: ReadonlySet<unknown> = new Set(['top', 'middle', 'bottom'])
 const SIDES = new Set(['top', 'right', 'bottom', 'left'])
 
 const badString = (s: string) => s.includes('\u0000') || /\p{Cs}/u.test(s)
@@ -215,35 +215,43 @@ function range(input: unknown, path: string): RangeRef {
   }
 }
 
+function longText(input: unknown, path: string): string {
+  return text(input, path, COLLAB_LIMITS.maxText)
+}
+
 function short(input: unknown, path: string): string {
   return text(input, path, COLLAB_LIMITS.maxShort)
+}
+
+/** One value of a closed list. */
+function choice<T>(input: unknown, path: string, known: ReadonlySet<unknown>): T {
+  if (!known.has(input)) fail(`${path} is not known`)
+  return input as T
+}
+
+function border(input: unknown, path: string): NonNullable<CellStyle['border']> {
+  const o = obj(input, path, [], [...SIDES])
+  return Object.fromEntries(
+    Object.entries(o).map(([side, v]) => [side, short(v, `${path}.${side}`)]),
+  )
 }
 
 function style(input: unknown, path: string): CellStyle {
   const keys = [...STYLE_FLAGS, 'color', 'fill', 'align', 'valign', 'border']
   const o = obj(input, path, [], keys)
+  const p = (key: string) => `${path}.${key}`
+  const has = (key: string) => Object.hasOwn(o, key)
   const out: CellStyle = {}
   for (const flag of STYLE_FLAGS) {
-    if (!Object.hasOwn(o, flag)) continue
-    if (!is.boolean(o[flag])) fail(`${path}.${flag} must be a boolean`)
+    if (!has(flag)) continue
+    if (!is.boolean(o[flag])) fail(`${p(flag)} must be a boolean`)
     out[flag] = o[flag]
   }
-  if (Object.hasOwn(o, 'color')) out.color = short(o['color'], `${path}.color`)
-  if (Object.hasOwn(o, 'fill')) out.fill = short(o['fill'], `${path}.fill`)
-  if (Object.hasOwn(o, 'align')) {
-    if (!ALIGN.has(o['align'] as string)) fail(`${path}.align is not known`)
-    out.align = o['align'] as CellStyle['align']
-  }
-  if (Object.hasOwn(o, 'valign')) {
-    if (!VALIGN.has(o['valign'] as string)) fail(`${path}.valign is not known`)
-    out.valign = o['valign'] as CellStyle['valign']
-  }
-  if (Object.hasOwn(o, 'border')) {
-    const b = obj(o['border'], `${path}.border`, [], [...SIDES])
-    out.border = Object.fromEntries(
-      Object.entries(b).map(([side, v]) => [side, short(v, `${path}.border.${side}`)]),
-    )
-  }
+  if (has('color')) out.color = short(o['color'], p('color'))
+  if (has('fill')) out.fill = short(o['fill'], p('fill'))
+  if (has('align')) out.align = choice(o['align'], p('align'), ALIGN)
+  if (has('valign')) out.valign = choice(o['valign'], p('valign'), VALIGN)
+  if (has('border')) out.border = border(o['border'], p('border'))
   return out
 }
 
@@ -278,165 +286,206 @@ function sizes(input: unknown, path: string): Record<string, number | null> {
   )
 }
 
-function op(input: unknown, path: string): CollabOp {
-  if (!is.plainObject(input)) fail(`${path} must be an object`)
-  const p = (key: string) => `${path}.${key}`
-  switch (input['type']) {
-    case 'setCell': {
-      const o = obj(input, path, ['type', 'sheet', 'row', 'col'], ['value', 'formula'])
-      const out: SheetOp = {
-        type: 'setCell',
-        ...cell({ sheet: o['sheet'], row: o['row'], col: o['col'] }, path),
-      }
-      if (Object.hasOwn(o, 'value')) out.value = value(o['value'], p('value'))
-      if (Object.hasOwn(o, 'formula')) {
-        const f = text(o['formula'], p('formula'), COLLAB_LIMITS.maxText)
-        if (!f.startsWith('=') || f.length < 2) fail(`${p('formula')} must start with =`)
-        out.formula = f
-      }
-      return out
-    }
-    case 'insertRows':
-    case 'insertCols': {
-      const o = obj(input, path, ['type', 'sheet', 'ids', 'before'])
-      return {
-        type: input['type'],
-        sheet: id(o['sheet'], p('sheet')),
-        ids: ids(o['ids'], p('ids')),
-        before: o['before'] === null ? null : id(o['before'], p('before')),
-      }
-    }
-    case 'deleteRows':
-    case 'deleteCols': {
-      const o = obj(input, path, ['type', 'sheet', 'ids'])
-      return {
-        type: input['type'],
-        sheet: id(o['sheet'], p('sheet')),
-        ids: ids(o['ids'], p('ids')),
-      }
-    }
-    case 'setFormat': {
-      const o = obj(input, path, ['type', 'range', 'format'])
-      const format = o['format'] === null ? null : short(o['format'], p('format'))
-      return { type: 'setFormat', range: range(o['range'], p('range')), format }
-    }
-    case 'setStyle': {
-      const o = obj(input, path, ['type', 'range', 'style'])
-      const s = o['style'] === null ? null : style(o['style'], p('style'))
-      return { type: 'setStyle', range: range(o['range'], p('range')), style: s }
-    }
-    case 'merge':
-    case 'unmerge': {
-      const o = obj(input, path, ['type', 'range'])
-      return { type: input['type'], range: range(o['range'], p('range')) }
-    }
-    case 'setName': {
-      const o = obj(input, path, ['type', 'name', 'ref'])
-      const name = text(o['name'], p('name'), 255)
-      if (!NAME.test(name)) fail(`${p('name')} is not a valid name`)
-      const ref = o['ref'] === null ? null : text(o['ref'], p('ref'), COLLAB_LIMITS.maxText)
-      return { type: 'setName', name, ref }
-    }
-    case 'addSheet': {
-      const o = obj(input, path, ['type', 'id', 'name', 'rows', 'cols'])
-      return {
-        type: 'addSheet',
-        id: id(o['id'], p('id')),
-        name: sheetName(o['name'], p('name')),
-        rows: ids(o['rows'], p('rows')),
-        cols: ids(o['cols'], p('cols')),
-      }
-    }
-    case 'removeSheet': {
-      const o = obj(input, path, ['type', 'id'])
-      return { type: 'removeSheet', id: id(o['id'], p('id')) }
-    }
-    case 'renameSheet': {
-      const o = obj(input, path, ['type', 'id', 'name'])
-      return {
-        type: 'renameSheet',
-        id: id(o['id'], p('id')),
-        name: sheetName(o['name'], p('name')),
-      }
-    }
-    case 'setNote': {
-      const o = obj(input, path, ['type', 'sheet', 'row', 'col', 'note'])
-      const note = o['note'] === null ? null : text(o['note'], p('note'), COLLAB_LIMITS.maxText)
-      return {
-        type: 'setNote',
-        ...cell({ sheet: o['sheet'], row: o['row'], col: o['col'] }, path),
-        note,
-      }
-    }
-    case 'freeze': {
-      const o = obj(input, path, ['type', 'sheet', 'rows', 'cols'])
-      return {
-        type: 'freeze',
-        sheet: id(o['sheet'], p('sheet')),
-        rows: count(o['rows'], p('rows')),
-        cols: count(o['cols'], p('cols')),
-      }
-    }
-    case 'resizeCols':
-    case 'resizeRows': {
-      const o = obj(input, path, ['type', 'sheet', 'sizes'])
-      return {
-        type: input['type'],
-        sheet: id(o['sheet'], p('sheet')),
-        sizes: sizes(o['sizes'], p('sizes')),
-      }
-    }
-    default:
-      fail(`${p('type')} is not a known op`)
+function nullable<T>(input: unknown, path: string, read: (x: unknown, path: string) => T) {
+  return input === null ? null : read(input, path)
+}
+
+/** Reads an op of the type `type`: its keys, then the value of each key. */
+type ReadOp = (input: unknown, path: string, type: string) => CollabOp
+
+function formula(input: unknown, path: string): string {
+  const f = text(input, path, COLLAB_LIMITS.maxText)
+  if (!f.startsWith('=') || f.length < 2) fail(`${path} must start with =`)
+  return f
+}
+
+/** The cell of an op: the keys `sheet`, `row` and `col` of the op itself. */
+const opCell = (o: Rec, path: string) =>
+  cell({ sheet: o['sheet'], row: o['row'], col: o['col'] }, path)
+
+const setCell: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'sheet', 'row', 'col'], ['value', 'formula'])
+  const out: SheetOp = { type: 'setCell', ...opCell(o, path) }
+  if (Object.hasOwn(o, 'value')) out.value = value(o['value'], `${path}.value`)
+  if (Object.hasOwn(o, 'formula')) out.formula = formula(o['formula'], `${path}.formula`)
+  return out
+}
+
+const setNote: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'sheet', 'row', 'col', 'note'])
+  const note = nullable(o['note'], `${path}.note`, longText)
+  return { type: 'setNote', ...opCell(o, path), note }
+}
+
+const insert: ReadOp = (input, path, type) => {
+  const o = obj(input, path, ['type', 'sheet', 'ids', 'before'])
+  return {
+    type: type as 'insertRows' | 'insertCols',
+    sheet: id(o['sheet'], `${path}.sheet`),
+    ids: ids(o['ids'], `${path}.ids`),
+    before: nullable(o['before'], `${path}.before`, id),
   }
 }
 
-function nullable<T>(input: unknown, path: string, read: (x: unknown, path: string) => T) {
-  return input === null ? null : read(input, path)
+const remove: ReadOp = (input, path, type) => {
+  const o = obj(input, path, ['type', 'sheet', 'ids'])
+  return {
+    type: type as 'deleteRows' | 'deleteCols',
+    sheet: id(o['sheet'], `${path}.sheet`),
+    ids: ids(o['ids'], `${path}.ids`),
+  }
+}
+
+const setFormat: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'range', 'format'])
+  const format = nullable(o['format'], `${path}.format`, short)
+  return { type: 'setFormat', range: range(o['range'], `${path}.range`), format }
+}
+
+const setStyle: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'range', 'style'])
+  const s = nullable(o['style'], `${path}.style`, style)
+  return { type: 'setStyle', range: range(o['range'], `${path}.range`), style: s }
+}
+
+const merge: ReadOp = (input, path, type) => {
+  const o = obj(input, path, ['type', 'range'])
+  return { type: type as 'merge' | 'unmerge', range: range(o['range'], `${path}.range`) }
+}
+
+const setName: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'name', 'ref'])
+  const name = text(o['name'], `${path}.name`, 255)
+  if (!NAME.test(name)) fail(`${path}.name is not a valid name`)
+  return { type: 'setName', name, ref: nullable(o['ref'], `${path}.ref`, longText) }
+}
+
+const addSheet: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'id', 'name', 'rows', 'cols'])
+  return {
+    type: 'addSheet',
+    id: id(o['id'], `${path}.id`),
+    name: sheetName(o['name'], `${path}.name`),
+    rows: ids(o['rows'], `${path}.rows`),
+    cols: ids(o['cols'], `${path}.cols`),
+  }
+}
+
+const removeSheet: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'id'])
+  return { type: 'removeSheet', id: id(o['id'], `${path}.id`) }
+}
+
+const renameSheet: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'id', 'name'])
+  return {
+    type: 'renameSheet',
+    id: id(o['id'], `${path}.id`),
+    name: sheetName(o['name'], `${path}.name`),
+  }
+}
+
+const freeze: ReadOp = (input, path) => {
+  const o = obj(input, path, ['type', 'sheet', 'rows', 'cols'])
+  return {
+    type: 'freeze',
+    sheet: id(o['sheet'], `${path}.sheet`),
+    rows: count(o['rows'], `${path}.rows`),
+    cols: count(o['cols'], `${path}.cols`),
+  }
+}
+
+const resize: ReadOp = (input, path, type) => {
+  const o = obj(input, path, ['type', 'sheet', 'sizes'])
+  return {
+    type: type as 'resizeCols' | 'resizeRows',
+    sheet: id(o['sheet'], `${path}.sheet`),
+    sizes: sizes(o['sizes'], `${path}.sizes`),
+  }
+}
+
+// A `Map`, not an object: the type comes from the client, and an object has `constructor`.
+const OPS = new Map<unknown, ReadOp>(
+  Object.entries({
+    setCell,
+    insertRows: insert,
+    insertCols: insert,
+    deleteRows: remove,
+    deleteCols: remove,
+    setFormat,
+    setStyle,
+    merge,
+    unmerge: merge,
+    setName,
+    addSheet,
+    removeSheet,
+    renameSheet,
+    setNote,
+    freeze,
+    resizeCols: resize,
+    resizeRows: resize,
+  } satisfies Record<CollabOp['type'], ReadOp>),
+)
+
+function op(input: unknown, path: string): CollabOp {
+  if (!is.plainObject(input)) fail(`${path} must be an object`)
+  const type = input['type']
+  const read = OPS.get(type)
+  if (!read) fail(`${path}.type is not a known op`)
+  return read(input, path, type as string)
+}
+
+function join(input: Rec): ClientMessage {
+  const o = obj(input, 'join', ['v', 'type', 'docId', 'clientId', 'sinceSeq'], ['name'])
+  const out: ClientMessage = {
+    v: 1,
+    type: 'join',
+    docId: id(o['docId'], 'docId'),
+    clientId: id(o['clientId'], 'clientId'),
+    sinceSeq: nullable(o['sinceSeq'], 'sinceSeq', seq),
+  }
+  if (Object.hasOwn(o, 'name')) out.name = short(o['name'], 'name')
+  return out
+}
+
+function submit(input: Rec): ClientMessage {
+  const o = obj(input, 'submit', ['v', 'type', 'docId', 'clientId', 'opId', 'baseSeq', 'ops'])
+  if (!is.array(o['ops'])) fail('ops must be a list')
+  if (o['ops'].length > COLLAB_LIMITS.maxOps)
+    fail(`ops has more than ${COLLAB_LIMITS.maxOps} items`)
+  return {
+    v: 1,
+    type: 'submit',
+    docId: id(o['docId'], 'docId'),
+    clientId: id(o['clientId'], 'clientId'),
+    opId: id(o['opId'], 'opId'),
+    baseSeq: seq(o['baseSeq'], 'baseSeq'),
+    ops: o['ops'].map((x, i) => op(x, `ops[${i}]`)),
+  }
+}
+
+function presence(input: Rec): ClientMessage {
+  const o = obj(input, 'presence', ['v', 'type', 'docId', 'cursor', 'selection', 'editing'])
+  return {
+    v: 1,
+    type: 'presence',
+    docId: id(o['docId'], 'docId'),
+    cursor: nullable(o['cursor'], 'cursor', cell),
+    selection: nullable(o['selection'], 'selection', range),
+    editing: nullable(o['editing'], 'editing', cell),
+  }
 }
 
 function message(input: unknown): ClientMessage {
   if (!is.plainObject(input)) fail('the message must be an object')
   if (input['v'] !== COLLAB_VERSION) fail(`v must be ${COLLAB_VERSION}`)
   switch (input['type']) {
-    case 'join': {
-      const o = obj(input, 'join', ['v', 'type', 'docId', 'clientId', 'sinceSeq'], ['name'])
-      const out: ClientMessage = {
-        v: 1,
-        type: 'join',
-        docId: id(o['docId'], 'docId'),
-        clientId: id(o['clientId'], 'clientId'),
-        sinceSeq: nullable(o['sinceSeq'], 'sinceSeq', seq),
-      }
-      if (Object.hasOwn(o, 'name')) out.name = short(o['name'], 'name')
-      return out
-    }
-    case 'submit': {
-      const o = obj(input, 'submit', ['v', 'type', 'docId', 'clientId', 'opId', 'baseSeq', 'ops'])
-      if (!is.array(o['ops'])) fail('ops must be a list')
-      if (o['ops'].length > COLLAB_LIMITS.maxOps)
-        fail(`ops has more than ${COLLAB_LIMITS.maxOps} items`)
-      return {
-        v: 1,
-        type: 'submit',
-        docId: id(o['docId'], 'docId'),
-        clientId: id(o['clientId'], 'clientId'),
-        opId: id(o['opId'], 'opId'),
-        baseSeq: seq(o['baseSeq'], 'baseSeq'),
-        ops: o['ops'].map((x, i) => op(x, `ops[${i}]`)),
-      }
-    }
-    case 'presence': {
-      const o = obj(input, 'presence', ['v', 'type', 'docId', 'cursor', 'selection', 'editing'])
-      return {
-        v: 1,
-        type: 'presence',
-        docId: id(o['docId'], 'docId'),
-        cursor: nullable(o['cursor'], 'cursor', cell),
-        selection: nullable(o['selection'], 'selection', range),
-        editing: nullable(o['editing'], 'editing', cell),
-      }
-    }
+    case 'join':
+      return join(input)
+    case 'submit':
+      return submit(input)
+    case 'presence':
+      return presence(input)
     default:
       fail('type is not a known message type')
   }

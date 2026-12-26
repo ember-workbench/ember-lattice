@@ -1,5 +1,5 @@
 import is from '@sindresorhus/is'
-import type { CellValue, FormulaEngine, SheetOp } from '@ember-lattice/formula'
+import type { CellChange, CellValue, FormulaEngine, SheetOp } from '@ember-lattice/formula'
 import { DocModel } from './model'
 import type { CollabStore, LogEntry } from './store'
 import { parseClientMessage } from './wire'
@@ -25,6 +25,7 @@ interface Conn {
   doc?: OpenDoc
   clientId?: string
   name?: string
+  closed: boolean
 }
 
 interface OpenDoc {
@@ -37,6 +38,8 @@ interface OpenDoc {
   conns: Set<Conn>
   presence: Map<string, { name: string; state: Presence; conn: Conn }>
   queue: Promise<unknown>
+  /** The model and the engine have an op that the log does not have. */
+  stale: boolean
 }
 
 export interface DocServer {
@@ -55,6 +58,10 @@ export interface DocServer {
 const MODEL_OPS = new Set(['setNote', 'freeze', 'resizeCols', 'resizeRows'])
 
 const key = (clientId: string, opId: string) => `${clientId} ${opId}`
+
+/** The doc ID of a message that does not parse, for its reject. */
+const docIdOf = (input: unknown): string =>
+  is.plainObject(input) && is.string(input['docId']) ? input['docId'] : ''
 
 /**
  * The op log server for sheet docs (plan 8.4). The server holds the truth: it orders the
@@ -97,6 +104,7 @@ export function createDocServer(options: DocServerOptions): DocServer {
       conns: new Set(),
       presence: new Map(),
       queue: Promise.resolve(),
+      stale: false,
     }
   }
 
@@ -106,32 +114,72 @@ export function createDocServer(options: DocServerOptions): DocServer {
       doc = open(docId)
       docs.set(docId, doc)
       // A doc that does not exist yet can be made later.
-      void doc.then(d => d ?? docs.delete(docId))
+      // An open that failed (the store or the engine is down) can work later.
+      const forget = () => docs.delete(docId)
+      void doc.then(d => d ?? forget(), forget)
     }
     return doc
   }
 
   /** Runs `fn` after the earlier work on the doc, one at a time. */
   function serial<T>(doc: OpenDoc, fn: () => Promise<T> | T): Promise<T> {
-    const next = doc.queue.then(fn)
+    const next = doc.queue.then(async () => {
+      if (doc.stale) await restore(doc)
+      return fn()
+    })
     doc.queue = next.catch(() => undefined)
     return next
   }
 
+  /** Goes back to the state of the log. */
+  async function restore(doc: OpenDoc) {
+    doc.stale = true
+    const { model, entries } = (await rebuild(doc.id))!
+    await doc.engine.load(model.sheetDoc())
+    if (doc.engine.watch) model.take(await doc.engine.watch(null))
+    doc.model = model
+    doc.stale = false
+    // A store can save an entry and then fail (the link to the database broke): it counts.
+    for (const entry of entries) if (entry.seq > doc.seq) publish(doc, entry)
+  }
+
+  /** The log has the entry: the doc has it too, and each client gets it. */
+  function publish(doc: OpenDoc, entry: LogEntry) {
+    doc.seq = entry.seq
+    doc.done.set(key(entry.clientId, entry.opId), entry.seq)
+    for (const c of doc.conns) c.send({ v: 1, type: 'ops', docId: doc.id, ...entry })
+  }
+
+  /** The entries after `since`, or undefined when the client must load a snapshot. */
+  async function missedEntries(doc: OpenDoc, since: number | null) {
+    if (since === null) return undefined
+    const missed = since > doc.seq ? [] : await store.entries(doc.id, since)
+    // A store can drop old entries: then the client loads a snapshot.
+    return missed.length === doc.seq - since ? missed : undefined
+  }
+
+  /** Takes a link off its doc, and tells the other clients. */
+  function leave(conn: Conn) {
+    const { doc, clientId } = conn
+    if (!doc || clientId === undefined) return
+    doc.conns.delete(conn)
+    conn.doc = undefined
+    if (doc.presence.get(clientId)?.conn === conn) doc.presence.delete(clientId)
+    for (const c of doc.conns) c.send({ v: 1, type: 'leave', docId: doc.id, clientId })
+  }
+
   async function join(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'join' }>) {
+    if (conn.closed) return
+    // A link has one doc and one client ID at a time.
+    if (conn.doc !== doc || conn.clientId !== m.clientId) leave(conn)
     conn.doc = doc
     conn.clientId = m.clientId
     conn.name = m.name ?? m.clientId
     doc.conns.add(conn)
     const v = 1 as const
-    const since = m.sinceSeq
-    const missed = since === null || since > doc.seq ? [] : await store.entries(doc.id, since)
-    // A store can drop old entries: then the client loads a snapshot.
-    if (since === null || missed.length !== doc.seq - since) {
-      conn.send({ v, type: 'snapshot', docId: doc.id, seq: doc.seq, doc: doc.model.toDoc() })
-    } else {
-      for (const e of missed) conn.send({ v, type: 'ops', docId: doc.id, ...e })
-    }
+    const missed = await missedEntries(doc, m.sinceSeq)
+    if (missed) for (const e of missed) conn.send({ v, type: 'ops', docId: doc.id, ...e })
+    else conn.send({ v, type: 'snapshot', docId: doc.id, seq: doc.seq, doc: doc.model.toDoc() })
     for (const [clientId, p] of doc.presence) {
       if (clientId !== m.clientId) {
         conn.send({ v, type: 'presence', docId: doc.id, clientId, name: p.name, ...p.state })
@@ -139,50 +187,73 @@ export function createDocServer(options: DocServerOptions): DocServer {
     }
   }
 
-  async function submit(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'submit' }>) {
-    const v = 1 as const
-    const seen = doc.done.get(key(m.clientId, m.opId))
-    if (seen !== undefined) {
-      conn.send({ v, type: 'ack', docId: doc.id, opId: m.opId, seq: seen })
-      return
-    }
-    const ops: CollabOp[] = []
+  /** Applies the ops that fit the model now, and gives them. */
+  function applyFitting(doc: OpenDoc, submitted: CollabOp[]): CollabOp[] {
     const read = new Map<string, CellValue | undefined>()
-    for (const op of m.ops) {
+    return submitted.flatMap(op => {
       const fit = doc.model.normalize(op)
-      if (!fit) continue
+      if (!fit) return []
       doc.model.apply(fit, read)
-      ops.push(fit)
-    }
-    if (ops.length === 0) {
-      conn.send({ v, type: 'reject', docId: doc.id, opId: m.opId, reason: 'conflict' })
-      return
-    }
-    let changes
+      return [fit]
+    })
+  }
+
+  /** The changes of the engine, or undefined when the engine refused an op. */
+  async function recalc(doc: OpenDoc, ops: CollabOp[]): Promise<CellChange[] | undefined> {
     try {
       // Notes, panes and sizes are model ops only: the engine does not know them.
       const engineOps = ops.filter((o): o is SheetOp => !MODEL_OPS.has(o.type))
-      changes = engineOps.length ? await doc.engine.apply(engineOps) : []
+      return engineOps.length ? await doc.engine.apply(engineOps) : []
     } catch {
+      return undefined
+    }
+  }
+
+  async function append(doc: OpenDoc, entry: LogEntry) {
+    try {
+      await store.append(doc.id, entry)
+    } catch (error) {
+      // The log is the truth: without the entry, the submit did not occur.
+      doc.stale = true
+      throw error
+    }
+    publish(doc, entry)
+  }
+
+  async function saveSnapshot(doc: OpenDoc) {
+    const snapshot = { seq: doc.seq, doc: doc.model.toDoc(), axes: doc.model.axes() }
+    try {
+      await store.saveSnapshot(doc.id, snapshot)
+    } catch (error) {
+      // The clients have the ops, and the log has them too. A later snapshot can save.
+      console.error(`Lattice: the snapshot ${doc.seq} of "${doc.id}" did not save.`, error)
+    }
+  }
+
+  async function submit(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'submit' }>) {
+    const { clientId, opId } = m
+    const v = 1 as const
+    const seen = doc.done.get(key(clientId, opId))
+    if (seen !== undefined) {
+      conn.send({ v, type: 'ack', docId: doc.id, opId, seq: seen })
+      return
+    }
+    const ops = applyFitting(doc, m.ops)
+    if (ops.length === 0) {
+      conn.send({ v, type: 'reject', docId: doc.id, opId, reason: 'conflict' })
+      return
+    }
+    const changes = await recalc(doc, ops)
+    if (!changes) {
       // The engine refused an op. Go back to the state of the log, and reject the submit.
-      doc.model = (await rebuild(doc.id))!.model
-      await doc.engine.load(doc.model.sheetDoc())
-      if (doc.engine.watch) doc.model.take(await doc.engine.watch(null))
-      conn.send({ v, type: 'reject', docId: doc.id, opId: m.opId, reason: 'invalid' })
+      await restore(doc)
+      conn.send({ v, type: 'reject', docId: doc.id, opId, reason: 'invalid' })
       return
     }
     doc.model.take(changes)
-    const entry: LogEntry = { seq: ++doc.seq, clientId: m.clientId, opId: m.opId, ops, changes }
-    doc.done.set(key(m.clientId, m.opId), entry.seq)
-    await store.append(doc.id, entry)
-    for (const c of doc.conns) c.send({ v, type: 'ops', docId: doc.id, ...entry })
-    if (entry.seq % snapshotEvery === 0) {
-      await store.saveSnapshot(doc.id, {
-        seq: entry.seq,
-        doc: doc.model.toDoc(),
-        axes: doc.model.axes(),
-      })
-    }
+    const entry: LogEntry = { seq: doc.seq + 1, clientId, opId, ops, changes }
+    await append(doc, entry)
+    if (entry.seq % snapshotEvery === 0) await saveSnapshot(doc)
   }
 
   function presence(conn: Conn, doc: OpenDoc, m: Extract<ClientMessage, { type: 'presence' }>) {
@@ -197,6 +268,18 @@ export function createDocServer(options: DocServerOptions): DocServer {
     }
   }
 
+  /** Runs one message. Gives the reason when the server does not take it. */
+  async function dispatch(conn: Conn, m: ClientMessage): Promise<string | undefined> {
+    const doc = await get(m.docId)
+    if (!doc) return 'unknown_doc'
+    if (m.type === 'join') await serial(doc, () => join(conn, doc, m))
+    else if (conn.doc !== doc) return 'not_joined'
+    else if (m.type === 'presence') presence(conn, doc, m)
+    else if (m.clientId !== conn.clientId) return 'not_joined'
+    else await serial(doc, () => submit(conn, doc, m))
+    return undefined
+  }
+
   return {
     async create(docId, doc) {
       const model = new DocModel(doc)
@@ -204,29 +287,34 @@ export function createDocServer(options: DocServerOptions): DocServer {
     },
 
     connect(send) {
-      const conn: Conn = { send }
+      const conn: Conn = {
+        closed: false,
+        send(message) {
+          if (conn.closed) return
+          try {
+            send(message)
+          } catch {
+            // The socket is gone. The other links must still get their messages.
+            close()
+          }
+        },
+      }
+      function close() {
+        conn.closed = true
+        leave(conn)
+      }
       const reject = (docId: string, opId: string | null, reason: string) =>
-        send({ v: 1, type: 'reject', docId, opId, reason })
+        conn.send({ v: 1, type: 'reject', docId, opId, reason })
       async function handle(input: unknown): Promise<void> {
         const parsed = parseClientMessage(input)
-        if (!parsed.ok) {
-          const docId = is.plainObject(input) && is.string(input['docId']) ? input['docId'] : ''
-          return reject(docId, null, 'bad_message')
-        }
+        if (!parsed.ok) return reject(docIdOf(input), null, 'bad_message')
         const m = parsed.message
         const opId = m.type === 'submit' ? m.opId : null
         try {
-          const doc = await get(m.docId)
-          if (!doc) return reject(m.docId, opId, 'unknown_doc')
-          if (m.type === 'join') return await serial(doc, () => join(conn, doc, m))
-          const joined = conn.doc === doc
-          if (!joined || (m.type === 'submit' && m.clientId !== conn.clientId)) {
-            return reject(m.docId, opId, 'not_joined')
-          }
-          if (m.type === 'submit') return await serial(doc, () => submit(conn, doc, m))
-          return presence(conn, doc, m)
+          const reason = await dispatch(conn, m)
+          if (reason) reject(m.docId, opId, reason)
         } catch {
-          return reject(m.docId, opId, 'server_error')
+          reject(m.docId, opId, 'server_error')
         }
       }
       let chain = Promise.resolve()
@@ -237,14 +325,7 @@ export function createDocServer(options: DocServerOptions): DocServer {
           chain = run
           return run
         },
-        close() {
-          const { doc, clientId } = conn
-          if (!doc || clientId === undefined) return
-          doc.conns.delete(conn)
-          conn.doc = undefined
-          if (doc.presence.get(clientId)?.conn === conn) doc.presence.delete(clientId)
-          for (const c of doc.conns) c.send({ v: 1, type: 'leave', docId: doc.id, clientId })
-        },
+        close,
       }
     },
 
