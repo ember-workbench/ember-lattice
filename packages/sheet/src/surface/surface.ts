@@ -19,13 +19,15 @@ import type { ColumnDef, LatticeLocale } from '@ember-lattice/core'
 import { GridStateHandle, rowNumberColumn } from '@ember-lattice/ember'
 import type { GridCellRef, GridRow, LatticeColumnMeta } from '@ember-lattice/ember'
 import { columnLabel, fromR1C1, toR1C1, toStored } from '@ember-lattice/formula'
-import type { CellRef, CellValue, RangeRef } from '@ember-lattice/formula'
+import type { CellRef, RangeRef } from '@ember-lattice/formula'
 import type { Area, InputResult, WorkbookOp } from '../types.ts'
+import { parseInput, setCellOp } from '../input.ts'
 import type { SheetBook, SheetModel } from './model.ts'
 import SheetCell from './sheet-cell.gts'
 import { editorFor } from './sheet-editor.gts'
 import { SheetCellValue, SheetRowRef } from './refs.ts'
 import { Later } from './later.ts'
+import { ViewportWatch } from './viewport-watch.ts'
 
 export { SheetCellValue, SheetRowRef }
 
@@ -86,24 +88,6 @@ const LOCAL_OPS = new Set<string>(['addRule', 'removeRule', 'addValidation', 're
 const COLUMN_SIZE = 100
 /** The least time in ms between two resize ops of one drag: about 10 ops each second. */
 const RESIZE_THROTTLE = 100
-/** The rows before and after the first row in view that the engine watches. */
-const WATCH_BEFORE = 40
-const WATCH_AFTER = 120
-/** The px before and after the first column in view that the engine watches. */
-const WATCH_LEFT = 1000
-const WATCH_RIGHT = 4000
-
-/** Reads typed text, as `Workbook.setInput` does: a formula, a number, a boolean or text. */
-function parseInput(text: string): { value?: CellValue; formula?: string } {
-  if (text === '') return {}
-  if (text.startsWith('=') && text.length > 1) return { formula: text }
-  const n = Number(text.trim())
-  if (text.trim() !== '' && Number.isFinite(n)) return { value: n }
-  const upper = text.toUpperCase()
-  if (upper === 'TRUE' || upper === 'FALSE') return { value: upper === 'TRUE' }
-  return { value: text }
-}
-
 /** Removes the cached table value of a cell, so the next read gets the new editor text. */
 function forget(row: unknown, col: string) {
   if (is.object(row) && '_valuesCache' in row && is.object(row._valuesCache)) {
@@ -128,6 +112,20 @@ class InputBatch {
   }
 }
 
+type Place = Area['start']
+
+const isCell = (at: { [K in keyof Place]: string | undefined }): at is Place => !!at.row && !!at.col
+
+/** What a validation check of a cell read. */
+interface ValidityRead {
+  value: unknown
+  rules: unknown
+  locale: string
+}
+
+const sameRead = (a: ValidityRead, b: ValidityRead) =>
+  a.value === b.value && a.rules === b.rules && a.locale === b.locale
+
 export class SheetSurface {
   readonly workbook: SheetBook
   readonly collab: SheetCollab | undefined
@@ -135,7 +133,7 @@ export class SheetSurface {
   readonly rowHeight: number
   /** The locale text of the surface: the row header, new sheet names and messages. */
   readonly locale: () => LatticeLocale
-  @tracked sheetId: string
+  @tracked private selected: string
   @tracked active: GridCellRef | null = null
   @tracked peers: SheetPeer[] = []
   /** The last refused input, for the live region. */
@@ -148,9 +146,7 @@ export class SheetSurface {
   #unsubscribe: () => void
   #presence: SheetCollab['onPresence']
   #remote: SheetCollab['onRemote']
-  #watching = false
-  #again = false
-  #watchKey = ''
+  readonly #watch = new ViewportWatch(this)
   #destroyed = false
   /** The resize drag in progress: its op, its undo group, its sizes and the time of the last op. */
   #drag: {
@@ -169,7 +165,7 @@ export class SheetSurface {
     this.locale = options.locale ?? (() => latticeLocale(undefined))
     this.collab = options.collab
     this.rowHeight = options.rowHeight
-    this.sheetId = workbook.sheets[0]?.id ?? ''
+    this.selected = workbook.sheets[0]?.id ?? ''
     // The grid notifies during its own updates: read its state after them.
     this.#unsubscribe = this.stateHost.subscribe(() => queueMicrotask(this.#sync))
     const collab = this.collab
@@ -194,6 +190,7 @@ export class SheetSurface {
 
   destroy(): void {
     this.#destroyed = true
+    this.#watch.stop()
     this.#unsubscribe()
     if (this.collab) {
       this.collab.onPresence = this.#presence
@@ -201,15 +198,23 @@ export class SheetSurface {
     }
   }
 
-  get sheet(): SheetModel {
-    return this.workbook.sheets.find(s => s.id === this.sheetId) ?? this.workbook.sheets[0]!
+  /** The active sheet. The first sheet, when another user removed the selected one. */
+  @cached get sheet(): SheetModel {
+    return this.workbook.sheets.find(s => s.id === this.selected) ?? this.workbook.sheets[0]!
+  }
+
+  get sheetId(): string {
+    return this.sheet?.id ?? ''
+  }
+  set sheetId(id: string) {
+    this.selected = id
   }
 
   select(sheetId: string): void {
     if (sheetId === this.sheetId) return
-    this.sheetId = sheetId
+    this.selected = sheetId
     this.active = null
-    this.#watchKey = ''
+    this.#watch.reset()
     queueMicrotask(this.#sync)
   }
 
@@ -245,10 +250,7 @@ export class SheetSurface {
   }
 
   /** The validation of each cell, with the value, the rules and the locale that it checked. */
-  #validity = new Map<
-    string,
-    { value: unknown; rules: unknown; locale: string; result: Later<InputResult> }
-  >()
+  #validity = new Map<string, ValidityRead & { result: Later<InputResult> }>()
 
   /**
    * The validation result of the cell value. Undefined while the check runs, and for a cell with
@@ -261,22 +263,20 @@ export class SheetSurface {
     if (is.nullOrUndefined(value)) return undefined
     if (!sheet.validations.some(v => this.contains(v.range, row, col))) return undefined
     const l = this.locale()
-    const locale = [
-      l.locale,
-      l.t('sheet.validation.oneOf'),
-      l.t('sheet.validation.range'),
-      l.t('sheet.validation.invalid'),
-    ].join('\n')
+    const read = {
+      value,
+      rules: sheet.validations,
+      locale: [
+        l.locale,
+        l.t('sheet.validation.oneOf'),
+        l.t('sheet.validation.range'),
+        l.t('sheet.validation.invalid'),
+      ].join('\n'),
+    }
     const key = `${sheet.id}\n${row}\n${col}`
     let entry = this.#validity.get(key)
-    if (
-      !entry ||
-      entry.value !== value ||
-      entry.rules !== sheet.validations ||
-      entry.locale !== locale
-    ) {
-      const result = new Later(this.workbook.validate(sheet.id, row, col, value, l))
-      entry = { value, rules: sheet.validations, locale, result }
+    if (!entry || !sameRead(entry, read)) {
+      entry = { ...read, result: new Later(this.workbook.validate(sheet.id, row, col, value, l)) }
       this.#validity.set(key, entry)
     }
     return entry.result.value
@@ -379,7 +379,7 @@ export class SheetSurface {
     return constructTable({
       features,
       columns,
-      data: sheet.rows.map(id => new SheetRowRef(id, this)),
+      data: sheet.rows.map(id => new SheetRowRef(id, this, sheet.id)),
       getRowId: (ref: SheetRowRef) => ref.id,
       autoResetCellSelection: false,
       // No span index for a sheet without merges (the 100k row gate has none).
@@ -400,47 +400,64 @@ export class SheetSurface {
   /** The `onCellEdit` path: a text, a moved cell (a fill), an old value (an undo) or a clear. */
   async edit(row: GridRow, col: string, value: unknown): Promise<void> {
     forget(row, col)
-    const sheet = this.sheetId
+    // The sheet of the edited row: an undo can come after a switch to another sheet.
+    const sheet = row.original instanceof SheetRowRef ? row.original.sheet : this.sheetId
     if (value instanceof SheetCellValue) {
       const same = value.sheet === sheet && value.row === row.id && value.col === col
-      return this.input(row.id, col, same ? value.text : this.moved(value, row.id, col))
+      return this.input(
+        row.id,
+        col,
+        same ? value.text : this.moved(value, row.id, col, sheet),
+        sheet,
+      )
     }
-    if (is.string(value)) return this.input(row.id, col, value)
-    return this.input(row.id, col, is.nullOrUndefined(value) ? '' : String(value))
+    return this.input(row.id, col, is.nullOrUndefined(value) ? '' : String(value), sheet)
   }
 
-  /** The editor text of `from`, as Excel fills it into the cell at `row`, `col`. */
-  moved(from: SheetCellValue, row: string, col: string): string {
+  /** The editor text of `from`, as Excel fills it into the cell at `row`, `col` of a sheet. */
+  moved(from: SheetCellValue, row: string, col: string, sheet = this.sheetId): string {
     if (!from.text.startsWith('=')) return from.text
-    const at = (r: string, c: string) => ({
-      row: this.rowIndex.get(r) ?? 0,
-      col: this.colIndex.get(c) ?? 0,
-    })
-    return fromR1C1(toR1C1(from.text, at(from.row, from.col)), at(row, col))
+    const base = this.#indexOf(from.sheet, from.row, from.col)
+    return fromR1C1(toR1C1(from.text, base), this.#indexOf(sheet, row, col))
   }
 
-  /** Sets a cell of the active sheet from typed text. Rejects with the validation note. */
-  async input(row: string, col: string, text: string): Promise<void> {
-    const sheet = this.sheetId
-    forget(this.table.getRow(row, true), col)
-    if (!this.collab) {
-      const result = await this.workbook.setInput(sheet, row, col, text, this.locale())
-      if (!result.ok) {
-        this.message = result.message
-        throw new Error(result.message)
-      }
-      return
+  /** The indices of a cell. A redo of a fill can be on a sheet that is not the active one. */
+  #indexOf(sheetId: string, row: string, col: string) {
+    if (sheetId === this.sheetId) {
+      return { row: this.rowIndex.get(row) ?? 0, col: this.colIndex.get(col) ?? 0 }
     }
-    // The inputs that start before the batch is sent (a paste, a fill) are one session change:
-    // one undo step.
+    const sheet = this.workbook.sheets.find(s => s.id === sheetId)
+    const at = (ids: readonly string[] = [], id: string) => Math.max(0, ids.indexOf(id))
+    return { row: at(sheet?.rows, row), col: at(sheet?.cols, col) }
+  }
+
+  /** Sets a cell of a sheet (the active one by default) from typed text. Rejects with the validation note. */
+  async input(row: string, col: string, text: string, sheet = this.sheetId): Promise<void> {
+    this.#forgetCell(sheet, row, col)
+    if (this.collab) return this.#send(this.collab, () => this.#opOf(sheet, row, col, text))
+    this.#check(await this.workbook.setInput(sheet, row, col, text, this.locale()))
+  }
+
+  /** Throws the note of a refused input, and keeps it for the live region. */
+  #check(result: InputResult): void {
+    if (result.ok) return
+    this.message = result.message
+    throw new Error(result.message)
+  }
+
+  /**
+   * The inputs that start before the batch is sent (a paste, a fill) are one session change: one
+   * undo step.
+   */
+  async #send(collab: SheetCollab, read: () => Promise<SheetWireOp>): Promise<void> {
     const batch = (this.#batch ??= new InputBatch())
     batch.open++
     try {
-      batch.ops.push(await this.#opOf(sheet, row, col, text))
+      batch.ops.push(await read())
     } finally {
       if (--batch.open === 0) {
         if (this.#batch === batch) this.#batch = null
-        batch.send(this.collab)
+        batch.send(collab)
       }
     }
     await batch.sent
@@ -450,16 +467,9 @@ export class SheetSurface {
   async #opOf(sheet: string, row: string, col: string, text: string): Promise<SheetWireOp> {
     const input = parseInput(text)
     if (!input.formula && input.value !== undefined) {
-      const check = await this.workbook.validate(sheet, row, col, input.value, this.locale())
-      if (!check.ok) {
-        this.message = check.message
-        throw new Error(check.message)
-      }
+      this.#check(await this.workbook.validate(sheet, row, col, input.value, this.locale()))
     }
-    const formula = input.formula && toStored(input.formula, sheet, this.workbook.refs())
-    return formula
-      ? { type: 'setCell', sheet, row, col, formula }
-      : { type: 'setCell', sheet, row, col, value: input.value ?? null }
+    return setCellOp({ sheet, row, col }, input, f => toStored(f, sheet, this.workbook.refs()))
   }
 
   /**
@@ -550,12 +560,15 @@ export class SheetSurface {
     })
   }
 
+  /** Removes the cached table value of a cell. The row can be gone, for example after a delete. */
+  #forgetCell(sheet: string, row: string, col: string) {
+    if (sheet === this.sheetId && this.rowIndex.has(row)) forget(this.table.getRow(row, true), col)
+  }
+
   /** Removes the cached table values of the cells that ops wrote. */
   #forgetOps(ops: readonly SheetWireOp[]) {
     for (const op of ops) {
-      if (op.type === 'setCell' && op.sheet === this.sheetId) {
-        forget(this.table.getRow(op.row, true), op.col)
-      }
+      if (op.type === 'setCell') this.#forgetCell(op.sheet, op.row, op.col)
     }
   }
 
@@ -594,13 +607,12 @@ export class SheetSurface {
     let selection: SheetPeer | undefined
     let lock: SheetPeer | undefined
     const sheet = this.sheetId
+    const isHere = (at: CellRef | null) => at?.sheet === sheet && at.row === row && at.col === col
     for (const peer of this.peers) {
-      const c = peer.cursor
-      if (c && c.sheet === sheet && c.row === row && c.col === col) cursor = peer
+      if (isHere(peer.cursor)) cursor = peer
+      if (isHere(peer.editing)) lock = peer
       const s = peer.selection
-      if (s && s.sheet === sheet && this.contains(s, row, col)) selection ??= peer
-      const e = peer.editing
-      if (e && e.sheet === sheet && e.row === row && e.col === col) lock = peer
+      if (s?.sheet === sheet && this.contains(s, row, col)) selection ??= peer
     }
     return { cursor, selection, lock }
   }
@@ -618,74 +630,13 @@ export class SheetSurface {
       active?.rowId !== this.active?.rowId || active?.columnId !== this.active?.columnId
     if (changed) {
       this.active = active
-      if (active) forget(this.table.getRow(active.rowId, true), active.columnId)
+      if (active) this.#forgetCell(this.sheetId, active.rowId, active.columnId)
       this.collab?.setPresence({
         cursor: active && { sheet: this.sheetId, row: active.rowId, col: active.columnId },
         selection: this.#selection(),
       })
     }
-    const first = this.#firstRow()
-    const { rows, cols } = this.sheet.frozen
-    const key = [
-      this.sheetId,
-      first,
-      this.#firstCol(),
-      this.sheet.rows.length,
-      this.sheet.cols.length,
-      rows,
-      cols,
-    ].join(':')
-    if (key !== this.#watchKey) {
-      this.#watchKey = key
-      this.#requestWatch()
-    }
-  }
-
-  #top(): number {
-    return this.stateHost.read().scroll?.top ?? 0
-  }
-
-  /** The index of the first row in view, from the scroll offset and the row heights. */
-  #firstRow(): number {
-    const top = this.#top()
-    const sizes = this.sheet.rowSizes
-    if (Object.keys(sizes).length === 0) return Math.floor(top / this.rowHeight)
-    // shortcut: a walk from the first row, O(first row) for each scroll sync. Keep a prefix sum
-    // of the heights when sheets with row sizes and many rows scroll slowly.
-    const rows = this.sheet.rows
-    let at = 0
-    for (let i = 0; i < rows.length; i++) {
-      at += sizes[rows[i]!] ?? this.rowHeight
-      if (at > top) return i
-    }
-    return rows.length
-  }
-
-  /** The index of the first center column in view, from the scroll offset and the column sizes. */
-  #firstCol(): number {
-    const left = this.stateHost.read().scroll?.left ?? 0
-    const cols = this.sheet.cols
-    let at = 0
-    for (let i = this.sheet.frozen.cols; i < cols.length; i++) {
-      at += this.columnSize(cols[i]!)
-      if (at > left) return i
-    }
-    return cols.length
-  }
-
-  /** The frozen columns, and the center columns from `WATCH_LEFT` px before the view. */
-  #watchCols(): string[] {
-    const cols = this.sheet.cols
-    const frozen = this.sheet.frozen.cols
-    const left = this.stateHost.read().scroll?.left ?? 0
-    const out = cols.slice(0, frozen)
-    let at = 0
-    for (let i = frozen; i < cols.length && at < left + WATCH_RIGHT; i++) {
-      const size = this.columnSize(cols[i]!)
-      if (at + size > left - WATCH_LEFT) out.push(cols[i]!)
-      at += size
-    }
-    return out
+    this.#watch.sync()
   }
 
   #selection(): RangeRef | null {
@@ -693,47 +644,10 @@ export class SheetSurface {
     if (!range) return null
     const rows = this.table.getRowModel().rows
     const cols = this.table.getAllLeafColumns()
-    const r0 = rows[range.minRowIndex]?.id
-    const r1 = rows[range.maxRowIndex]?.id
-    const c0 = cols[range.minColumnIndex]?.id
-    const c1 = cols[range.maxColumnIndex]?.id
-    if (!r0 || !r1 || !c0 || !c1 || c0 === ROW_COLUMN) return null
-    return { sheet: this.sheetId, start: { row: r0, col: c0 }, end: { row: r1, col: c1 } }
-  }
-
-  /** One watch call in flight; the newest range wins (ADR 0015: the engine diffs only these). */
-  #requestWatch() {
-    if (this.#watching) {
-      this.#again = true
-      return
-    }
-    this.#watching = true
-    void this.#runWatch()
-  }
-
-  async #runWatch() {
-    const engine = this.workbook.engine
-    try {
-      do {
-        this.#again = false
-        if (!engine.watch || this.#destroyed) return
-        const sheet = this.sheet
-        const first = this.#firstRow()
-        const frozen = sheet.frozen.rows
-        const from = Math.max(frozen, first - WATCH_BEFORE)
-        const rows = [
-          ...sheet.rows.slice(0, frozen),
-          ...sheet.rows.slice(from, first + WATCH_AFTER),
-        ]
-        const changes = await engine.watch([{ sheet: sheet.id, rows, cols: this.#watchCols() }])
-        if (this.#destroyed) return
-        for (const { sheet: id, row, col, value } of changes) {
-          this.workbook.sheets.find(s => s.id === id)?.updateCell(row, col, { computed: value })
-        }
-      } while (this.#again)
-    } finally {
-      this.#watching = false
-    }
+    const start = { row: rows[range.minRowIndex]?.id, col: cols[range.minColumnIndex]?.id }
+    const end = { row: rows[range.maxRowIndex]?.id, col: cols[range.maxColumnIndex]?.id }
+    if (!isCell(start) || !isCell(end) || start.col === ROW_COLUMN) return null
+    return { sheet: this.sheetId, start, end }
   }
 }
 

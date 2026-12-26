@@ -79,3 +79,30 @@ describe('number formats', () => {
     expect(parseFormat('0.00')).toBe(parseFormat('0.00'))
   })
 })
+
+describe('General and text sections', () => {
+  it('keeps the zeros at the end of a number with ten digits or more', () => {
+    expect(text(1234567890, 'General')).toBe('1234567890')
+    expect(text(-10_000_000_000, 'General')).toBe('-10000000000')
+    expect(text(12_345_678_900.5, 'General')).toBe('12345678901')
+  })
+
+  it('shows a number in a cell with the Text format', () => {
+    expect(text(5, '@')).toBe('5')
+    expect(text(-1.5, '@')).toBe('-1.5')
+    expect(text(5, '"no. "@')).toBe('no. 5')
+  })
+
+  it('does not take a text section for a negative number or zero', () => {
+    expect(text(-5, '0;@')).toBe('-5')
+    expect(text(0, '0;-0;@')).toBe('0')
+    expect(text('a', '0;@')).toBe('a')
+  })
+
+  it('counts elapsed minutes without a binary error', () => {
+    const wrong = Array.from({ length: 5000 }, (_, n) => n).filter(
+      n => text(n / 1440, '[m]') !== String(n),
+    )
+    expect(wrong).toEqual([])
+  })
+})

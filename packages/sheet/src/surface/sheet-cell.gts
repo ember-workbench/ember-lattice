@@ -19,6 +19,8 @@ import { SheetRowRef } from './refs.ts'
 const COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|var\(--[a-z0-9-]+(,\s*(#[0-9a-f]{3,8}|[a-z]+))?\))$/i
 const safeColor = (value: string | undefined) => (value && COLOR.test(value) ? value : undefined)
 
+const ALIGN = new Set<string | undefined>(['left', 'center', 'right'])
+
 /** Black or white, whichever has more contrast on the color. */
 function textOn(color: string): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1]
@@ -31,18 +33,41 @@ function textOn(color: string): string {
   return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? '#000' : '#fff'
 }
 
+/** A declaration with a color, or nothing when the color is not a plain one. */
+function colorRule(property: string, value: string | undefined): string[] {
+  const color = safeColor(value)
+  return color ? [`${property}: ${color}`] : []
+}
+
+function decoration(style: CellStyle): string[] {
+  const lines = [style.underline && 'underline', style.strike && 'line-through'].filter(Boolean)
+  return lines.length ? [`text-decoration: ${lines.join(' ')}`] : []
+}
+
+function conditionalCss(format: ConditionalResult | undefined): string[] {
+  if (!format) return []
+  return [
+    ...css(format.style),
+    ...colorRule('background-color', format.fill),
+    ...barCss(format.bar),
+  ]
+}
+
+function barCss(bar: ConditionalResult['bar']): string[] {
+  const color = bar && safeColor(bar.color)
+  if (!color) return []
+  const pct = Math.round(bar.length * 100)
+  return [`background-image: linear-gradient(to right, ${color} ${pct}%, transparent ${pct}%)`]
+}
+
 function css(style: CellStyle | undefined): string[] {
   if (!style) return []
   const out: string[] = []
   if (style.bold) out.push('font-weight: 700')
   if (style.italic) out.push('font-style: italic')
-  const lines = [style.underline && 'underline', style.strike && 'line-through'].filter(Boolean)
-  if (lines.length) out.push(`text-decoration: ${lines.join(' ')}`)
-  const color = safeColor(style.color)
-  if (color) out.push(`color: ${color}`)
-  const fill = safeColor(style.fill)
-  if (fill) out.push(`background-color: ${fill}`)
-  if (style.align) out.push(`text-align: ${style.align}`)
+  out.push(...decoration(style))
+  out.push(...colorRule('color', style.color), ...colorRule('background-color', style.fill))
+  if (ALIGN.has(style.align)) out.push(`text-align: ${style.align}`)
   if (style.wrap) out.push('white-space: normal')
   return out
 }
@@ -101,30 +126,14 @@ export default class SheetCell extends Component<LatticeCellSignature> {
 
   get style() {
     const data = this.data
-    const book = this.book
     const rules: string[] = []
     if (is.number(data?.computed)) rules.push('text-align: end')
-    rules.push(...css(data?.style ? book?.styles.get(data.style) : undefined))
+    rules.push(...css(data?.style ? this.book?.styles.get(data.style) : undefined))
     const s = this.surface
     const formatted = s ? s.workbook.display(s.sheetId, this.row, this.col).color : undefined
-    const formatColor = safeColor(formatted)
-    if (formatColor) rules.push(`color: ${formatColor}`)
-    const cf = this.conditional?.value
-    if (cf) {
-      rules.push(...css(cf.style))
-      const fill = safeColor(cf.fill)
-      if (fill) rules.push(`background-color: ${fill}`)
-      const bar = cf.bar && safeColor(cf.bar.color)
-      if (cf.bar && bar) {
-        const pct = Math.round(cf.bar.length * 100)
-        rules.push(
-          `background-image: linear-gradient(to right, ${bar} ${pct}%, transparent ${pct}%)`,
-        )
-      }
-    }
+    rules.push(...colorRule('color', formatted), ...conditionalCss(this.conditional?.value))
     const peers = this.peers
-    const ring = safeColor(peers?.cursor?.color ?? peers?.selection?.color)
-    if (ring) rules.push(`--lt-sheet-peer: ${ring}`)
+    rules.push(...colorRule('--lt-sheet-peer', peers?.cursor?.color ?? peers?.selection?.color))
     return htmlSafe(rules.join('; '))
   }
 

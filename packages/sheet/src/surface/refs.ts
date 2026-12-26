@@ -5,9 +5,12 @@ import type { SheetSurface } from './surface.ts'
 export class SheetRowRef {
   readonly id: string
   readonly surface: SheetSurface
-  constructor(id: string, surface: SheetSurface) {
+  /** The ID of the sheet of the row: two sheets can have the same row IDs. */
+  readonly sheet: string
+  constructor(id: string, surface: SheetSurface, sheet = surface.sheetId) {
     this.id = id
     this.surface = surface
+    this.sheet = sheet
   }
 }
 
