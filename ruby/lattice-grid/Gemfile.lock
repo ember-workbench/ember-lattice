@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    lattice-grid (0.2.0)
+    lattice-grid (1.6.1)
       activerecord (>= 7.1)
 
 GEM
