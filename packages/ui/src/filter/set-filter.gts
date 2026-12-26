@@ -12,6 +12,7 @@ import type { CheckedState } from '@ember-joinery/primitives'
 import { DEFAULT_LOCALE_TEXT } from '@ember-lattice/core'
 import { LatticeList } from '@ember-lattice/ember'
 import type { FilterNode, Scalar } from '@ember-lattice/protocol'
+import { toProtocol } from './protocol-value.ts'
 import { columnTypeOf, headerText } from '../types.ts'
 import { localeOf } from '../locale.ts'
 import type { LocaleArgs } from '../locale.ts'
@@ -32,6 +33,7 @@ const isBlank = (v: unknown) => is.nullOrUndefined(v) || v === ''
 /**
  * The entries of a faceted values map: blanks first, then by label. `format` gives the text of a
  * value that is not a scalar (an enum, for example): the text is its ID, its label and its value.
+ * Without it, a `Date` has the ISO text of the protocol.
  */
 export function setEntries(
   facets: Map<unknown, number>,
@@ -40,7 +42,7 @@ export function setEntries(
 ): SetEntry[] {
   const byId = new Map<string, SetEntry>()
   for (const [raw, count] of facets) {
-    const value = format && is.object(raw) ? format(raw) : raw
+    const value = format && is.object(raw) ? format(raw) : toProtocol(raw)
     const id = isBlank(value) ? BLANK_ID : String(value)
     const entry = byId.get(id)
     if (entry) entry.count += count
@@ -52,9 +54,12 @@ export function setEntries(
         count,
       })
   }
-  return [...byId.values()].sort((a, b) =>
-    a.id === BLANK_ID ? -1 : b.id === BLANK_ID ? 1 : a.label.localeCompare(b.label),
-  )
+  return [...byId.values()].sort(blanksFirst)
+}
+
+function blanksFirst(a: SetEntry, b: SetEntry): number {
+  if (a.id === BLANK_ID) return -1
+  return b.id === BLANK_ID ? 1 : a.label.localeCompare(b.label)
 }
 
 /** The filter of the selected entries: `in`, plus `blank` when the blanks are selected. */
@@ -124,7 +129,8 @@ export class SetFilter extends Component<SetFilterSignature> {
 
   get allState(): CheckedState {
     const selected = this.visible.filter(e => this.selection.has(e.id)).length
-    return selected === 0 ? false : selected === this.visible.length ? true : 'indeterminate'
+    if (selected === 0) return false
+    return selected === this.visible.length || 'indeterminate'
   }
 
   get label() {

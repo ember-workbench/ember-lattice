@@ -10,9 +10,15 @@ import Icon from '@ember-joinery/ember/components/icon'
 import { asInput } from '@ember-joinery/ember/components/input'
 import NativeSelect from '@ember-joinery/ember/components/native-select'
 import type { FilterNode } from '@ember-lattice/protocol'
-import { CONDITION_OPS, conditionNode, conditionOpLabel } from './condition-filter.gts'
+import {
+  CONDITION_OPS,
+  conditionNode,
+  conditionOpLabel,
+  nodeCondition,
+} from './condition-filter.gts'
 import type { ConditionKind } from './condition-filter.gts'
-import { setAdvancedFilter } from './filter-fns.ts'
+import { advancedFilter, setAdvancedFilter } from './filter-fns.ts'
+import { sameFilter } from './local-input.ts'
 import { filterKind, headerText } from '../types.ts'
 import type { UiColumn, UiTable } from '../types.ts'
 import { localeOf } from '../locale.ts'
@@ -54,6 +60,35 @@ export function builderNode(
     if (node) nodes.push(node)
   }
   return nodes.length ? { op: group.join, nodes } : null
+}
+
+/** The editor part of a node, or undefined for a node that the builder cannot make (`in`). */
+function builderPart(node: FilterNode): BuilderGroup | BuilderCondition | undefined {
+  if (node.op === 'and' || node.op === 'or') {
+    const children = node.nodes.map(builderPart)
+    if (!children.every(child => child !== undefined)) return undefined
+    const group = new BuilderGroup()
+    group.join = node.op
+    group.children = children
+    return group
+  }
+  const c = nodeCondition(node)
+  const leaf = node.op === 'not' ? node.node : node
+  if (!c || !('column' in leaf)) return undefined
+  return Object.assign(new BuilderCondition(), c, { column: leaf.column })
+}
+
+/** The root group of the filter of the table. An empty group when the builder cannot show it. */
+function builderRoot(
+  node: FilterNode | null,
+  columnOf: (id: string) => UiColumn | undefined,
+): BuilderGroup {
+  if (!node) return new BuilderGroup()
+  const root: FilterNode =
+    node.op === 'and' || node.op === 'or' ? node : { op: 'and', nodes: [node] }
+  const part = builderPart(root)
+  const same = part instanceof BuilderGroup && sameFilter(builderNode(part, columnOf), root)
+  return same ? part : new BuilderGroup()
 }
 
 const inc = (n: number) => n + 1
@@ -313,8 +348,6 @@ export interface AdvancedFilterBuilderSignature {
 }
 
 export class AdvancedFilterBuilder extends Component<AdvancedFilterBuilderSignature> {
-  root = new BuilderGroup()
-
   get l() {
     return localeOf(this, this.args.localeText, this.args.locale)
   }
@@ -324,6 +357,8 @@ export class AdvancedFilterBuilder extends Component<AdvancedFilterBuilderSignat
   }
 
   private columnOf = (id: string) => this.columns.find(c => c.id === id)
+
+  root = builderRoot(advancedFilter(this.args.table), this.columnOf)
 
   private write(node: FilterNode | null) {
     setAdvancedFilter(this.args.table, node)

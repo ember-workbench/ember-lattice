@@ -2,13 +2,31 @@
 // `or`). Each part keeps its own node; the column filter is the join of the parts that are set.
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
+import is from '@sindresorhus/is'
 import type { FilterNode } from '@ember-lattice/protocol'
-import { ConditionFilter } from './condition-filter.gts'
-import { SetFilter } from './set-filter.gts'
+import { ConditionFilter, nodeCondition } from './condition-filter.gts'
+import { LocalInput } from './local-input.ts'
+import { SetFilter, nodeSelection } from './set-filter.gts'
 import { headerText } from '../types.ts'
 import type { UiColumn } from '../types.ts'
 import { localeOf } from '../locale.ts'
 import type { LocaleArgs } from '../locale.ts'
+
+interface Parts {
+  condition?: FilterNode
+  set?: FilterNode
+}
+
+/** The parts of a column filter that `write` made. */
+function splitParts(value: unknown): Parts {
+  if (!is.plainObject(value)) return {}
+  const node = value as FilterNode
+  if (nodeSelection(node)) return { set: node }
+  if (nodeCondition(node)) return { condition: node }
+  if ((node.op !== 'and' && node.op !== 'or') || node.nodes.length !== 2) return {}
+  const [condition, set] = node.nodes
+  return nodeCondition(condition) && nodeSelection(set) ? { condition, set } : {}
+}
 
 export interface MultiFilterSignature {
   Element: HTMLDivElement
@@ -20,8 +38,13 @@ export interface MultiFilterSignature {
 }
 
 export class MultiFilter extends Component<MultiFilterSignature> {
-  @tracked conditionPart: FilterNode | undefined
-  @tracked setPart: FilterNode | undefined
+  @tracked private local: LocalInput<Parts> | undefined
+
+  get parts(): Parts {
+    const current = this.args.column.getFilterValue?.()
+    if (this.local && !this.local.isOver(current)) return this.local.input
+    return splitParts(current)
+  }
 
   get l() {
     return localeOf(this, this.args.localeText, this.args.locale)
@@ -39,21 +62,19 @@ export class MultiFilter extends Component<MultiFilterSignature> {
     return this.l.t('ui.filter.valuesPart', { column: headerText(this.args.column) })
   }
 
-  private write() {
-    const nodes = [this.conditionPart, this.setPart].filter((n): n is FilterNode => n !== undefined)
-    const node =
-      nodes.length > 1 ? { op: this.args.join ?? 'and', nodes } : (nodes[0] as FilterNode)
-    this.args.column.setFilterValue?.(nodes.length ? node : undefined)
+  private write(parts: Parts) {
+    const nodes = [parts.condition, parts.set].filter((n): n is FilterNode => n !== undefined)
+    const node = nodes.length > 1 ? { op: this.args.join ?? 'and', nodes } : nodes[0]
+    this.local = new LocalInput(parts, node)
+    this.args.column.setFilterValue?.(node)
   }
 
   onCondition = (node: FilterNode | undefined) => {
-    this.conditionPart = node
-    this.write()
+    this.write({ ...this.parts, condition: node })
   }
 
   onSet = (node: FilterNode | undefined) => {
-    this.setPart = node
-    this.write()
+    this.write({ ...this.parts, set: node })
   }
 
   <template>
@@ -61,7 +82,7 @@ export class MultiFilter extends Component<MultiFilterSignature> {
       <ConditionFilter
         @column={{@column}}
         @kind='text'
-        @value={{this.conditionPart}}
+        @value={{this.parts.condition}}
         @onChange={{this.onCondition}}
         @localeText={{@localeText}}
         @locale={{@locale}}
@@ -69,7 +90,7 @@ export class MultiFilter extends Component<MultiFilterSignature> {
       />
       <SetFilter
         @column={{@column}}
-        @value={{this.setPart}}
+        @value={{this.parts.set}}
         @onChange={{this.onSet}}
         @localeText={{@localeText}}
         @locale={{@locale}}

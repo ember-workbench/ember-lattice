@@ -5,6 +5,7 @@ import type { TOC } from '@ember/component/template-only'
 import type { GridColumn, GridHeaderApi } from '@ember-lattice/ember'
 import { ColumnMenu } from './column-menu.gts'
 import { FloatingFilter } from './filter/floating-filter.gts'
+import { canFilter } from './filter/can-filter.ts'
 import { asUiColumn } from './types.ts'
 
 interface SlotSignature {
@@ -23,8 +24,10 @@ export const GridColumnMenu: TOC<SlotSignature> = <template>
 /** The floating filter of a column, for `<LatticeGrid @floatingFilter={{GridFloatingFilter}}>`. */
 export const GridFloatingFilter: TOC<SlotSignature> = <template>
   {{#let (asUiColumn @column) as |column|}}
-    {{#if column.setFilterValue}}
-      <FloatingFilter @column={{column}} tabindex='-1' />
+    {{#if column}}
+      {{#if (canFilter column)}}
+        <FloatingFilter @column={{column}} tabindex='-1' />
+      {{/if}}
     {{/if}}
   {{/let}}
 </template>
