@@ -83,4 +83,33 @@ module('Editing | ranges with server rows', function (hooks) {
     )
     await a11yAuditChecked()
   })
+
+  test('a paste with a quote in a cell counts each line for the check of the loaded rows', async function (assert) {
+    const items = new EditableItems(5)
+    const model = halfLoaded(items)
+    const editing = new EditController({ onCellEdit: items.onCellEdit })
+    await render(
+      <template>
+        <LatticeGrid
+          @data={{items.rows}}
+          @getRowId={{itemId}}
+          @features={{rangeFeatures}}
+          @tableOptions={{keepRanges}}
+          @rowModel={{model}}
+          @label="Items"
+          @rowHeight={{32}}
+          @editing={{editing}}
+          as |g|
+        >
+          <ItemColumns @g={{g}} />
+        </LatticeGrid>
+      </template>,
+    )
+    const grid = GridEditHarness.named(ember(), 'Items')
+    await grid.cell(4, 'name').focus()
+    await grid.paste('5" pipe\n6" pipe')
+    assert.strictEqual(await grid.liveMessage(), 'Paste refused: some rows are not loaded.')
+    assert.strictEqual(items.rows[4]?.name, 'Item 4', 'no value is written')
+    await a11yAuditChecked()
+  })
 })

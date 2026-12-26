@@ -1,6 +1,6 @@
 // LatticeList @onLoadMore and @onLoadPrevious: one call at a time, aria-busy and a loading row
 // while a call is in progress.
-import { module, test } from 'qunit'
+import QUnit, { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { find, render, settled, waitUntil } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
@@ -165,6 +165,38 @@ module('List | load', function (hooks) {
     assert.strictEqual(source.items[0]?.id, 'm80')
     assert.true(Math.abs(top() - before) < 1, `m100 stays at ${before} px (now ${top()} px)`)
     assert.strictEqual(await list.item('m100').attribute('aria-posinset'), '21')
+    await a11yAuditChecked()
+  })
+
+  test('a load that throws ends the loading state', async function (assert) {
+    const items = makeMessages(5)
+    const errors: unknown[] = []
+    // QUnit gives an unhandled rejection to this function, and fails the test.
+    const fail = QUnit.onUncaughtException
+    QUnit.onUncaughtException = error => void errors.push(error)
+    const load = () => {
+      throw new Error('no network')
+    }
+    await render(
+      <template>
+        <ListStyles />
+        <LatticeList
+          @items={{items}}
+          @label="Messages"
+          @getItemId={{messageId}}
+          @estimateSize={{50}}
+          @onLoadMore={{load}}
+          as |item|
+        >
+          <MessageCard @message={{item}} />
+        </LatticeList>
+      </template>,
+    )
+    await waitUntil(() => errors.length > 0)
+    QUnit.onUncaughtException = fail
+    assert.strictEqual((errors[0] as Error).message, 'no network', 'the app gets its error')
+    assert.dom('.lt-list-loading').doesNotExist()
+    assert.dom('.lt-list').doesNotHaveAria('busy')
     await a11yAuditChecked()
   })
 })

@@ -285,4 +285,26 @@ module('Grid | hooks', function (hooks) {
     await grid.cell(0, 'own').text().should.equal('mine')
     await a11yAuditChecked()
   })
+
+  test('a right click outside the range selects its cell; inside the range, the range stays', async function () {
+    const table = rangeTable()
+    await render(
+      <template>
+        <LatticeGrid @table={{table}} @label="Engine">
+          <:contextMenu as |menu|>
+            {{#if menu.target}}<p data-testid="engine-range">{{rangeText menu}}</p>{{/if}}
+          </:contextMenu>
+        </LatticeGrid>
+      </template>,
+    )
+    const grid = GridHarness.named(ember(), 'Engine')
+    const range = createQuery(ember(), [], testId('engine-range'))
+    await grid.cell(0, 'a').focus()
+    await grid.cell(0, 'a').press('ArrowDown', { shiftKey: true })
+    await grid.cell(1, 'a').dispatch('contextmenu', { clientX: 10, clientY: 10 })
+    await range.should.readAs('0-1/0-0')
+    await grid.cell(3, 'b').dispatch('contextmenu', { clientX: 10, clientY: 10 })
+    await range.should.readAs('3-3/1-1')
+    await a11yAuditChecked()
+  })
 })
