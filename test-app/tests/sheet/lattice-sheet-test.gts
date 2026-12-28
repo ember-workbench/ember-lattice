@@ -8,6 +8,7 @@ import { setupRenderingTest } from 'ember-qunit'
 import { settled, waitUntil } from '@ember/test-helpers'
 import { render } from '@ember/test-helpers'
 import { createQuery, role } from '@harnessed-ts/core'
+import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { install } from '@harnessed-ts/qunit'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
@@ -707,6 +708,44 @@ module('Sheet | LatticeSheet', function (hooks) {
     await s.cancelEditor()
     await idle(engine)
     assert.strictEqual(await s.text('A3'), '70')
+    await a11yAuditChecked()
+    collab.close()
+  })
+
+  test('the page can show the state of the lock: the editor does not send it during a render', async function (assert) {
+    const { engine, book, editing } = await setup()
+    class Page {
+      @tracked sent = 0
+    }
+    const page = new Page()
+    const collab = new CollabSession({
+      doc: book,
+      transport: { send: () => page.sent++ },
+      docId: 'd1',
+      clientId: 'me',
+      seq: 0,
+    })
+    collab.open()
+    await render(
+      <template>
+        <p>{{page.sent}} messages</p>
+        <div style="block-size: 400px">
+          <LatticeSheet
+            @workbook={{book}}
+            @label="Budget"
+            @editing={{editing}}
+            @collab={{collab}}
+          />
+        </div>
+      </template>,
+    )
+    const s = sheet()
+    await s.openEditor('A3')
+    assert.strictEqual(await s.editorValue(), '50')
+    const open = page.sent
+    await s.cancelEditor()
+    await idle(engine)
+    assert.true(page.sent > open, 'the end of the lock goes out')
     await a11yAuditChecked()
     collab.close()
   })

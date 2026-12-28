@@ -66,6 +66,14 @@ export function sendDoubleClick(target: Element): void {
   target.dispatchEvent(new MouseEvent('dblclick', { ...init, detail: 2 }))
 }
 
+/** Sends one mouse event. False: the page canceled its default action, for example the focus. */
+export function sendMouse(target: Element, type: string, buttons: number): boolean {
+  const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent
+  return target.dispatchEvent(
+    new Kind(type, { bubbles: true, cancelable: true, composed: true, button: 0, buttons }),
+  )
+}
+
 /** The clipboard data after a copy or a cut, and whether the grid handled the event. */
 export interface ClipboardResult {
   text: string

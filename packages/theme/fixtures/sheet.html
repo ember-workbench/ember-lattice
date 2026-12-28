@@ -31,12 +31,50 @@
       <div class="lt-sheet">
         <div class="lt-sheet-bar">
           <span class="lt-sheet-address" id="addr">B1</span>
-          <input
-            class="lt-sheet-formula"
-            aria-label="Formula"
-            aria-describedby="addr"
-            value="=A1*2"
-          />
+          <button type="button" class="lt-sheet-action" aria-label="Cancel the edit">
+            <span aria-hidden="true">✕</span>
+          </button>
+          <button type="button" class="lt-sheet-action" aria-label="Save the edit">
+            <span aria-hidden="true">✓</span>
+          </button>
+          <span class="lt-sheet-functions">
+            <button
+              type="button"
+              class="lt-sheet-action lt-sheet-insert"
+              aria-label="fx: Insert a function"
+              aria-haspopup="menu"
+              aria-expanded="true"
+            >
+              <span aria-hidden="true">fx</span>
+            </button>
+            <div
+              class="lt-sheet-note lt-sheet-menu"
+              role="menu"
+              aria-label="fx: Insert a function"
+              hidden
+            >
+              <button type="button" class="lt-sheet-fn" role="menuitem">SUM</button>
+              <span class="lt-sheet-menu-title" aria-hidden="true">All functions</span>
+              <button type="button" class="lt-sheet-fn" role="menuitem">ROUND</button>
+            </div>
+          </span>
+          <span class="lt-sheet-field" data-colored="true">
+            <input
+              class="lt-sheet-formula"
+              aria-label="Formula"
+              aria-describedby="addr hint tip"
+              value="=SUM(A1,B2,C3,D4"
+            />
+            <span class="lt-sheet-refs" aria-hidden="true"
+              ><span>=SUM(</span><span data-ref="1">A1</span><span>,</span
+              ><span data-ref="2">B2</span><span>,</span><span data-ref="3">C3</span><span>,</span
+              ><span data-ref="4">D4</span></span
+            >
+          </span>
+          <div class="lt-sheet-hints">
+            <span class="lt-sheet-hint" role="tooltip" id="hint">SUM(number1, …)</span>
+            <span class="lt-sheet-tip" id="tip">Type a comma to add more cells</span>
+          </div>
         </div>
         <div class="lt-sheet-panel" role="tabpanel" id="panel" aria-labelledby="tab1">
           <div class="lt-grid-root">
@@ -173,7 +211,7 @@
         },
         r3: {
           c1: '<span class="lt-sheet-cell">Total</span>',
-          c2: '<span class="lt-sheet-cell" style="text-align: end">12</span>',
+          c2: '<span class="lt-sheet-cell" data-ref="2" data-ref-edges="top bottom start end" data-ref-pending="true" style="text-align: end">12</span>',
           c3: '<span class="lt-sheet-cell" data-peer-selection="true" style="--lt-sheet-peer: #c77d0a"></span>',
         },
       }

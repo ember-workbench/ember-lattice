@@ -116,7 +116,7 @@ describe('a range drag in the sheet', () => {
       const input = document.querySelector('.lt-sheet-formula')
       return input.value.slice(input.selectionStart, input.selectionEnd)
     })
-    assert.equal(selected, '=A1*2')
+    assert.equal(selected, '=SUM(A1,B2,C3,D4', 'the colored copy is not in the way')
     await page.close()
   })
 })

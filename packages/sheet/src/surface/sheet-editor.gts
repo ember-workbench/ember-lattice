@@ -8,6 +8,7 @@ import type Owner from '@ember/owner'
 import { on } from '@ember/modifier'
 import is from '@sindresorhus/is'
 import type { ComponentLike } from '@glint/template'
+import { FormulaField, FormulaHint } from './formula-field.gts'
 import type { SheetSurface } from './surface.ts'
 
 export interface SheetEditorSignature {
@@ -46,18 +47,18 @@ abstract class SheetEditor extends Component<SheetEditorSignature> {
 
   willDestroy() {
     super.willDestroy()
-    if (this.surface.editor === this) this.surface.editor = null
+    // The formula bar can have the edit now, with the lock.
+    if (this.surface.editor !== this) return
+    this.surface.editor = null
     this.surface.editing(null)
   }
 
   /** The surface calls this after the ops of another user. */
   remoteChange(): void {
+    // The cell has its own sheet: a tab can change the sheet on the page.
     const cell = this.cell
-    const { workbook } = this.surface
-    // Not the sheet on the page: a tab can change it. Another user can also remove the sheet.
-    if (!cell || !workbook.sheets.some(sheet => sheet.id === cell.sheet)) return
-    const now = workbook.formulaText(cell.sheet, cell.row, cell.col)
-    if (now === this.base) return
+    const now = cell && this.surface.changedText(cell, this.base)
+    if (!cell || now === null) return
     const untouched = this.text === this.base
     this.base = now
     if (untouched) {
@@ -65,9 +66,7 @@ abstract class SheetEditor extends Component<SheetEditorSignature> {
       return
     }
     this.conflict = true
-    this.surface.message = this.surface.locale().t('sheet.remoteChange', {
-      cell: this.surface.address(cell.row, cell.col),
-    })
+    this.surface.sayRemoteChange(cell)
   }
 
   get text() {
@@ -78,6 +77,15 @@ abstract class SheetEditor extends Component<SheetEditorSignature> {
   get label() {
     const cell = this.cell
     return cell ? this.surface.address(cell.row, cell.col) : this.args.label
+  }
+
+  get entry() {
+    return this.surface.entry
+  }
+
+  onInput = (event: Event) => {
+    this.change(event)
+    this.entry?.onTyped(event)
   }
 
   change = (event: Event) => {
@@ -101,19 +109,21 @@ abstract class SheetEditor extends Component<SheetEditorSignature> {
           <option value={{choice}} selected={{isSelected choice @value}}>{{choice}}</option>
         {{/each}}
       </select>
-    {{else}}
-      <input
+    {{else if this.entry}}
+      <FormulaField
         class='lt-sheet-input'
         id={{@id}}
-        value={{this.text}}
-        spellcheck='false'
-        autocomplete='off'
         aria-invalid={{if @invalid 'true'}}
+        aria-describedby={{this.entry.helpIds}}
         data-conflict={{if this.conflict 'true'}}
         ...attributes
         aria-label={{this.label}}
-        {{on 'input' this.change}}
-      />
+        @entry={{this.entry}}
+        @isOpen={{true}}
+        @value={{this.text}}
+        {{on 'input' this.onInput}}
+        {{on 'keydown' this.entry.onCellKey}}
+      ><FormulaHint @entry={{this.entry}} /></FormulaField>
     {{/if}}
   </template>
 }

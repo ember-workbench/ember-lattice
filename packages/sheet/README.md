@@ -59,6 +59,9 @@ const editing = new EditController({ onCellEdit: sheetCellEdit })
   region.
 - Frozen rows are pinned rows of the grid, and frozen columns are pinned columns. A merge is one
   grid cell with `aria-rowspan` and `aria-colspan`.
+- With `@editing`, the mouse writes refs: while a formula is open, a click on a cell adds its ref and
+  a drag adds a range. The **fx** menu starts a function. Each ref has a color in the text and on its
+  cells.
 - The formula bar is a combobox. When the user types a function name after `=`, a list shows
   the matching functions with the signatures from `engine.functions()`. The arrow keys move in
   the list. Enter or Tab puts in the name and `(`. Escape closes the list. In a call, the bar

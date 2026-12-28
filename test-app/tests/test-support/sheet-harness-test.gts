@@ -337,7 +337,7 @@ module('Test support | SheetHarness', function (hooks) {
     const sheet = SheetHarness.named(ember(), 'Budget')
 
     await sheet.openEditor('A3')
-    assert.strictEqual(await count('textbox', 'A3'), 1, 'the cell editor has the cell address')
+    assert.strictEqual(await count('combobox', 'A3'), 1, 'the cell editor has the cell address')
     await sheet.cancelEditor()
 
     await sheet.waitForInvalid('D2')

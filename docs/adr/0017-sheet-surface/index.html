@@ -654,6 +654,46 @@ change that comes in a snapshot.</li>
 <li>Remaining work: wire ops for rules and validations, and a test of the cursor of a peer on
 another sheet.</li>
 </ul>
+<h3 id="md-amendment-2-formulas-with-the-mouse">Amendment 2 (2026-12-28): formulas with the mouse</h3>
+<p>Before, a press on a cell saved the open formula, so <code>=SUM(</code> became an error. The formula bar lost its
+text. Now a press adds the ref, as in Excel and Google Sheets.</p>
+<ol>
+<li><strong>One open formula.</strong> <code>FormulaEntry</code> has the state of the open edit, for the bar and for the cell
+editor. Only one field is open: the bar takes the text of the cell editor when it gets the focus. The other
+field shows the same text. Both fields have the function list and the signature.</li>
+<li><strong>The rule for a press.</strong> A ref goes in when a value can go at the caret: after an operator, a comma or
+an open bracket, and not in a string. The next press replaces the ref that the pointer made last. A ref that the
+user typed is complete, so a press then saves the formula. The edited cell, a row number and a header add
+nothing.</li>
+<li><strong>The machine.</strong> <code>PointMachine</code> (Switchyard) has the rule. Each open edit has its own machine, so
+there is no drag with no open formula. The Grid and the cells do not read it: they read a tracked mirror.
+<div class="table-wrap"><table>
+<thead><tr><th>From</th><th>Event</th><th>Guard</th><th>To</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>Typing</td><td><code>press</code></td><td>A value can go at the caret</td><td>Dragging</td><td>Add the ref</td></tr>
+<tr><td>Pointed</td><td><code>press</code></td><td>None</td><td>Dragging</td><td>Replace the pending ref</td></tr>
+<tr><td>Dragging</td><td><code>move</code></td><td>None</td><td>Dragging</td><td>Change the range</td></tr>
+<tr><td>Dragging</td><td><code>release</code></td><td>None</td><td>Pointed</td><td>None</td></tr>
+<tr><td>Each state</td><td><code>type</code></td><td>None</td><td>Typing</td><td>The ref is not pending</td></tr>
+</tbody></table></div></li>
+<li><strong>The bar.</strong> It has a cancel button, an accept button and a function menu. A sheet with no
+<code>@editing</code> does not have them. When the focus leaves the bar, the text saves in its own
+cell. A change of another user goes into a bar with no typed text. A typed text stays, and the live region says
+that the cell changed. With no <code>@editing</code> the bar is read-only.</li>
+<li><strong>The save.</strong> <code>SheetSurface.input</code> adds the closing brackets that a formula does not have.</li>
+<li><strong>The marks.</strong> Each ref has a color, in the text and on its cells. A pending ref has a dashed line.
+The hints are in the line of the bar or under the cell editor, so the grid does not move.</li>
+</ol>
+<h4 id="md-limits-of-amendment-2">Limits</h4>
+<ul>
+<li>An open formula is A1 text. When another user adds a row during the edit, a ref can name a different cell at
+the save. The stored formula uses IDs, as before.</li>
+<li>With no <code>@collab</code>, the undo stack of the <code>EditController</code> does not have the text that saves from
+the bar. This is as before for text that the user typed in the bar. It is new for text that the bar took from the
+cell editor.</li>
+<li>Not in this amendment: refs to another sheet, full rows and columns, the arrow keys, F4, a scroll during a
+drag, and a drag with touch. A tap adds one cell.</li>
+</ul>
 </section>
 
 <section id="consequences">
@@ -751,7 +791,8 @@ built file by a relative path.</li>
     <thead><tr><th>Date</th><th>Author</th><th>Change</th></tr></thead>
     <tbody><tr><td class="num">2026-12-02</td><td>Joe Gaudet</td><td>Status in the Markdown file: proposed, 2026-12-02. Amended 2026-12-02: see &quot;Amendment 1&quot; at the end.</td></tr>
 <tr><td class="num">2026-12-03</td><td>Joe Gaudet</td><td>Commit 7ce4af2: Lattice 1.0 (#1)</td></tr>
-<tr><td class="num">2026-12-04</td><td>Joe Gaudet (agent)</td><td>Converted from docs/adr/0017-sheet-surface.md to this page. The text is the text of the Markdown file.</td></tr></tbody>
+<tr><td class="num">2026-12-04</td><td>Joe Gaudet (agent)</td><td>Converted from docs/adr/0017-sheet-surface.md to this page. The text is the text of the Markdown file.</td></tr>
+<tr><td class="num">2026-12-28</td><td>Joe Gaudet (agent)</td><td>Amendment 2: formulas with the mouse</td></tr></tbody>
   </table></div>
 </section>
 

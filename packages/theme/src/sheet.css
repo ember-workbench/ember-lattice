@@ -4,6 +4,11 @@
 @layer lattice {
   :where(.lt-sheet) {
     --lt-sheet-mark: color-mix(in oklch, var(--destructive, #c00), var(--foreground) 20%);
+    /* The refs of an open formula. The --foreground makes the text 4.5:1 in light and in dark. */
+    --lt-sheet-ref-1: color-mix(in oklch, oklch(0.62 0.19 255), var(--foreground) 30%);
+    --lt-sheet-ref-2: color-mix(in oklch, oklch(0.66 0.17 55), var(--foreground) 30%);
+    --lt-sheet-ref-3: color-mix(in oklch, oklch(0.62 0.21 345), var(--foreground) 30%);
+    --lt-sheet-ref-4: color-mix(in oklch, oklch(0.64 0.15 160), var(--foreground) 30%);
     position: relative;
     display: flex;
     flex-direction: column;
@@ -34,6 +39,177 @@
     background: var(--background);
     border: 1px solid var(--lt-border-color, var(--border));
     border-radius: var(--radius, 0.25rem);
+  }
+
+  /* The buttons of an edit, and the function menu. */
+  :where(.lt-sheet-action) {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: 1.75rem;
+    min-block-size: 1.75rem;
+    padding: 0;
+    font: inherit;
+    font-size: var(--lt-font-size, 0.875rem);
+    color: var(--foreground);
+    background: none;
+    border: 0;
+    border-radius: var(--radius, 0.25rem);
+    cursor: pointer;
+  }
+  :where(.lt-sheet-action:hover:not(:disabled), .lt-sheet-action[aria-expanded='true']) {
+    background: var(--muted);
+  }
+  :where(.lt-sheet-action:disabled) {
+    opacity: 0.4;
+    cursor: default;
+  }
+  :where(.lt-sheet-insert) {
+    font-style: italic;
+    font-family: ui-serif, Georgia, serif;
+  }
+  :where(.lt-sheet-functions) {
+    position: relative;
+  }
+  :where(.lt-sheet-menu) {
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    padding: 0.25rem;
+    max-block-size: 18rem;
+    overflow-y: auto;
+  }
+  :where(.lt-sheet-menu .lt-sheet-fn) {
+    display: block;
+    inline-size: 100%;
+    font-size: inherit;
+    text-align: start;
+    color: inherit;
+    background: none;
+    border: 0;
+  }
+  :where(.lt-sheet-menu .lt-sheet-fn:is(:hover, :focus)) {
+    color: var(--accent-foreground, var(--foreground));
+    background: var(--accent, var(--muted));
+  }
+  :where(.lt-sheet-menu-title) {
+    display: block;
+    margin-block-start: 0.25rem;
+    padding: 0.375rem 0.5rem 0.25rem;
+    border-block-start: 1px solid var(--border);
+    font-size: 0.75rem;
+  }
+
+  /*
+   * A field for a formula: the input, and over it a copy of the text with the colors of the refs.
+   * The text of the input is then transparent; its caret and its selection show.
+   */
+  :where(.lt-sheet-field) {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+  }
+  :where(.lt-sheet-field > *) {
+    grid-area: 1 / 1;
+  }
+  :where(.lt-sheet-bar > .lt-sheet-field) {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+  }
+  :where(.lt-sheet-field > input) {
+    box-sizing: border-box;
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+  :where(.lt-sheet-field[data-colored] > input) {
+    -webkit-text-fill-color: transparent;
+  }
+  :where(.lt-sheet-refs) {
+    box-sizing: border-box;
+    border: 0 solid transparent;
+    overflow: hidden;
+    white-space: pre;
+    pointer-events: none;
+    color: var(--foreground);
+  }
+  :where([data-ref='1']) {
+    --_lt-ref: var(--lt-sheet-ref-1);
+  }
+  :where([data-ref='2']) {
+    --_lt-ref: var(--lt-sheet-ref-2);
+  }
+  :where([data-ref='3']) {
+    --_lt-ref: var(--lt-sheet-ref-3);
+  }
+  :where([data-ref='4']) {
+    --_lt-ref: var(--lt-sheet-ref-4);
+  }
+  :where(.lt-sheet-refs > [data-ref]) {
+    color: var(--_lt-ref);
+  }
+
+  /* The cell editor grows with its text. The ring goes around the field, not around the cell. */
+  :where(.lt-editor:has(> .lt-sheet-field)) {
+    outline: none;
+  }
+  :where(.lt-editor > .lt-sheet-field) {
+    inline-size: max-content;
+    min-inline-size: 100%;
+    max-inline-size: 24rem;
+    block-size: auto;
+    background: var(--background);
+  }
+  :where(.lt-editor > .lt-sheet-field:focus-within) {
+    outline: 2px solid var(--lt-focus-ring, var(--ring));
+  }
+
+  /* The function list and the hints under a field. A press goes through the hints to the cells. */
+  :where(.lt-sheet-under) {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 0.25rem;
+    padding-block-start: 0.25rem;
+    pointer-events: none;
+  }
+  :where(.lt-sheet-under > .lt-sheet-help) {
+    position: static;
+    pointer-events: auto;
+  }
+  :where(.lt-sheet-hints) {
+    display: flex;
+    gap: 0.75rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  /*
+   * In the bar the hints are in the line of the input, so the grid does not move. In a narrow bar
+   * the hints get smaller before the input does.
+   */
+  :where(.lt-sheet-bar > .lt-sheet-hints) {
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+  :where(.lt-sheet-hint) {
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  :where(.lt-sheet-hint, .lt-sheet-tip) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :where(.lt-sheet-under > .lt-sheet-hints) {
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.25rem 0.5rem;
+    color: var(--popover-foreground, var(--foreground));
+    background: var(--popover, var(--background));
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 0.25rem);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
   }
 
   :where(.lt-sheet-panel) {
@@ -111,6 +287,32 @@
     background: var(--accent, var(--muted));
   }
 
+  /* The cells of a ref in the open formula: a tint, and a line at the edges of the range. */
+  :where(.lt-sheet-cell[data-ref])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border: 0 solid var(--_lt-ref);
+    background: color-mix(in oklch, var(--_lt-ref) 14%, transparent);
+  }
+  :where(.lt-sheet-cell[data-ref-edges~='top'])::after {
+    border-block-start-width: 2px;
+  }
+  :where(.lt-sheet-cell[data-ref-edges~='bottom'])::after {
+    border-block-end-width: 2px;
+  }
+  :where(.lt-sheet-cell[data-ref-edges~='start'])::after {
+    border-inline-start-width: 2px;
+  }
+  :where(.lt-sheet-cell[data-ref-edges~='end'])::after {
+    border-inline-end-width: 2px;
+  }
+  /* The next press replaces this ref. */
+  :where(.lt-sheet-cell[data-ref-pending])::after {
+    border-style: dashed;
+  }
+
   /* Other users: a ring on the cursor and the selection, and a name label on the cursor. */
   :where(.lt-sheet-cell[data-peer-selection]) {
     box-shadow: inset 0 0 0 1px var(--lt-sheet-peer);
@@ -161,7 +363,13 @@
     border-block-start: 2px solid var(--lt-focus-ring, var(--ring));
     font-weight: 600;
   }
-  :where(.lt-sheet-tab, .lt-sheet-add, .lt-sheet-formula, .lt-sheet-rename):focus-visible {
+  :where(
+    .lt-sheet-tab,
+    .lt-sheet-add,
+    .lt-sheet-formula,
+    .lt-sheet-rename,
+    .lt-sheet-action
+  ):focus-visible {
     outline: 2px solid var(--lt-focus-ring, var(--ring));
     outline-offset: 1px;
   }
@@ -196,6 +404,16 @@
       box-shadow: none;
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+    /* The text of the input shows in the system color, with no copy over it. */
+    :where(.lt-sheet-field[data-colored] > input) {
+      -webkit-text-fill-color: currentcolor;
+    }
+    :where(.lt-sheet-refs) {
+      visibility: hidden;
+    }
+    :where(.lt-sheet-cell[data-ref])::after {
+      border-color: Highlight;
     }
     :where(.lt-sheet-peer-label) {
       forced-color-adjust: none;

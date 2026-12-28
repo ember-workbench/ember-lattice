@@ -11,6 +11,7 @@ export type {
   GridColumnType,
   GridFind,
   GridNotes,
+  GridPointing,
   GridEditCell,
   GridEditTrigger,
   GridEditing,

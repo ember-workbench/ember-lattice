@@ -100,7 +100,10 @@ export default class SheetCell extends Component<LatticeCellSignature> {
 
   get text() {
     const s = this.surface
-    return s ? s.workbook.display(s.sheetId, this.row, this.col).text : ''
+    if (!s) return ''
+    // While the user types in the formula bar, the cell shows that text.
+    const draft = s.entry?.draftAt(this.row, this.col)
+    return draft ?? s.workbook.display(s.sheetId, this.row, this.col).text
   }
 
   @cached get conditional(): Later<ConditionalResult> | undefined {
@@ -117,6 +120,11 @@ export default class SheetCell extends Component<LatticeCellSignature> {
 
   get peers() {
     return this.surface?.peersAt(this.row, this.col)
+  }
+
+  /** The mark of a ref in the open formula. */
+  get mark() {
+    return this.surface?.entry?.markAt(this.row, this.col)
   }
 
   get peerLabelStyle() {
@@ -151,6 +159,9 @@ export default class SheetCell extends Component<LatticeCellSignature> {
       data-peer-cursor={{if this.peers.cursor 'true'}}
       data-peer-selection={{if this.peers.selection 'true'}}
       data-locked={{if this.peers.lock 'true'}}
+      data-ref={{this.mark.color}}
+      data-ref-edges={{this.mark.edges}}
+      data-ref-pending={{if this.mark.pending 'true'}}
     >
       {{this.text}}
       {{#if this.peers.cursor}}

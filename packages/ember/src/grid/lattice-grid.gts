@@ -64,7 +64,7 @@ import {
   latticeLocale,
 } from '@ember-lattice/core'
 import type { LatticeLocale, LatticeLocaleTextOverride } from '@ember-lattice/core'
-import type { GridHostState, GridStateTarget } from './state-host.ts'
+import type { GridCellRef, GridHostState, GridStateTarget } from './state-host.ts'
 import type { CellPosition } from './keyboard.ts'
 import type {
   GridChromeApi,
@@ -79,6 +79,7 @@ import type {
   GridGroupInfo,
   GridHeader,
   GridNotes,
+  GridPointing,
   GridRange,
   GridRow,
   GridRowEditorField,
@@ -201,6 +202,8 @@ export interface LatticeGridSignature<T = unknown> {
     externalFilter?: (row: GridRow) => boolean
     /** The notes hook: a cell with a note has a mark, and hover or focus shows the note. */
     notes?: GridNotes
+    /** The pointing hook: while a formula is open, a press on a cell can add its ref. */
+    pointing?: GridPointing
     /** The alignment of this grid with other grids (`LatticeGrid.alignment()`). */
     aligned?: GridAlignment
     /** The locale of the column type formats (`meta.columnType`) and of the numbers in the text. Default: the owner locale. */
@@ -1936,6 +1939,7 @@ export default class LatticeGrid<T = unknown>
   }
 
   onDoubleClick = (event: MouseEvent) => {
+    if (this._pointed) return
     const position = this.positionOf(event.target)
     if (!position || position.row <= this.headerRowCount) return
     if (this.pointerEdit(event, position, 'doubleClick')) return
@@ -1945,6 +1949,7 @@ export default class LatticeGrid<T = unknown>
 
   /** A click opens the editor of a column with the `singleClick` trigger. */
   onClick = (event: MouseEvent) => {
+    if (this._pointed) return
     const position = this.positionOf(event.target)
     if (position && position.row > this.headerRowCount)
       this.pointerEdit(event, position, 'singleClick')
@@ -2160,7 +2165,8 @@ export default class LatticeGrid<T = unknown>
   /** A press starts a range; Shift extends the last range, Ctrl adds a range (the engine). */
   onMouseDown = (event: MouseEvent) => {
     this._keyMenu = false
-    if (event.button !== 0) return
+    this._pointed = false
+    if (event.button !== 0 || this.pointAt(event)) return
     // shortcut: a press ends the grid range (`@rowModel`); Shift+click does not extend it yet.
     if (this.onBodyCell(event.target)) this._range = null
     // A press on a cell outside the editor ends the edit with a commit, as in a spreadsheet.
@@ -2180,7 +2186,47 @@ export default class LatticeGrid<T = unknown>
     this.engineCell(event.target)?.getSelectionStartHandler?.(this._element?.ownerDocument)(event)
   }
 
+  /** The hook took the last press: its click and its double click do nothing. */
+  private _pointed = false
+  /** Ends the press that the hook took. Null: there is no such press. */
+  private _endPointing: (() => void) | null = null
+
+  /** Gives a press to `@pointing`. True: the hook takes it, and the focus and the caret stay. */
+  private pointAt(event: MouseEvent): boolean {
+    const pointing = this.args.pointing
+    const position = pointing && this.positionOf(event.target)
+    if (!position) return false
+    // The last press can have lost its `mouseup`.
+    this._endPointing?.()
+    if (!pointing.press(this.pointRefOf(position))) return false
+    event.preventDefault()
+    this._pointed = true
+    const doc = this._element?.ownerDocument ?? document
+    const end = () => {
+      doc.removeEventListener('mouseup', end, true)
+      this._endPointing = null
+      pointing.end()
+    }
+    this._endPointing = end
+    doc.addEventListener('mouseup', end, true)
+    return true
+  }
+
+  private pointRefOf(position: CellPosition): GridCellRef | null {
+    const cell = this.cellRefOf(position)
+    return cell ? { rowId: this.rowIdOf(cell.row), columnId: cell.column.id } : null
+  }
+
+  /** A move during a press that the hook took. A move with no button lost its `mouseup`. */
+  private pointMove(event: MouseEvent, end: () => void) {
+    if ((event.buttons & 1) === 0) return end()
+    const position = this.positionOf(event.target)
+    const cell = position && this.pointRefOf(position)
+    if (cell) this.args.pointing?.move(cell)
+  }
+
   onMouseOver = (event: MouseEvent) => {
+    if (this._endPointing) return this.pointMove(event, this._endPointing)
     this.engineCell(event.target)?.getSelectionExtendHandler?.()(event)
     const position = this.positionOf(event.target)
     if (position && position.row > this.headerRowCount) {
@@ -2430,6 +2476,7 @@ export default class LatticeGrid<T = unknown>
     if (event.button !== 0 || !editing || !source) return
     event.preventDefault()
     event.stopPropagation()
+    if (this.args.pointing?.press(null)) return
     const doc = this._element?.ownerDocument ?? document
     let down = 0
     let right = 0
@@ -2651,7 +2698,7 @@ export default class LatticeGrid<T = unknown>
     if (!this.args.stopEditingWhenCellsLoseFocus || !editing?.active) return
     const to = event.relatedTarget
     const overlay = event.currentTarget as HTMLElement
-    if (!(to instanceof Node) || overlay.contains(to)) return
+    if (!(to instanceof Node) || overlay.contains(to) || this.args.pointing?.holds(to)) return
     void waitForPromise(this.commitOnce(editing))
   }
 
@@ -2662,6 +2709,7 @@ export default class LatticeGrid<T = unknown>
     const press = (event: PointerEvent) => {
       const editing = this.args.editing
       if (!editing?.active || (event.target instanceof Node && root.contains(event.target))) return
+      if (this.args.pointing?.holds(event.target)) return
       void waitForPromise(this.commitOnce(editing))
     }
     doc.addEventListener('pointerdown', press, true)
@@ -3198,6 +3246,7 @@ export default class LatticeGrid<T = unknown>
     super.willDestroy()
     // A flex frame that is still to run finds no scroller and does nothing.
     this._leaveAlignment?.()
+    this._endPointing?.()
     this.builtModel.clear()
   }
 

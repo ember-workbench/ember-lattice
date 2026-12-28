@@ -215,6 +215,13 @@ map agree.
 | `charts.chart.category`                | `Category`                                                                 |
 | `sheet.formula`                        | `Formula`                                                                  |
 | `sheet.functions`                      | `Functions`                                                                |
+| `sheet.cancelEdit`                     | `Cancel the edit`                                                          |
+| `sheet.acceptEdit`                     | `Save the edit`                                                            |
+| `sheet.insertFunction`                 | `fx: Insert a function`                                                    |
+| `sheet.commonFunctions`                | `Common`                                                                   |
+| `sheet.allFunctions`                   | `All functions`                                                            |
+| `sheet.pointCell`                      | `Click a cell, or drag across cells`                                       |
+| `sheet.pointMore`                      | `Type a comma to add more cells`                                           |
 | `sheet.tabs`                           | `Sheets`                                                                   |
 | `sheet.sheetName`                      | `Sheet name`                                                               |
 | `sheet.addSheet`                       | `Add sheet`                                                                |

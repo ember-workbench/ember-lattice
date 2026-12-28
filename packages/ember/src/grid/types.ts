@@ -4,6 +4,7 @@
 import type { ComponentLike } from '@glint/template'
 import type { CellData, RowData, Table, TableFeatures } from '@ember-lattice/core'
 import type { CellState } from './cell-state.ts'
+import type { GridCellRef } from './state-host.ts'
 
 /** The column options of `LatticeGrid`, in `columnDef.meta.lattice`. */
 export interface LatticeColumnMeta {
@@ -71,6 +72,27 @@ export interface GridColumnType {
 /** The notes hook (`@notes`): the note of a cell, or undefined. */
 export interface GridNotes {
   noteAt(rowId: string, columnId: string): string | undefined
+}
+
+/**
+ * The pointing hook (`@pointing`): the pointer names cells for text that the user writes, for
+ * example a formula. The grid asks it before it saves an edit, selects a cell or moves the focus.
+ */
+export interface GridPointing {
+  /**
+   * A press on a body cell, or on a header or the fill handle (null). True: the hook takes the
+   * press, and the grid does nothing with it, its click and its double click.
+   */
+  press(cell: GridCellRef | null): boolean
+  /** The pointer goes to another body cell during a press that the hook took. */
+  move(cell: GridCellRef): void
+  /** The end of a press that the hook took. */
+  end(): void
+  /**
+   * True for an element outside the editor that is a part of the edit, for example a formula bar.
+   * With `@stopEditingWhenCellsLoseFocus`, a press there or a focus there does not save.
+   */
+  holds(target: EventTarget | null): boolean
 }
 
 /** The part of the grid API that a header slot and a floating filter get (`@grid`). */

@@ -22,6 +22,8 @@ import { columnLabel, fromR1C1, toR1C1, toStored } from '@ember-lattice/formula'
 import type { CellRef, RangeRef } from '@ember-lattice/formula'
 import type { Area, InputResult, WorkbookOp } from '../types.ts'
 import { parseInput, setCellOp } from '../input.ts'
+import { closeBrackets } from './formula-text.ts'
+import type { FormulaEntry } from './formula-entry.ts'
 import type { SheetBook, SheetModel } from './model.ts'
 import SheetCell from './sheet-cell.gts'
 import { editorFor } from './sheet-editor.gts'
@@ -141,6 +143,8 @@ export class SheetSurface {
   readonly Editor = editorFor(this)
   /** The open cell editor, if there is one. */
   editor: OpenEditor | null = null
+  /** The open formula, for the cells and the cell editor. The view of the sheet sets it. */
+  entry: FormulaEntry | null = null
   /** The inputs in flight that go to the session together. */
   #batch: InputBatch | null = null
   #unsubscribe: () => void
@@ -324,6 +328,13 @@ export class SheetSurface {
     return out
   }
 
+  /** The rows and columns that a cell spans: more than one for the first cell of a merge. */
+  spanAt(row: string, col: string): { rows: number; cols: number } {
+    const r = this.rowIndex.get(row) ?? -1
+    const merge = this.mergesByCol.get(col)?.find(m => m.r0 === r)
+    return merge ? { rows: merge.r1 - merge.r0 + 1, cols: merge.cols } : { rows: 1, cols: 1 }
+  }
+
   /** The table for `LatticeGrid`. A new table when the rows, the columns, the panes or the merges change. */
   @cached get table() {
     const sheet = this.sheet
@@ -431,8 +442,12 @@ export class SheetSurface {
     return { row: at(sheet?.rows, row), col: at(sheet?.cols, col) }
   }
 
-  /** Sets a cell of a sheet (the active one by default) from typed text. Rejects with the validation note. */
-  async input(row: string, col: string, text: string, sheet = this.sheetId): Promise<void> {
+  /**
+   * Sets a cell of a sheet (the active one by default) from typed text. A formula gets the closing
+   * brackets that it does not have. Rejects with the validation note.
+   */
+  async input(row: string, col: string, typed: string, sheet = this.sheetId): Promise<void> {
+    const text = closeBrackets(typed)
     this.#forgetCell(sheet, row, col)
     if (this.collab) return this.#send(this.collab, () => this.#opOf(sheet, row, col, text))
     this.#check(await this.workbook.setInput(sheet, row, col, text, this.locale()))
@@ -617,9 +632,25 @@ export class SheetSurface {
     return { cursor, selection, lock }
   }
 
-  /** The cell editor opened or closed: the soft lock for the other users. */
+  /** The text of a cell when it is not `base` now, or null. Another user can remove the sheet. */
+  changedText(cell: CellRef, base: string): string | null {
+    if (!this.workbook.sheets.some(sheet => sheet.id === cell.sheet)) return null
+    const now = this.workbook.formulaText(cell.sheet, cell.row, cell.col)
+    return now === base ? null : now
+  }
+
+  /** Tells the user that another user changed the cell that this user edits. */
+  sayRemoteChange(cell: CellRef): void {
+    this.message = this.locale().t('sheet.remoteChange', { cell: this.address(cell.row, cell.col) })
+  }
+
+  /**
+   * The cell editor opened or closed: the soft lock for the other users. The editor says it during a
+   * render, and the page can show the presence: the session gets it after the render.
+   */
   editing(cell: { row: string; col: string } | null): void {
-    this.collab?.setEditing(cell && { sheet: this.sheetId, ...cell })
+    const lock = cell && { sheet: this.sheetId, ...cell }
+    queueMicrotask(() => this.collab?.setEditing(lock))
   }
 
   #sync = () => {
