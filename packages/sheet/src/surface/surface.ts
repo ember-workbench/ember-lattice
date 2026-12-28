@@ -644,9 +644,13 @@ export class SheetSurface {
     this.message = this.locale().t('sheet.remoteChange', { cell: this.address(cell.row, cell.col) })
   }
 
-  /** The cell editor opened or closed: the soft lock for the other users. */
+  /**
+   * The cell editor opened or closed: the soft lock for the other users. The editor says it during a
+   * render, and the page can show the presence: the session gets it after the render.
+   */
   editing(cell: { row: string; col: string } | null): void {
-    this.collab?.setEditing(cell && { sheet: this.sheetId, ...cell })
+    const lock = cell && { sheet: this.sheetId, ...cell }
+    queueMicrotask(() => this.collab?.setEditing(lock))
   }
 
   #sync = () => {

@@ -15,3 +15,4 @@
 - The signature of a function does not move the grid.
 - The cell editor of a sheet has the role `combobox`, for its function list. Before, it was a `textbox`.
 - `SheetHarness` has `point`, `pointRange`, `insertFunction`, `refAt`, `refsInField`, and the buttons of the bar.
+- With `@collab`, the sheet sends the lock of a cell after the render. Before, an app that shows the presence stopped in development when a user opened a cell editor.
