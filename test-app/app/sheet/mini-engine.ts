@@ -1,5 +1,5 @@
 // A small `FormulaEngine` in plain TypeScript for the Sheet tests and the demo fallback. It knows
-// numbers, refs on the same sheet, + - * / and parentheses, and SUM over a range. It recalculates
+// numbers, refs on the same sheet, + - * / and parentheses, and SUM over ranges. It recalculates
 // every formula on each apply, as IronCalc does, and diffs only the watched cells.
 import is from '@sindresorhus/is'
 
@@ -165,9 +165,10 @@ export class MiniEngine {
   #eval(sheet: string, formula: string): CellValue {
     const text = formula
       .slice(1)
-      .replace(/SUM\(\{\{([^}]*)\}\}\)/g, (_, ref: string) =>
-        String(this.#range(sheet, ref).reduce((a, b) => a + b, 0)),
-      )
+      .replace(/SUM\((\{\{[^}]*\}\}(?:,\{\{[^}]*\}\})*)\)/g, (_, refs: string) => {
+        const values = [...refs.matchAll(REF)].flatMap(([, ref]) => this.#range(sheet, ref!))
+        return String(values.reduce((a, b) => a + b, 0))
+      })
       .replace(REF, (_, ref: string) => {
         const v = this.#range(sheet, ref)[0]
         return String(v ?? 0)

@@ -9,7 +9,8 @@ import { latticeLocale } from '@ember-lattice/core'
 import type { LatticeLocaleTextOverride } from '@ember-lattice/core'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridEditing, GridNotes } from '@ember-lattice/ember'
-import { FormulaBar, FormulaBarState } from './formula-bar.gts'
+import { FormulaBar } from './formula-bar.gts'
+import { FormulaEntry } from './formula-entry.ts'
 import type { SheetBook } from './model.ts'
 import { SheetTabs, SheetTabsState } from './sheet-tabs.gts'
 import { SheetSurface } from './surface.ts'
@@ -48,10 +49,13 @@ class SheetView extends Component<LatticeSheetSignature> {
     rowHeight: this.args.rowHeight ?? 28,
     locale: () => this.l,
   })
-  readonly bar = new FormulaBarState(this.id, this.surface, () => this.l)
+  readonly entry = new FormulaEntry(this.id, this.surface, {
+    locale: () => this.l,
+    editing: () => this.args.editing,
+  })
   readonly tabs = new SheetTabsState(this.id, this.surface, {
     locale: () => this.l,
-    onSelect: () => (this.bar.draft = null),
+    onSelect: () => void this.entry.commit(),
   })
 
   get l() {
@@ -73,6 +77,7 @@ class SheetView extends Component<LatticeSheetSignature> {
    * session, not the editor stack. The grid owns Ctrl+D and Ctrl+R.
    */
   onPanelKey = (event: KeyboardEvent) => {
+    this.entry.onPanelKey(event)
     if (!this.args.collab || !isUndoKey(event) || isField(event.target)) return
     event.preventDefault()
     event.stopPropagation()
@@ -82,7 +87,7 @@ class SheetView extends Component<LatticeSheetSignature> {
 
   <template>
     <div class='lt-sheet' id={{this.id}} role='group' aria-label={{@label}} ...attributes>
-      <FormulaBar @bar={{this.bar}} />
+      <FormulaBar @entry={{this.entry}} />
       <div
         class='lt-sheet-panel'
         role='tabpanel'
@@ -98,6 +103,7 @@ class SheetView extends Component<LatticeSheetSignature> {
           @label={{@label}}
           @rowHeight={{this.surface.rowHeight}}
           @editing={{@editing}}
+          @pointing={{if @editing this.entry}}
           @stopEditingWhenCellsLoseFocus={{true}}
           @stateHost={{this.surface.stateHost}}
           @notes={{this.notes}}

@@ -24,6 +24,19 @@ Install them:
 pnpm add @ember-lattice/sheet @ember-lattice/formula @ember-lattice/formula-ironcalc @ember-lattice/editing
 ```
 
+## Formulas with the mouse
+
+Type `=`, or select a function in the **fx** menu. Then click a cell to add its reference, or drag
+across cells to add a range. The next click replaces that reference. Type a comma or an operator to
+add another one. It works in the cell editor and in the formula bar, and each reference has a color
+in the text and on its cells.
+
+A click after a complete formula saves it and goes to the cell. The save adds the closing brackets
+that are missing. The ✓ button saves, and the ✕ button cancels. These controls need `@editing`.
+
+A click adds references to cells on the active sheet. Type a reference to another sheet, a full row
+or a full column.
+
 ## References by ID
 
 A formula in a `WorkbookDoc` names its cells as `{{column,row}}`, by ID. A range is
@@ -47,9 +60,13 @@ selection into the rows below it. Ctrl+R copies the first column into the column
 With one row or one column selected, the source is the row above or the column to the left. A
 formula moves as it does with the fill handle. A fill is one undo step.
 
-A press outside the grid saves the open editor, for example a press on a tab, on **Add sheet** or
-in the formula bar. The text goes into the sheet of the editor. The arrow keys on the tabs do the
-same, because the focus leaves the grid.
+A press outside the grid saves the open editor, for example a press on a tab or on **Add sheet**.
+The text goes into the sheet of the editor. The arrow keys on the tabs do the same, because the focus
+leaves the grid. A press in the formula bar keeps the edit open: the bar takes the text.
+
+The cell editor and the formula bar are comboboxes with the function list. Escape closes the list,
+and the next Escape cancels the edit. In the function menu, use the arrow keys, Home, End or the
+first letter of a function.
 
 The cell editor has the cell address as its name. A cell with a value that breaks a validation
 has `aria-invalid`, and its description is the validation note. The marks of other users are in
@@ -81,7 +98,8 @@ The Node, Rails and Python servers each have a doc server. See
 (`@label`). A cell is an A1 ref, as the user sees it. The harness reads the formula bar, the
 function list, the tabs, the merges and the notes. It also reads the validation marks and the
 marks of other users. It types into the editor, fills from the keyboard and pastes, as a user
-does.
+does. `point('B2')` and `pointRange('B2', 'B4')` click and drag on cells, and `insertFunction('SUM')`
+uses the function menu.
 
 ```ts
 import { ember } from '@harnessed-ts/ember'

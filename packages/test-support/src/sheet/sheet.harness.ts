@@ -11,6 +11,7 @@ import {
   sendClipboard,
   sendDoubleClick,
   sendKey,
+  sendMouse,
 } from '../in-page.ts'
 
 /** The locale text of the sheet parts. Give the owner text when the app changes it. */
@@ -29,6 +30,12 @@ export interface SheetText {
   otherUsers: string
   /** The name of the sheet live region. Default: `Sheet messages`. */
   messages: string
+  /** The name of the button that cancels an edit. Default: `Cancel the edit`. */
+  cancelEdit: string
+  /** The name of the button that saves an edit. Default: `Save the edit`. */
+  acceptEdit: string
+  /** The name of the function button and its menu. Default: `fx: Insert a function`. */
+  insertFunction: string
 }
 
 const TEXT: SheetText = {
@@ -39,6 +46,9 @@ const TEXT: SheetText = {
   sheetName: 'Sheet name',
   otherUsers: 'Other users',
   messages: 'Sheet messages',
+  cancelEdit: 'Cancel the edit',
+  acceptEdit: 'Save the edit',
+  insertFunction: 'fx: Insert a function',
 }
 
 /** The 0-based column index of column letters, for example 1 for `B`. */
@@ -263,6 +273,73 @@ export class SheetHarness extends ComponentHarness {
   /** The signature of the call at the caret (the second description of the bar), or null. */
   async signatureHint(): Promise<string | null> {
     return this.#described()[1] ?? null
+  }
+
+  // --- a formula with the mouse -------------------------------------------
+
+  /**
+   * Presses and releases the mouse on a cell, as a user does. While a formula is open and a value
+   * can go at the caret, it adds the ref. Else the open edit saves, and the cell is active.
+   */
+  async point(ref: string): Promise<void> {
+    await this.pointRange(ref, ref)
+  }
+
+  /** Presses the mouse on a cell, drags to another cell and releases it. In-page only. */
+  async pointRange(from: string, to: string): Promise<void> {
+    const start = await this.#cellElement(from)
+    const end = await this.#cellElement(to)
+    sendMouse(start, 'pointerdown', 1)
+    const goesOn = sendMouse(start, 'mousedown', 1)
+    if (goesOn) start.focus()
+    if (end !== start) sendMouse(end, 'mouseover', 1)
+    sendMouse(end, 'mouseup', 0)
+    if (end === start) sendMouse(end, 'click', 0)
+    await this.self.waitFor('visible')
+  }
+
+  /** The color and the state of the open formula on a cell, or null when no ref has the cell. */
+  async refAt(ref: string): Promise<{ color: number; pending: boolean } | null> {
+    const cell = (await this.#cellElement(ref)).querySelector<HTMLElement>('[data-ref]')
+    if (!cell) return null
+    return { color: Number(cell.dataset['ref']), pending: cell.dataset['refPending'] === 'true' }
+  }
+
+  /** The text and the color of each ref in the open field, in order. */
+  async refsInField(): Promise<Array<{ text: string; color: number }>> {
+    const field = this.#editorElement() ?? this.#root().querySelector('[role="combobox"]')
+    const parts = field?.parentElement?.querySelectorAll<HTMLElement>('[data-ref]') ?? []
+    return [...parts].map(el => ({
+      text: el.textContent ?? '',
+      color: Number(el.dataset['ref']),
+    }))
+  }
+
+  /** Clicks the function button, then the function in the menu. */
+  async insertFunction(name: string): Promise<void> {
+    await this.functionButton.click()
+    await createQuery(
+      this._env,
+      [...this._parentScope, role('menu', { name: this.#text.insertFunction })],
+      role('menuitem', { name }),
+    )
+      .first()
+      .click()
+  }
+
+  /** The button that opens the function menu. It is absent in a sheet with no `@editing`. */
+  get functionButton(): Query {
+    return this.#part('button', this.#text.insertFunction)
+  }
+
+  /** The button that saves the open edit. */
+  get acceptButton(): Query {
+    return this.#part('button', this.#text.acceptEdit)
+  }
+
+  /** The button that discards the open edit. */
+  get cancelButton(): Query {
+    return this.#part('button', this.#text.cancelEdit)
   }
 
   // --- the sheet tabs -----------------------------------------------------

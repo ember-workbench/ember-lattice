@@ -19,6 +19,7 @@ Created app/lattice/grid/lattice-grid.gts
 Created app/lattice/grid/cell-state.ts
 Created app/lattice/grid/range-rows.ts
 Created app/lattice/grid/types.ts
+Created app/lattice/grid/state-host.ts
 Created app/lattice/grid/frame.gts
 Created app/lattice/grid/columns/declarations.gts
 Created app/lattice/grid/columns/registry.ts
@@ -33,7 +34,6 @@ Created app/lattice/grid/place.ts
 Created app/lattice/pointer.ts
 Created app/lattice/grid/clipboard.ts
 Created app/lattice/grid/keyboard.ts
-Created app/lattice/grid/state-host.ts
 Created app/lattice/grid/alignment.ts
 Created app/lattice/grid/auto-columns.ts
 Created app/lattice/grid/columns/owned-table.ts
