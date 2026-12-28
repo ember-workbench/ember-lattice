@@ -1,5 +1,18 @@
 # @ember-lattice/collab
 
+## 1.7.0
+
+### Patch Changes
+
+- 73b59d8: - `undo` and `redo` go on to the change before when the last change has no effect, for example when another user deleted its row. Before, the call did nothing.
+  - The undo of a new name such as `valueOf` removes the name.
+- Updated dependencies [06bc715]
+- Updated dependencies [0fd2070]
+- Updated dependencies [85d1422]
+- Updated dependencies [7b7c2ab]
+  - @ember-lattice/formula@1.7.0
+  - @ember-lattice/sheet@1.7.0
+
 ## 1.6.0
 
 ### Patch Changes

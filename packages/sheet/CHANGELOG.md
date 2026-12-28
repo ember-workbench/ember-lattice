@@ -1,5 +1,46 @@
 # @ember-lattice/sheet
 
+## 1.7.0
+
+### Minor Changes
+
+- 7b7c2ab: `LatticeSheet`: build a formula with the mouse. This works in a cell and in the formula bar. While the formula is open, a click on a cell adds its reference, and a drag adds a range. Before, a click saved the formula that was not complete, or lost the text of the bar. Each reference has a color in the text and on its cells. The formula bar has a cancel button, an accept button and a function menu, and the cell editor has the function list. The save adds the closing brackets that are missing.
+
+  - `LatticeGrid` has a pointing hook, `@pointing` (`GridPointing`). A press goes to the hook before the grid saves an edit.
+  - The text of the formula bar saves in its own cell when the focus leaves the bar. A bar with no typed text takes the change of another user.
+  - The function list opens only after the user types.
+  - With no `@editing`, the formula bar is read-only, as the README says. Before, the user could type in it and Enter saved the text.
+  - The signature of a function does not move the grid.
+  - The cell editor of a sheet has the role `combobox`, for its function list. Before, it was a `textbox`.
+  - `SheetHarness` has `point`, `pointRange`, `insertFunction`, `refAt`, `refsInField`, and the buttons of the bar.
+  - With `@collab`, the sheet sends the lock of a cell after the render. Before, an app that shows the presence stopped in development when a user opened a cell editor.
+
+### Patch Changes
+
+- 0fd2070: - A General number with ten digits or more keeps the zeros at its end. Before, 1234567890 showed as 123456789.
+  - The cell editor, a fill and `replace` keep all the digits of a number. Before, an edit with no change cut 123456789012 to 123457000000, and in a locale with a decimal comma it made 1.5 a text.
+  - A number in a cell with the format `@` shows, and `[m]` gives the right minute.
+  - `LatticeSheet` shows the new workbook when `@workbook` changes.
+  - When another user removes the open sheet, the first sheet shows. Before, the render threw.
+  - An undo or a redo after a switch to another sheet goes to the sheet of the edit.
+  - Remote ops on a row that goes in the same message do not throw.
+  - A list validation takes the options `TRUE`, `FALSE` and `1.0`.
+  - `replace` does nothing for an empty query, puts a replacement such as `$$` in as it is, and does not write a cell with no match.
+  - The formula of a conditional format or a validation follows a delete of rows or columns, and a formula rule runs again when a cell that it reads changes. A color scale works on a range of more than 125,000 cells.
+  - A new style does not take the ID of a style of the doc.
+- 85d1422: - `LatticeSheet`: the text of an open editor stays in its own sheet. A press outside the grid (a tab, "Add sheet", the formula bar, a control of the page) and a focus that goes there save the editor. Before, the editor stayed open over the other sheet.
+  - With `@collab`, a remote change reads the sheet of the open editor. Before, after a switch of the tab, the editor could take the value of the other sheet, and Enter wrote it into the first sheet.
+  - A user removes a sheet while another user has an editor open there: this gives no error in the session.
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [a4d65fa]
+- Updated dependencies [06bc715]
+- Updated dependencies [7b7c2ab]
+  - @ember-lattice/core@1.7.0
+  - @ember-lattice/ember@1.7.0
+  - @ember-lattice/formula@1.7.0
+
 ## 1.6.0
 
 ### Patch Changes
