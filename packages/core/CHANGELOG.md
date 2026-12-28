@@ -1,5 +1,27 @@
 # @ember-lattice/core
 
+## 1.7.0
+
+### Minor Changes
+
+- 7b7c2ab: `LatticeSheet`: build a formula with the mouse. This works in a cell and in the formula bar. While the formula is open, a click on a cell adds its reference, and a drag adds a range. Before, a click saved the formula that was not complete, or lost the text of the bar. Each reference has a color in the text and on its cells. The formula bar has a cancel button, an accept button and a function menu, and the cell editor has the function list. The save adds the closing brackets that are missing.
+
+  - `LatticeGrid` has a pointing hook, `@pointing` (`GridPointing`). A press goes to the hook before the grid saves an edit.
+  - The text of the formula bar saves in its own cell when the focus leaves the bar. A bar with no typed text takes the change of another user.
+  - The function list opens only after the user types.
+  - With no `@editing`, the formula bar is read-only, as the README says. Before, the user could type in it and Enter saved the text.
+  - The signature of a function does not move the grid.
+  - The cell editor of a sheet has the role `combobox`, for its function list. Before, it was a `textbox`.
+  - `SheetHarness` has `point`, `pointRange`, `insertFunction`, `refAt`, `refsInField`, and the buttons of the bar.
+  - With `@collab`, the sheet sends the lock of a cell after the render. Before, an app that shows the presence stopped in development when a user opened a cell editor.
+
+### Patch Changes
+
+- b75fea5: - `moveCellSelection` and `extendCellSelection` cross the merged cell of the row on a page after the first. Before, they looked for a merge at the same place of the first page.
+  - A `spanColumns` with a fraction covers the columns that it spans, and no more.
+- b75fea5: The filters `between` and `betweenInclusive` read a `null` endpoint as no limit. Flex columns fill the free width when one column is below its minimum and another is above its maximum. A calculated column compares two dates by time, and evaluates a long sum. After a function of the app throws, the next read calls it again.
+- b75fea5: A pinned row that a filter removes from its group does not stop the table. "Select all" operates directly after a change of the grouping. The aggregation `last` gives the last row when the rows have two or more groupings. A sort by a column with two or more aggregations does not stop a grouped table.
+
 ## 1.6.0
 
 No changes in this release.

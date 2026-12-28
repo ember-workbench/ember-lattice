@@ -1,5 +1,41 @@
 # @ember-lattice/ember
 
+## 1.7.0
+
+### Minor Changes
+
+- 7b7c2ab: `LatticeSheet`: build a formula with the mouse. This works in a cell and in the formula bar. While the formula is open, a click on a cell adds its reference, and a drag adds a range. Before, a click saved the formula that was not complete, or lost the text of the bar. Each reference has a color in the text and on its cells. The formula bar has a cancel button, an accept button and a function menu, and the cell editor has the function list. The save adds the closing brackets that are missing.
+
+  - `LatticeGrid` has a pointing hook, `@pointing` (`GridPointing`). A press goes to the hook before the grid saves an edit.
+  - The text of the formula bar saves in its own cell when the focus leaves the bar. A bar with no typed text takes the change of another user.
+  - The function list opens only after the user types.
+  - With no `@editing`, the formula bar is read-only, as the README says. Before, the user could type in it and Enter saved the text.
+  - The signature of a function does not move the grid.
+  - The cell editor of a sheet has the role `combobox`, for its function list. Before, it was a `textbox`.
+  - `SheetHarness` has `point`, `pointRange`, `insertFunction`, `refAt`, `refsInField`, and the buttons of the bar.
+  - With `@collab`, the sheet sends the lock of a cell after the render. Before, an app that shows the presence stopped in development when a user opened a cell editor.
+
+### Patch Changes
+
+- a4d65fa: - Grid: a cell range is on the correct rows with `@externalFilter`, with an open detail row and on a page after the first. Before, the grid marked, copied, cut and filled other rows. A paste skips a detail row; before, the grid refused it.
+  - Grid: the context menu of a cell outside the ranges selects that cell. Before, "Copy" in the menu took the old range.
+  - Grid: a user resize stays in `minSize` and `maxSize` of the column. `@onColumnResize` and the table state get the size that shows.
+  - Grid: the pinned bottom rows stay at the end of the view when the height of the grid changes.
+  - Grid: with `@rowModel`, a paste with a quote in the middle of a cell counts each line, so a paste that reaches a row that is not loaded is refused as a whole.
+  - List: `@onLoadMore` or `@onLoadPrevious` that throws ends the loading state.
+  - Board: a drop of a card that left `@items` during the drag is canceled, and `@onMove` gets the item of `@items` now, not the item of the start of the drag.
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [b75fea5]
+- Updated dependencies [85d1422]
+- Updated dependencies [5beb728]
+- Updated dependencies [ae8a88a]
+- Updated dependencies [7b7c2ab]
+- Updated dependencies [4877cef]
+  - @ember-lattice/core@1.7.0
+  - @ember-lattice/data@1.7.0
+  - @ember-lattice/virtual@1.7.0
+
 ## 1.6.0
 
 ### Minor Changes
