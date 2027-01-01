@@ -34,14 +34,16 @@ jobs:
       - run: pnpm test
       - run: node --test bench/*.test.mjs
 
-  ember:
-    name: ember ${{ matrix.ember }}
+  # The Ember suite, in parts that run at the same time (test-app/tests/shard.ts).
+  ember-tests:
+    name: ember ${{ matrix.ember }} tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # The latest stable release and the previous LTS (the floor of the peer range).
         ember: ['7.3', '6.12']
+        shard: ['slow', '1', '2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -62,6 +64,24 @@ jobs:
       - run: pnpm build
       # The suite runs in the Chrome of the runner.
       - run: pnpm test:ember
+        env:
+          EMBER_SHARD: ${{ matrix.shard }}
+
+  # One result for each Ember version. It fails unless each part of the suite passed: a part that
+  # was skipped or cancelled is not a pass.
+  ember:
+    name: ember ${{ matrix.ember }}
+    needs: ember-tests
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ember: ['7.3', '6.12']
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.ember-tests.result }}
 
   # The server tests skip when Postgres does not answer, so each Postgres job checks it first.
   postgres:

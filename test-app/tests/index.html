@@ -32,6 +32,11 @@
     </script>
 
     <script type="module">
+      // First: QUnit asks the filter of the shard when a test file registers its tests.
+      import './shard'
+    </script>
+
+    <script type="module">
       import { start } from './test-helper'
       import.meta.glob('./**/*.{js,ts,gjs,gts}', { eager: true })
       start()
