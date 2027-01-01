@@ -59,8 +59,9 @@ RSpec.describe Lattice::Grid::Request, ".parse" do
   end
 
   it "caps the number of errors" do
-    sort = Array.new(ParseFixtures::LIMITS[:maxSort]) { { "column" => "nope", "dir" => "nope", "nulls" => "nope" } }
-    expect(codes(with("sort", sort)).length).to be <= ParseFixtures::LIMITS[:maxErrors]
+    cap = ParseFixtures::LIMITS[:maxErrors]
+    unknown = Array.new(cap + 10) { |i| ["x#{i}", 1] }.to_h
+    expect(codes(ParseFixtures::BASE.merge(unknown))).to eq(["unknown_key"] * cap)
   end
 
   it "never raises on any input" do

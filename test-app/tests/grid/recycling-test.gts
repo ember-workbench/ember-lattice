@@ -2,7 +2,16 @@
 // `cell.state` (ADR 0002). The recycling contract tests of spike S2, on the real grid.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { click, find, findAll, focus, render, scrollTo, waitUntil } from '@ember/test-helpers'
+import {
+  click,
+  find,
+  findAll,
+  focus,
+  render,
+  scrollTo,
+  triggerKeyEvent,
+  waitUntil,
+} from '@ember/test-helpers'
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
@@ -193,8 +202,11 @@ module('Grid | row recycling', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('a held row far outside the range does not grow the scroll area', async function (assert) {
-    const data = demoRows(1000)
+  test('a held row far below the view does not grow the scroll area of a scaled grid', async function (assert) {
+    // The sizer is shorter than the rows (ADR 0003), so the virtual offset of the last row is
+    // below its end: the grid must keep the held row in the body.
+    const count = 1_000_000
+    const data = demoRows(count)
     await render(
       <template>
         <LatticeGrid
@@ -210,8 +222,12 @@ module('Grid | row recycling', function (hooks) {
     )
     const scroller = find(SCROLLER)!
     const height = scroller.scrollHeight
-    await scrollTo(SCROLLER, 0, 500 * ROW_H)
-    await waitUntil(() => rowIndexes().some(i => i > 400))
+    await focus(cellIn(2, 'c0')!)
+    await triggerKeyEvent(document.activeElement!, 'keydown', 'End', { ctrlKey: true })
+    await waitUntil(() => rowIndexes().includes(count))
+    await scrollTo(SCROLLER, 0, 0)
+    await waitUntil(() => rowIndexes().includes(3))
+    assert.dom(`.lt-row[aria-rowindex="${count + 1}"]`).hasAttribute('data-held', '')
     assert.strictEqual(scroller.scrollHeight, height, 'the scroll height is the same')
     await a11yAuditChecked()
   })

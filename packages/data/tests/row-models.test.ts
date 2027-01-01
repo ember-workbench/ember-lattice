@@ -371,13 +371,15 @@ describe('CursorRowModel transactions', () => {
       source,
       table: tableOf(),
       blockSize: 2,
-      start: { after: '[5]' },
+      start: { after: '[3]' },
     })
-    // One load: no end is known.
-    model.setRange(1, 1)
-    await new Promise<void>(resolve => queueMicrotask(resolve))
+    model.setRange(0, 0)
+    // One load: both ends of the block have more rows. The next load is a later task.
+    for (let i = 0; i < 50 && model.rowAt(0) === undefined; i++) await Promise.resolve()
+    expect(idsOf(model)).toEqual([4, 5, null])
     model.applyTransaction({ v: 1, add: [{ id: 20, team: 'a' }] })
     model.applyTransaction({ v: 1, add: [{ id: 21, team: 'a' }], addIndex: 0 })
+    expect(idsOf(model)).toEqual([4, 5, null])
     await settle()
     expect(idsOf(model)).not.toContain(20)
     expect(idsOf(model)).not.toContain(21)
