@@ -93,22 +93,26 @@ function classifyReport({
   return 'external'
 }
 
+// Lattice: whether an event reports the pending write, or null.
+function classifyWrite(event: ScrollEventInput): ScrollEventKind | null {
+  const { offset, elementMax, holdOffset, pendingWrite } = event
+  if (pendingWrite === null) return null
+  if (isNear(offset, pendingWrite.target)) return 'readBack'
+  const max = elementMax === null ? null : elementMax + holdOffset
+  const clamped = !pendingWrite.smooth && isClampedWrite(offset, pendingWrite, max)
+  return clamped ? 'clampedReadBack' : null
+}
+
 export function classifyScrollEvent(event: ScrollEventInput): ScrollEventKind {
-  const { offset, isScrolling, elementMax, holdOffset, scrollOffset, pendingWrite } = event
   // A scroll event that reports movement but lands on the offset we already
   // hold — and isn't a self-write read-back — is a spurious no-op re-emit
   // that Safari/Firefox fire after a re-render's layout (Chrome doesn't).
   // Treating it as scrolling re-arms `isScrolling`, which forces a render
   // that triggers another such event: an infinite re-render loop.
-  if (isScrolling && pendingWrite === null && offset === scrollOffset) {
+  if (event.isScrolling && event.pendingWrite === null && event.offset === event.scrollOffset) {
     return 'spurious'
   }
-  if (pendingWrite !== null) {
-    if (isNear(offset, pendingWrite.target)) return 'readBack'
-    const max = elementMax === null ? null : elementMax + holdOffset
-    if (!pendingWrite.smooth && isClampedWrite(offset, pendingWrite, max)) return 'clampedReadBack'
-  }
-  return classifyReport(event)
+  return classifyWrite(event) ?? classifyReport(event)
 }
 
 // Where an in-flight scroll command is in its lifecycle, which decides how
@@ -143,48 +147,47 @@ export interface RetireInput {
   target: () => number
 }
 
+// Lattice: the kinds that say nothing of where the user wants to be. Our own write, clamped
+// (`clampedReadBack`, #1310), is one of them: the command is not retired by it, and reconcile
+// retargets below the new max.
+const isNotAMove = (kind: ScrollEventKind) =>
+  kind === 'spurious' || kind === 'readBack' || kind === 'clampedReadBack'
+
+// Lattice: whether an external scroll can take over from a command in this phase.
+// Nothing has been written for a command waiting for the tail; these
+// are the fling's events.
+// A non-smooth write lands at once, so any other scroll event is the
+// user's, even before reconcile saw the target reached (the target may
+// keep moving, or iOS ignored the write under a finger). A write the
+// browser clamped because the sizer hasn't grown yet reads back at the
+// max, which is also where the fresh target clamps, so the check of the
+// target keeps it reconciling (#1294). While a smooth scroll's animation may
+// still report, its events look like a user's, so it yields only once it
+// has landed.
+const canYield = (phase: ScrollPhase) => phase !== 'queued' && !isAnimating(phase)
+
 // Whether a scroll event that is not the read-back of our own write retires
 // the in-flight index command: an external scroll moved away from its
 // target, or our own write left the element where reconcile will not move
 // it. Our own measurement updates (including clamped writes) still need to
 // reconcile.
 export function externalRetiresCommand({ kind, offset, command, target }: RetireInput): boolean {
-  let fresh: number | undefined
-  const freshTarget = () => (fresh ??= target())
-  return (
-    kind !== 'spurious' &&
-    kind !== 'readBack' &&
-    // Our own write, clamped (`clampedReadBack`, #1310): the command is not
-    // retired by it, and reconcile retargets below the new max.
-    kind !== 'clampedReadBack' &&
-    command?.index != null &&
-    // Nothing has been written for a command waiting for the tail; these
-    // are the fling's events.
-    command.phase !== 'queued' &&
-    // A non-smooth write lands at once, so any other scroll event is the
-    // user's, even before reconcile saw the target reached (the target may
-    // keep moving, or iOS ignored the write under a finger). A write the
-    // browser clamped because the sizer hasn't grown yet reads back at the
-    // max, which is also where the fresh target clamps, so the check below
-    // keeps it reconciling (#1294). While a smooth scroll's animation may
-    // still report, its events look like a user's, so it yields only once it
-    // has landed.
-    !isAnimating(command.phase) &&
-    !approxEqual(offset, command.lastTargetOffset) &&
-    !approxEqual(offset, freshTarget()) &&
-    // Our own write reported again at rest (`restEcho`): nothing else has
-    // moved the element, but reconcile writes only a target that moved. Once
-    // the target has moved since the command wrote it, reconcile lands the
-    // command there (with `scrollend`, a correction's echo arrives before
-    // reconcile has run on the measurements behind it); while it has not,
-    // nothing will bring the element back, and the command ends here.
-    (kind !== 'restEcho' || freshTarget() === command.lastTargetOffset) &&
-    // A compensation write's clamped echo (#1258) keeps the command. The
-    // order is deliberate, not tidiness: this clause stays after `target()`
-    // (and `clampedReadBack` before it) because `target()` can rebuild the
-    // measurements, so it must run for exactly the events it always did.
-    kind !== 'clampedEcho'
-  )
+  if (isNotAMove(kind) || command?.index == null || !canYield(command.phase)) return false
+  if (approxEqual(offset, command.lastTargetOffset)) return false
+  const freshTarget = target()
+  if (approxEqual(offset, freshTarget)) return false
+  // Our own write reported again at rest (`restEcho`): nothing else has
+  // moved the element, but reconcile writes only a target that moved. Once
+  // the target has moved since the command wrote it, reconcile lands the
+  // command there (with `scrollend`, a correction's echo arrives before
+  // reconcile has run on the measurements behind it); while it has not,
+  // nothing will bring the element back, and the command ends here.
+  if (kind === 'restEcho') return freshTarget === command.lastTargetOffset
+  // A compensation write's clamped echo (#1258) keeps the command. The
+  // order is deliberate, not tidiness: this clause stays after `target()`
+  // (and `clampedReadBack` before it) because `target()` can rebuild the
+  // measurements, so it must run for exactly the events it always did.
+  return kind !== 'clampedEcho'
 }
 
 // A scroll position reported at a time, in the element's own coordinates.
