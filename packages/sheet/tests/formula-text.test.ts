@@ -4,6 +4,7 @@ import {
   canPoint,
   closeBrackets,
   functionAt,
+  nameAt,
   pointRef,
   refTokens,
 } from '../src/surface/formula-text.ts'
@@ -26,10 +27,19 @@ describe('canPoint', () => {
     marked => expect(canPoint(...at(marked))).toBe(true),
   )
 
-  it.each(['|', 'text|', '|=', '=A1|', '=SUM(A1)|', '=SUM(|A1)', '="a(|', '=12|', '=合計|', 'a(|'])(
-    'takes no ref at %s',
-    marked => expect(canPoint(...at(marked))).toBe(false),
-  )
+  it.each([
+    '|',
+    'text|',
+    '|=',
+    '=A1|',
+    '=SUM(A1)|',
+    '=SUM(|A1)',
+    '="a(|',
+    '=12|',
+    '=合計|',
+    'a(|',
+    '=A1&"x"|',
+  ])('takes no ref at %s', marked => expect(canPoint(...at(marked))).toBe(false))
 })
 
 describe('closeBrackets', () => {
@@ -50,6 +60,10 @@ describe('pointRef', () => {
     expect(pointRef({ row: 1, col: 1 }, { row: 1, col: 1 })).toBe('B2')
     expect(pointRef({ row: 1, col: 1 }, { row: 3, col: 1 })).toBe('B2:B4')
     expect(pointRef({ row: 3, col: 27 }, { row: 1, col: 0 })).toBe('A2:AB4')
+  })
+
+  it('names a range in one row', () => {
+    expect(pointRef({ row: 1, col: 1 }, { row: 1, col: 3 })).toBe('B2:D2')
   })
 })
 
@@ -83,12 +97,43 @@ describe('refTokens', () => {
     ])
   })
 
-  it('has no refs in plain text', () => {
-    expect(refTokens('A1 and B2').some(t => t.color)).toBe(false)
+  it('keeps plain text as one part with no ref', () => {
+    expect(refTokens('A1 and B2')).toEqual([{ text: 'A1 and B2', start: 0 }])
   })
 })
 
+describe('nameAt', () => {
+  it.each([
+    ['=S|', 'S'],
+    ['=AVER|', 'AVER'],
+    ['=1+AVER|', 'AVER'],
+    ['=IF(A1,su|', 'su'],
+    ['=SU|+1', 'SU'],
+  ])('the name at the caret of %s is %s', (marked, name) => {
+    expect(nameAt(...at(marked))).toBe(name)
+  })
+
+  it.each(['SU|', '=|', '=SUM(1+|', '="SU|', '="a"|', '="a"SU|', '=$A|', '=Sheet1!A|'])(
+    'there is no name at the caret of %s',
+    marked => expect(nameAt(...at(marked))).toBeNull(),
+  )
+})
+
 describe('callAt', () => {
+  it.each([
+    ['=IF(|', 'IF'],
+    ['=IF(SUM(|', 'SUM'],
+    ['=IF(SUM(A1),|', 'IF'],
+    ['=IF(SUM((A1+1)*2),|', 'IF'],
+  ])('the caret of %s is in %s', (marked, name) => {
+    expect(callAt(...at(marked))).toBe(name)
+  })
+
+  it.each(['SUM(|', '=SUM+|', '=SUM(A1)|', '=SUM("a|', '=(|'])(
+    'the caret of %s is in no call',
+    marked => expect(callAt(...at(marked))).toBeNull(),
+  )
+
   it('reads a very long word in linear time', () => {
     const text = `=${'a'.repeat(32_000)}_(`
     const start = performance.now()
