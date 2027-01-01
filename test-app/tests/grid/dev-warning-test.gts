@@ -41,7 +41,7 @@ module('Grid | dev warning', function (hooks) {
             @rowHeight={{32}}
             as |g|
           >
-            <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+            <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
           </LatticeGrid>
         </template>,
       )
@@ -73,7 +73,7 @@ module('Grid | dev warning', function (hooks) {
             @rowHeight={{32}}
             as |g|
           >
-            <DemoColumns @g={{g}} @count={{3}} @args={{fullArgs}} />
+            <DemoColumns @g={{g}} @count={{3}} @columnArgs={{fullArgs}} />
           </LatticeGrid>
           <LatticeGrid
             @data={{cheap}}
@@ -82,7 +82,7 @@ module('Grid | dev warning', function (hooks) {
             @rowHeight={{32}}
             as |g|
           >
-            <DemoColumns @g={{g}} @count={{3}} @args={{cheapArgs}} />
+            <DemoColumns @g={{g}} @count={{3}} @columnArgs={{cheapArgs}} />
           </LatticeGrid>
         </template>,
       )

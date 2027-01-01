@@ -114,7 +114,7 @@ module('Grid | row recycling', function (hooks) {
           @rowHeight={{ROW_H}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )
@@ -149,7 +149,7 @@ module('Grid | row recycling', function (hooks) {
           @rowHeight={{ROW_H}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )

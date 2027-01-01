@@ -69,6 +69,7 @@ const FullWidthCell: TOC<{
     role='gridcell'
     aria-colindex='1'
     aria-colspan={{@grid.colCount}}
+    {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
     tabindex={{@grid.rowTabIndex @ariaRow}}
     style={{@grid.fullWidthStyle}}
   >
@@ -87,6 +88,7 @@ const RowResizeHandle: TOC<{ Args: { grid: LatticeGrid; view: RowView } }> = <te
     aria-valuemax={{MAX_ROW_SIZE}}
     aria-label={{@grid.l.t 'grid.resizeRow' row=(rowNumberOf @view.index)}}
     tabindex='-1'
+    {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
     {{on 'pointerdown' (fn @grid.onRowResizeStart @view.row @view.index)}}
     {{on 'keydown' (fn @grid.onRowResizeKey @view.row @view.index)}}
     {{on 'click' @grid.stopClick}}
@@ -158,6 +160,7 @@ class RowCells extends Component<{
             data-note={{if (@grid.hasNote @view.row slot.column) ''}}
             aria-describedby={{@grid.describedBy @view.index slot @view.row}}
             aria-invalid={{@grid.invalidFor @view.row slot}}
+            {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
             tabindex={{@grid.tabIndexFor @ariaRow slot.aria}}
             style={{if merge merge.style slot.style}}
           >
@@ -172,6 +175,7 @@ class RowCells extends Component<{
                 <span
                   class='lt-row-drag-handle'
                   aria-hidden='true'
+                  {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
                   {{on 'pointerdown' (fn @grid.onRowDragStart @view.row @view.index)}}
                 ></span>
               {{/if}}
@@ -214,6 +218,7 @@ class RowCells extends Component<{
               <div
                 class='lt-fill-handle'
                 aria-hidden='true'
+                {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
                 {{on 'pointerdown' @grid.onFillStart}}
               ></div>
             {{/if}}
@@ -318,11 +323,13 @@ class SkeletonRow extends Component<{
       <RowSlots @grid={{@grid}} as |slot|>
         <div
           class='lt-cell'
+          {{! eslint-disable-next-line ember/template-require-context-role -- RowSlots has no element. The row is around it. }}
           role='gridcell'
           aria-colindex={{slot.aria}}
           data-column-id={{slot.column.id}}
           data-pinned={{isPinned slot.pin}}
           data-loading
+          {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
           tabindex={{@grid.tabIndexFor this.ariaRow slot.aria}}
           style={{slot.style}}
         ></div>
@@ -362,6 +369,7 @@ export const TotalRow: TOC<{ Args: { grid: LatticeGrid; row: GridRow } }> = <tem
       <RowSlots @grid={{@grid}} as |slot|>
         <div
           class='lt-cell'
+          {{! eslint-disable-next-line ember/template-require-context-role -- RowSlots has no element. The row is around it. }}
           role='gridcell'
           aria-colindex={{slot.aria}}
           data-column-id={{slot.column.id}}

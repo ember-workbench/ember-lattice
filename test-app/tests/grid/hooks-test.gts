@@ -115,7 +115,7 @@ module('Grid | hooks', function (hooks) {
     await render(
       <template>
         <LatticeGrid @data={{data}} @getRowId={{demoRowId}} @label="Labels" as |g|>
-          <DemoColumns @g={{g}} @count={{2}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{2}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )

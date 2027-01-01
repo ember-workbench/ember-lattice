@@ -364,12 +364,14 @@ export class ColumnsPanel extends Component<ColumnsPanelSignature> {
     >
       <div class='lt-columns-tree' role='tree' aria-label={{this.l.t 'ui.columnsPanel.tree'}}>
         {{#each this.rows key='id' as |row|}}
+          {{! eslint-disable-next-line ember/template-require-mandatory-role-attributes -- The state of an item is aria-checked. ARIA 1.2 does not require aria-selected. }}
           <div
             class='lt-columns-item'
             role='treeitem'
             aria-level={{row.node.level}}
             aria-checked={{row.checked}}
             aria-expanded={{row.expanded}}
+            {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
             tabindex={{row.tabindex}}
             draggable='true'
             aria-keyshortcuts={{this.keyShortcuts}}

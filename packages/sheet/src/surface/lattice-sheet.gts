@@ -88,6 +88,7 @@ class SheetView extends Component<LatticeSheetSignature> {
   <template>
     <div class='lt-sheet' id={{this.id}} role='group' aria-label={{@label}} ...attributes>
       <FormulaBar @entry={{this.entry}} />
+      {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The keys are of the grid in the panel. }}
       <div
         class='lt-sheet-panel'
         role='tabpanel'

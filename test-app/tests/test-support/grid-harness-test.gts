@@ -4,6 +4,7 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { find, render, waitUntil } from '@ember/test-helpers'
 import { on } from '@ember/modifier'
+import { htmlSafe } from '@ember/template'
 import { tracked } from '@glimmer/tracking'
 import type { TOC } from '@ember/component/template-only'
 import { a11yAudit } from 'ember-a11y-testing/test-support'
@@ -25,7 +26,10 @@ class ScrollState {
   }
 }
 
-const ROW = 'position: absolute; inset-inline-start: 0; block-size: 32px; display: flex'
+const rowAt = (top: number) =>
+  htmlSafe(
+    `position: absolute; inset-inline-start: 0; block-size: 32px; display: flex; transform: translateY(${top}px)`,
+  )
 const CELL = 'inline-size: 120px'
 
 // Contract section 2 gives .lt-scroller tabindex=-1. Inside role=grid, axe then reports
@@ -49,6 +53,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
       <div class="lt-sizer" style="block-size: 3200px; position: relative">
         <div
           class="lt-header"
+          {{! eslint-disable-next-line ember/template-require-context-role -- The grid is the parent of the sizer, as in LatticeGrid. }}
           role="rowgroup"
           style="position: sticky; inset-block-start: 0; z-index: 1; background: white"
         >
@@ -83,6 +88,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
               style="inline-size: 120px; position: sticky; inset-inline-start: 0px"
             >
               <span class="lt-header-label">Name</span>
+              {{! eslint-disable-next-line ember/template-no-nested-interactive -- The resize handle is in the header cell, as in LatticeGrid. }}
               <div
                 class="lt-resize-handle"
                 role="separator"
@@ -103,6 +109,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
               style="inline-size: 150px"
             >
               <span class="lt-header-label">City</span>
+              {{! eslint-disable-next-line ember/template-no-nested-interactive -- The resize handle is in the header cell, as in LatticeGrid. }}
               <div
                 class="lt-resize-handle"
                 role="separator"
@@ -125,6 +132,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
               style="inline-size: 120px; position: sticky; inset-inline-end: 0px"
             >
               <span class="lt-header-label">Total</span>
+              {{! eslint-disable-next-line ember/template-no-nested-interactive -- The resize handle is in the header cell, as in LatticeGrid. }}
               <div
                 class="lt-resize-handle"
                 role="separator"
@@ -139,6 +147,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
             </div>
           </div>
         </div>
+        {{! eslint-disable-next-line ember/template-require-context-role -- The grid is the parent of the sizer, as in LatticeGrid. }}
         <div class="lt-body" role="rowgroup" style="position: relative">
           <div
             class="lt-row"
@@ -146,7 +155,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
             aria-rowindex="3"
             data-row-id="r0"
             data-lt-slot="0"
-            style="{{ROW}}; transform: translateY(0px)"
+            style={{rowAt 0}}
           >
             <div class="lt-spacer" aria-hidden="true"></div>
             <div
@@ -184,7 +193,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
             aria-selected="true"
             data-row-id="r1"
             data-lt-slot="1"
-            style="{{ROW}}; transform: translateY(32px)"
+            style={{rowAt 32}}
           >
             <div
               class="lt-cell"
@@ -219,7 +228,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
             aria-rowindex="5"
             data-row-id="r2"
             data-lt-slot="2"
-            style="{{ROW}}; transform: translateY(64px)"
+            style={{rowAt 64}}
           >
             <div
               class="lt-cell"
@@ -255,7 +264,7 @@ const Fixture: TOC<{ Args: { state: ScrollState } }> = <template>
               aria-rowindex="52"
               data-row-id="r49"
               data-lt-slot="3"
-              style="{{ROW}}; transform: translateY(1568px)"
+              style={{rowAt 1568}}
             >
               <div
                 class="lt-cell"
@@ -821,6 +830,7 @@ module('test-support | GridHarness on a treegrid', function (hooks) {
               <div role="columnheader" aria-colindex="1" data-column-id="a">A</div>
             </div></div>
           <div role="rowgroup"><div role="row" aria-rowindex="2">
+              {{! eslint-disable-next-line ember/template-no-nested-interactive -- A control in a cell is the ARIA grid pattern. }}
               <div role="gridcell" aria-colindex="1" data-column-id="a"><input
                   type="checkbox"
                   aria-label="Select row"

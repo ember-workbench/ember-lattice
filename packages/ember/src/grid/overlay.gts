@@ -140,6 +140,7 @@ export const GridOverlay: TOC<{
   Blocks: EditorBlocks & { contextMenu: [GridContextMenuApi] }
 }> = <template>
   {{! The keys of the editor do not reach role=grid: the overlay is outside it. }}
+  {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The keys and the focus are of the editor in the overlay. }}
   <div
     class='lt-overlay'
     {{on 'keydown' @grid.onEditorEscape capture=true}}

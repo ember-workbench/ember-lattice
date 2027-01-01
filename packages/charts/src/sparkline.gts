@@ -133,6 +133,7 @@ export class Sparkline extends Component<SparklineSignature> {
       preserveAspectRatio='none'
       width='100%'
       height='20'
+      {{! eslint-disable-next-line ember/template-no-inline-styles -- The chart must show without a style sheet. }}
       style='display:block;color:var(--chart-1, currentColor)'
       ...attributes
     >

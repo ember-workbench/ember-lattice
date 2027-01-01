@@ -173,7 +173,7 @@ module('Grid | full-width and detail rows', function (hooks) {
           @rowHeight="auto"
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{2}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{2}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )

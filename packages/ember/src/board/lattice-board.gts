@@ -1402,6 +1402,7 @@ export default class LatticeBoard<
     {{~#if this.declared~}}
       <DeclareMode @registry={{this.registry}} as |b|>{{yield (this.asBlock b)}}</DeclareMode>
     {{~/if~}}
+    {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The keys and the press are of the cards in the region. }}
     <div
       class='lt-board'
       role='region'
@@ -1412,6 +1413,7 @@ export default class LatticeBoard<
       {{this.setup}}
       {{on 'keydown' this.onKeyDown capture=true}}
       {{on 'click' this.onClick capture=true}}
+      {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
       {{on 'pointerdown' this.onPointerDown}}
       {{on 'focusout' this.onFocusOut}}
       ...attributes

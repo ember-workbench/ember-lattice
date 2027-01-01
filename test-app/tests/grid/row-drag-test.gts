@@ -43,7 +43,7 @@ module('Grid | row drag', function (hooks) {
           @onRowMove={{onMove}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )
@@ -90,7 +90,7 @@ module('Grid | row drag', function (hooks) {
               @onRowMove={{onMove}}
               as |g|
             >
-              <DemoColumns @g={{g}} @count={{2}} @args={{leftArgs}} />
+              <DemoColumns @g={{g}} @count={{2}} @columnArgs={{leftArgs}} />
             </LatticeGrid>
           </div>
           <div style="flex: 1">

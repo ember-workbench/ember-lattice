@@ -144,7 +144,7 @@ module('Grid | extension points', function (hooks) {
     await render(
       <template>
         <LatticeGrid @data={{data}} @getRowId={{demoRowId}} @label="Slot" as |g|>
-          <DemoColumns @g={{g}} @count={{2}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{2}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )
@@ -176,7 +176,7 @@ module('Grid | extension points', function (hooks) {
     await render(
       <template>
         <LatticeGrid @data={{data}} @getRowId={{demoRowId}} @label="Slot" as |g|>
-          <DemoColumns @g={{g}} @count={{2}} @width={{400}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{2}} @width={{400}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )

@@ -757,6 +757,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
   }
 
   <template>
+    {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The handlers are of the items. Each item has a role and the focus. }}
     <div
       class='lt-list-root'
       {{this.setup}}
@@ -790,6 +791,7 @@ export default class LatticeList<T> extends Component<LatticeListSignature<T>> {
                 aria-posinset={{inc view.index}}
                 aria-setsize={{this.ids.length}}
                 aria-selected={{this.selectedFor view.id}}
+                {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
                 tabindex={{this.tabIndexFor view.id}}
                 data-item-id={{view.id}}
                 data-index={{view.index}}
