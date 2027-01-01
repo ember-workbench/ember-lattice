@@ -68,6 +68,10 @@ function makeTable(
   })
 }
 
+// The center columns of a table that pins `firstName` at the start and `lastName` at the end.
+const UNPINNED = ['id', 'age', 'visits', 'progress', 'status', 'subRows']
+const UNPINNED_WITHOUT_AGE = UNPINNED.filter(id => id !== 'age')
+
 describe('getDefaultColumnPinningState', () => {
   it('should return default column pinning state', () => {
     const result = getDefaultColumnPinningState()
@@ -435,9 +439,7 @@ describe('row_getCenterVisibleCells', () => {
 
     const centerCells = row_getCenterVisibleCells(row)
 
-    expect(centerCells.map(cell => cell.column.id)).not.toContain('firstName')
-    expect(centerCells.map(cell => cell.column.id)).not.toContain('lastName')
-    expect(centerCells.length).toBeGreaterThan(0)
+    expect(centerCells.map(cell => cell.column.id)).toEqual(UNPINNED)
   })
 
   it('should return the shared visible cells array when nothing is pinned', () => {
@@ -552,9 +554,7 @@ describe('table_getCenterHeaderGroups', () => {
     const headerGroups = table_getCenterHeaderGroups(table)
     const centerColumnIds = headerGroups[0]?.headers.map(header => header.column.id)
 
-    expect(centerColumnIds).not.toContain('firstName')
-    expect(centerColumnIds).not.toContain('lastName')
-    expect(headerGroups[0]?.headers.length).toBeGreaterThan(0)
+    expect(centerColumnIds).toEqual(UNPINNED)
   })
 
   it('should include all visible columns when nothing is pinned', () => {
@@ -659,9 +659,7 @@ describe('table_getCenterLeafColumns', () => {
     const leafColumns = table_getCenterLeafColumns(table)
     const centerColumnIds = leafColumns.map(col => col.id)
 
-    expect(centerColumnIds).not.toContain('firstName')
-    expect(centerColumnIds).not.toContain('lastName')
-    expect(leafColumns.length).toBeGreaterThan(0)
+    expect(centerColumnIds).toEqual(UNPINNED)
   })
 
   it('should return the shared leaf columns array when nothing is pinned', () => {
@@ -716,9 +714,7 @@ describe('table_getPinnedLeafColumns', () => {
 
     const leafColumns = table_getPinnedLeafColumns(table, 'center')
 
-    expect(leafColumns.length).toBeGreaterThan(0)
-    expect(leafColumns.map(col => col.id)).not.toContain('firstName')
-    expect(leafColumns.map(col => col.id)).not.toContain('lastName')
+    expect(leafColumns.map(col => col.id)).toEqual(UNPINNED)
   })
 })
 
@@ -742,7 +738,7 @@ describe('table_getPinnedVisibleLeafColumns', () => {
 
     expect(leftColumns[0]?.id).toBe('firstName')
     expect(rightColumns[0]?.id).toBe('lastName')
-    expect(centerColumns.map(col => col.id)).not.toContain('age')
+    expect(centerColumns.map(col => col.id)).toEqual(UNPINNED_WITHOUT_AGE)
   })
 
   it('should return all visible leaf columns when no position specified', () => {
@@ -776,7 +772,9 @@ describe('column pinning table instance APIs', () => {
     })
 
     expect(table.getPinnedLeafColumns('start').map(col => col.id)).toEqual(['firstName'])
-    expect(table.getPinnedVisibleLeafColumns('center').map(col => col.id)).not.toContain('age')
+    expect(table.getPinnedVisibleLeafColumns('center').map(col => col.id)).toEqual(
+      UNPINNED_WITHOUT_AGE,
+    )
   })
 
   it('should pass method arguments into memoized prototype API dependencies', () => {
@@ -876,9 +874,7 @@ describe('table_getFooterGroups', () => {
     const footerGroups = table_getCenterFooterGroups(table)
     const centerColumnIds = footerGroups[0]?.headers.map(header => header.column.id)
 
-    expect(centerColumnIds).not.toContain('firstName')
-    expect(centerColumnIds).not.toContain('lastName')
-    expect(footerGroups[0]?.headers.length).toBeGreaterThan(0)
+    expect(centerColumnIds).toEqual(UNPINNED)
   })
 })
 
@@ -928,9 +924,7 @@ describe('table_getFlatHeaders', () => {
     const flatHeaders = table_getCenterFlatHeaders(table)
     const centerColumnIds = flatHeaders.map(header => header.column.id)
 
-    expect(centerColumnIds).not.toContain('firstName')
-    expect(centerColumnIds).not.toContain('lastName')
-    expect(flatHeaders.length).toBeGreaterThan(0)
+    expect(centerColumnIds).toEqual(UNPINNED)
   })
 })
 
@@ -965,9 +959,7 @@ describe('pinned leaf headers and visible leaf columns', () => {
     const table = makePinnedTable()
     const centerIds = table_getCenterLeafHeaders(table).map(header => header.column.id)
 
-    expect(centerIds).not.toContain('firstName')
-    expect(centerIds).not.toContain('lastName')
-    expect(centerIds.length).toBeGreaterThan(0)
+    expect(centerIds).toEqual(UNPINNED_WITHOUT_AGE)
   })
 
   it('table_getStartVisibleLeafColumns should return visible start pinned columns', () => {
@@ -986,9 +978,6 @@ describe('pinned leaf headers and visible leaf columns', () => {
     const table = makePinnedTable()
     const centerIds = table_getCenterVisibleLeafColumns(table).map(col => col.id)
 
-    expect(centerIds).not.toContain('firstName')
-    expect(centerIds).not.toContain('lastName')
-    expect(centerIds).not.toContain('age')
-    expect(centerIds.length).toBeGreaterThan(0)
+    expect(centerIds).toEqual(UNPINNED_WITHOUT_AGE)
   })
 })

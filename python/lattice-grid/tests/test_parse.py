@@ -355,8 +355,8 @@ def test_rejects_empty_and_or_in_lists() -> None:
 
 
 def test_caps_the_number_of_errors() -> None:
-    sort = [{"column": "nope", "dir": "nope", "nulls": "nope"}] * LIMITS.max_sort
-    assert len(errors(req(sort=sort))) <= LIMITS.max_errors
+    unknown = {f"x{i}": 1 for i in range(LIMITS.max_errors + 10)}
+    assert codes(req(**unknown)) == ["unknown_key"] * LIMITS.max_errors
 
 
 def test_the_result_is_frozen() -> None:

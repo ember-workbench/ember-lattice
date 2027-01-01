@@ -9,6 +9,7 @@ import {
   FILTER_OPS,
   ProtocolValidationError,
   type ConformanceHandler,
+  type ConformanceSuite,
   type RowsRequest,
 } from '../src/index'
 
@@ -56,7 +57,10 @@ describe('conformance suite', () => {
   })
 
   it('passes with the reference evaluator', async () => {
-    for (const c of suite.cases) expect(await checkCase(c, reference()), c.name).toEqual([])
+    // The committed cases: `evaluate` also makes the expected rows of `suite`.
+    const { cases } = JSON.parse(readFileSync(snapshotPath, 'utf8')) as ConformanceSuite
+    expect(cases).toHaveLength(suite.cases.length)
+    for (const c of cases) expect(await checkCase(c, reference()), c.name).toEqual([])
   })
 
   it('fails a server that puts nulls first by default', async () => {

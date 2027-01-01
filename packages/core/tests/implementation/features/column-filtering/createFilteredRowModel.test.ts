@@ -73,6 +73,13 @@ function makeNestedTable(options?: {
   })
 }
 
+/** One `keep` row at each depth from 0 to `depth - 1`, then one `drop` row at `depth`. */
+function makeChain(depth: number): Array<NestedRow> {
+  let rows: Array<NestedRow> = [{ name: 'drop' }]
+  for (let i = 0; i < depth; i++) rows = [{ name: 'keep', subRows: rows }]
+  return rows
+}
+
 const rowNames = (rows: Array<{ original: { name: string } }>) => rows.map(row => row.original.name)
 
 describe('createFilteredRowModel', () => {
@@ -395,12 +402,16 @@ describe('createFilteredRowModel', () => {
     })
 
     it('should filter deep trees fully with the default depth of 100', () => {
-      const fromRoot = makeNestedTable()
-      const fromLeaf = makeNestedTable({ filterFromLeafRows: true })
+      // The model filters the sub-rows of a row while the depth of the row is less than the limit.
+      // So with a limit of 100, the rows at depth 100 are the last ones that it filters.
+      const kept = (data: Array<NestedRow>) =>
+        [false, true].map(filterFromLeafRows => {
+          const table = makeNestedTable({ filterFromLeafRows, data })
+          return table.getFilteredRowModel().flatRows.filter(row => row.original.name === 'drop')
+        })
 
-      // Depth 2 rows are still filtered in both modes
-      expect(fromRoot.getFilteredRowModel().rows[0]!.subRows[0]!.subRows).toEqual([])
-      expect(fromLeaf.getFilteredRowModel().rows[0]!.subRows[0]!.subRows).toEqual([])
+      expect(kept(makeChain(100))).toEqual([[], []])
+      expect(kept(makeChain(101)).map(rows => rows.length)).toEqual([1, 1])
     })
   })
 

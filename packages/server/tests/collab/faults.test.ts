@@ -166,14 +166,20 @@ describe('a link that joins again', () => {
   it('does not come back when the join ends after the close', async () => {
     const server = createDocServer({ store: createMemoryStore(), engine: newEngine })
     await server.create('d1', doc())
+    const a = await join(server, 'a')
     const inbox: ServerMessage[] = []
     const conn = server.connect(m => inbox.push(m))
     const joining = conn.receive({ v: 1, type: 'join', docId: 'd1', clientId: 'x', sinceSeq: null })
+    const presence = { v: 1, type: 'presence', docId: 'd1', cursor: null, selection: null }
+    const showing = conn.receive({ ...presence, editing: null })
     conn.close()
-    await joining
-    const a = await join(server, 'a')
+    await Promise.all([joining, showing])
     await a.submit('a1', [set(1)])
     expect(inbox).toEqual([])
+    // The link is not on the doc, so the other clients do not see it.
+    expect(a.inbox.map(m => m.type)).toEqual(['snapshot', 'ops'])
+    const b = await join(server, 'b')
+    expect(b.inbox.map(m => m.type)).toEqual(['snapshot'])
   })
 })
 

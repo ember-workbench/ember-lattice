@@ -375,12 +375,10 @@ describe('parseRowsRequest: hostile input', () => {
   })
 
   it('caps the number of errors', () => {
-    const sort = Array.from({ length: LIMITS.maxSort }, () => ({
-      column: 'nope',
-      dir: 'nope',
-      nulls: 'nope',
-    }))
-    expect(errors({ ...base, sort }).length).toBeLessThanOrEqual(LIMITS.maxErrors)
+    const unknown = Array.from({ length: LIMITS.maxErrors + 10 }, (_, i) => [`x${i}`, 1])
+    expect(codes({ ...base, ...Object.fromEntries(unknown) })).toEqual(
+      Array.from({ length: LIMITS.maxErrors }, () => 'unknown_key'),
+    )
   })
 
   it('never throws on any input', () => {
