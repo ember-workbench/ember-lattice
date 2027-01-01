@@ -16,6 +16,12 @@ function at(marked: string): [string, number, number] {
   return [marked.replaceAll('|', ''), start, end === start ? start : end - 1]
 }
 
+/** The text with no `|`, and the place of the caret. */
+function caretIn(marked: string): [string, number] {
+  const [text, caret] = at(marked)
+  return [text, caret]
+}
+
 describe('canPoint', () => {
   it.each(['=|', '=SUM(|', '=SUM(|)', '=SUM(A1,|', '=A1+|', '=A1 + |', '=A1;|', '=-|', '=B2:|'])(
     'takes a ref at %s',
@@ -110,12 +116,12 @@ describe('nameAt', () => {
     ['=IF(A1,su|', 'su'],
     ['=SU|+1', 'SU'],
   ])('the name at the caret of %s is %s', (marked, name) => {
-    expect(nameAt(...at(marked))).toBe(name)
+    expect(nameAt(...caretIn(marked))).toBe(name)
   })
 
   it.each(['SU|', '=|', '=SUM(1+|', '="SU|', '="a"|', '="a"SU|', '=$A|', '=Sheet1!A|'])(
     'there is no name at the caret of %s',
-    marked => expect(nameAt(...at(marked))).toBeNull(),
+    marked => expect(nameAt(...caretIn(marked))).toBeNull(),
   )
 })
 
@@ -126,12 +132,12 @@ describe('callAt', () => {
     ['=IF(SUM(A1),|', 'IF'],
     ['=IF(SUM((A1+1)*2),|', 'IF'],
   ])('the caret of %s is in %s', (marked, name) => {
-    expect(callAt(...at(marked))).toBe(name)
+    expect(callAt(...caretIn(marked))).toBe(name)
   })
 
   it.each(['SUM(|', '=SUM+|', '=SUM(A1)|', '=SUM("a|', '=(|'])(
     'the caret of %s is in no call',
-    marked => expect(callAt(...at(marked))).toBeNull(),
+    marked => expect(callAt(...caretIn(marked))).toBeNull(),
   )
 
   it('reads a very long word in linear time', () => {
