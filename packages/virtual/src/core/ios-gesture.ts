@@ -113,6 +113,14 @@ type IosGestureHost = {
   onTailClosed: () => void
 }
 
+// Lattice: the argument of `onScroll`, which explains its fields.
+type GestureScroll = {
+  isScrolling: boolean
+  ownReadBack: boolean
+  moved: boolean
+  external: boolean
+}
+
 export class IosGesture {
   private _touch: IosTouch = null
 
@@ -148,33 +156,27 @@ export class IosGesture {
   // write's read-back; `moved`: it changed the layout position; `external`:
   // the user or a fling moved it (not our write nor our smooth animation).
   // Returns whether it shows a finger dragging the content.
-  onScroll = ({
-    isScrolling,
-    ownReadBack,
-    moved,
-    external,
-  }: {
-    isScrolling: boolean
-    ownReadBack: boolean
-    moved: boolean
-    external: boolean
-  }): boolean => {
-    // Momentum after touchend fires a scroll event per frame but no touch
-    // events, so each one re-arms the tail to span the fling. Only an open
-    // tail is extended: a scroll event with no touch before it (our own
-    // write's read-back) never opens one.
+  onScroll = (event: GestureScroll): boolean => {
+    this._followMomentum(event)
+    // A finger that moved the content is dragging. Our own write landing
+    // under a resting finger is not, and neither is a report at rest that
+    // leaves the position where it was.
+    const dragged = !event.ownReadBack && event.isScrolling && event.moved
+    if (!dragged || this._touch?.phase !== 'down') return false
+    this._touch.moved = true
+    return true
+  }
+
+  // Momentum after touchend fires a scroll event per frame but no touch
+  // events, so each one re-arms the tail to span the fling. Only an open
+  // tail is extended: a scroll event with no touch before it (our own
+  // write's read-back) never opens one.
+  private _followMomentum({ isScrolling, ownReadBack, moved, external }: GestureScroll) {
     if (isScrolling && this._touch?.phase === 'tail') {
       this._openTail(this._touch.moved || !ownReadBack, false)
     } else if (this._touch?.phase === 'lateFling') {
       this._readLateFling(this._touch.until, external && isScrolling && moved)
     }
-    // A finger that moved the content is dragging. Our own write landing
-    // under a resting finger is not, and neither is a report at rest that
-    // leaves the position where it was.
-    const dragged = !ownReadBack && isScrolling && moved
-    if (!dragged || this._touch?.phase !== 'down') return false
-    this._touch.moved = true
-    return true
   }
 
   // A drag's fling reporting after its tail closed reopens it.

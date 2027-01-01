@@ -1,0 +1,3 @@
+# The Python files that are in no package (the spikes): the rules of the package. CI runs them in
+# the `python` job.
+extend = "python/lattice-grid/pyproject.toml"

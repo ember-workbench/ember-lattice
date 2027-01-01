@@ -65,12 +65,14 @@ export class SideBar extends Component<SideBarSignature> {
         <t.Trigger
           @value='columns'
           data-panel='columns'
+          {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- The press comes before the focus, which opens the panel. }}
           {{on 'mousedown' (partial this.remember 'columns') capture=true}}
           {{on 'click' (partial this.toggle 'columns')}}
         >{{this.l.t 'ui.sideBar.columns'}}</t.Trigger>
         <t.Trigger
           @value='filters'
           data-panel='filters'
+          {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- The press comes before the focus, which opens the panel. }}
           {{on 'mousedown' (partial this.remember 'filters') capture=true}}
           {{on 'click' (partial this.toggle 'filters')}}
         >{{this.l.t 'ui.sideBar.filters'}}</t.Trigger>

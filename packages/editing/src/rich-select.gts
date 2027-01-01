@@ -210,6 +210,7 @@ export default class RichSelect extends Component<RichSelectSignature> {
             <div
               class='lt-rich-select-option'
               id={{row.id}}
+              {{! eslint-disable-next-line ember/template-require-context-role -- The listbox is the parent of the spacer. }}
               role='option'
               aria-selected={{row.selected}}
               aria-setsize={{this.list.length}}

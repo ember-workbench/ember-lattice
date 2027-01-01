@@ -235,19 +235,34 @@ const observeOffset = <T extends Element | Window, TItemElement extends Element>
   }
 }
 
+// Lattice: a horizontal offset from the start of the content. In RTL, `scrollLeft` is negative.
+const inlineOffset = (scrollLeft: number, isRtl: boolean) => scrollLeft * (isRtl ? -1 : 1)
+
 export const observeElementOffset = <T extends Element, TItemElement extends Element>(
   instance: Virtualizer<T, TItemElement>,
   cb: ObserveOffsetCallBack,
 ) =>
   observeOffset(instance, cb, el => {
     const { horizontal, isRtl } = instance.options
-    return horizontal ? el.scrollLeft * ((isRtl && -1) || 1) : el.scrollTop
+    return horizontal ? inlineOffset(el.scrollLeft, isRtl) : el.scrollTop
   })
 
 export const observeWindowOffset = <TItemElement extends Element>(
   instance: Virtualizer<Window, TItemElement>,
   cb: ObserveOffsetCallBack,
 ) => observeOffset(instance, cb, win => (instance.options.horizontal ? win.scrollX : win.scrollY))
+
+// Lattice: the parts of `measureElement`. The size in the cache of an item, if it is measured.
+const measuredSize = <TItemElement extends Element, T extends Element | Window>(
+  instance: Virtualizer<T, TItemElement>,
+  index: number,
+) => instance.itemSizeCache.get(instance.options.getItemKey(index))
+
+// The size that a ResizeObserver reports, if it has the border box.
+const observedSize = (entry: ResizeObserverEntry | undefined, horizontal: boolean) => {
+  const box = entry?.borderBoxSize?.[0]
+  return box && Math.round(box[horizontal ? 'inlineSize' : 'blockSize'])
+}
 
 export const measureElement = <TItemElement extends Element, T extends Element | Window>(
   element: TItemElement,
@@ -258,17 +273,11 @@ export const measureElement = <TItemElement extends Element, T extends Element |
   // (or estimateSize as fallback) instead of measuring the DOM.
   if (instance.options.useCachedMeasurements) {
     const index = instance.indexFromElement(element)
-    const key = instance.options.getItemKey(index)
-    return instance.itemSizeCache.get(key) ?? instance.options.estimateSize(index)
+    return measuredSize(instance, index) ?? instance.options.estimateSize(index)
   }
 
-  if (entry?.borderBoxSize) {
-    const box = entry.borderBoxSize[0]
-    if (box) {
-      const size = Math.round(box[instance.options.horizontal ? 'inlineSize' : 'blockSize'])
-      return size
-    }
-  }
+  const observed = observedSize(entry, instance.options.horizontal)
+  if (observed !== undefined) return observed
 
   // When called without a ResizeObserverEntry (sync measurement path),
   // return the previously measured size if available. This avoids a
@@ -277,12 +286,8 @@ export const measureElement = <TItemElement extends Element, T extends Element |
   // the accurate size asynchronously if it changed.
   // Users who need synchronous DOM reads can provide a custom measureElement.
   if (!entry) {
-    const index = instance.indexFromElement(element)
-    const key = instance.options.getItemKey(index)
-    const cachedSize = instance.itemSizeCache.get(key)
-    if (cachedSize !== undefined) {
-      return cachedSize
-    }
+    const cachedSize = measuredSize(instance, instance.indexFromElement(element))
+    if (cachedSize !== undefined) return cachedSize
   }
 
   return (element as unknown as HTMLElement)[
@@ -449,11 +454,35 @@ function isAppendWithTrim(
   for (let i = 0; i < retainedCount; i++) {
     if (getNextKey(i) !== getPreviousKey(removedCount + i)) return false
   }
-  const removed = new Set(removedKeys)
-  for (let i = retainedCount; i < nextCount; i++) {
-    if (removed.has(getNextKey(i))) return false
+  return !hasKeyOf(new Set(removedKeys), retainedCount, nextCount, getNextKey)
+}
+
+// Lattice: whether an item from `start` to `end` has one of the keys.
+function hasKeyOf(
+  keys: Set<Key>,
+  start: number,
+  end: number,
+  getKey: (index: number) => Key,
+): boolean {
+  for (let i = start; i < end; i++) {
+    if (keys.has(getKey(i))) return true
   }
-  return true
+  return false
+}
+
+// Lattice: whether a change of the items put new ones at the end.
+function isAppend(
+  prevCount: number,
+  next: { count: number; getItemKey: (index: number) => Key },
+  getPreviousKey: (index: number) => Key,
+): boolean {
+  const lastKeyStays =
+    prevCount > 0 && next.getItemKey(next.count - 1) === getPreviousKey(prevCount - 1)
+  if (lastKeyStays) return false
+  return (
+    next.count > prevCount ||
+    isAppendWithTrim(prevCount, next.count, getPreviousKey, next.getItemKey)
+  )
 }
 
 // Lattice: the keys of a list before `firstKey`: all of them when it is not in the list.
@@ -465,6 +494,56 @@ function trimmedKeys(count: number, getKey: (index: number) => Key, firstKey: Ke
     keys.push(key)
   }
   return keys
+}
+
+// Lattice: the lanes while `_measureLanes` places the items.
+// ✅ Performance: Track last item index per lane for O(1) lookup.
+// Running end position of each lane's last item, so the shortest lane
+// can be found with an O(lanes) argmin instead of the old backward walk
+// through `measurements` (getFurthestMeasurement). `filled` tracks
+// how many lanes have at least one item, mirroring the previous
+// "all lanes seen → shortest lane, else i % lanes" branch.
+type LaneEnds = {
+  lastIndex: Array<number | undefined>
+  end: Float64Array
+  filled: number
+}
+
+// The lanes of the items that a rebuild keeps.
+function laneEndsOf(measurements: Array<VirtualItem>, lanes: number): LaneEnds {
+  const ends: LaneEnds = {
+    lastIndex: new Array<number | undefined>(lanes).fill(undefined),
+    end: new Float64Array(lanes),
+    filled: 0,
+  }
+  measurements.forEach((item, index) => extendLane(ends, item.lane, index, item.end))
+  return ends
+}
+
+// ✅ Performance: Update lane's last item index + running end
+function extendLane(ends: LaneEnds, lane: number, index: number, end: number) {
+  if (ends.lastIndex[lane] === undefined) ends.filled++
+  ends.lastIndex[lane] = index
+  ends.end[lane] = end
+}
+
+// The lane of an item that has none. Not every lane seeded yet — seed lanes in order,
+// matching the previous `i % lanes` fallback for the first row.
+function nextLane(ends: LaneEnds, index: number): number {
+  const lanes = ends.end.length
+  return ends.filled < lanes ? index % lanes : shortestLane(ends)
+}
+
+// Every lane seeded: the shortest lane. Tie-break on the lane's last-item index to
+// preserve the previous sort-by-(end, index) placement exactly.
+function shortestLane({ lastIndex, end }: LaneEnds): number {
+  let best = 0
+  for (let lane = 1; lane < end.length; lane++) {
+    const shorter =
+      end[lane]! < end[best]! || (end[lane] === end[best] && lastIndex[lane]! < lastIndex[best]!)
+    if (shorter) best = lane
+  }
+  return best
 }
 
 // Lattice: the options that the layout reads (`getMeasurementOptions`).
@@ -480,11 +559,44 @@ type MeasurementOptions = Pick<
   | 'gap'
 >
 
+// Lattice: a row in the layout that is built, and a resize of it. `previousSize` is the measured
+// size when there is one: the layout can be older.
+type BuiltRow = Pick<VirtualItem, 'key' | 'start' | 'size'>
+type RowResize = { index: number; row: BuiltRow; previousSize: number; size: number }
+
 // Lattice: what new options change at the edges of an end-anchored list. `anchor`: the row at the
 // top of the view and how far the view is into it. `follow`: how to scroll to an appended end.
 type EdgeChange = {
   anchor: { key: Key; offset: number } | null
   follow: ScrollBehavior | null
+}
+
+// Lattice: hide the overflow of an element for `_stopMomentum`. Returns the function that puts
+// it back, or null where hiding it would move the content.
+function hideOverflow(scroller: HTMLElement, horizontal: boolean): (() => boolean) | null {
+  const { style } = scroller
+  const property = horizontal ? 'overflow-x' : 'overflow-y'
+  const value = style.getPropertyValue(property)
+  const priority = style.getPropertyPriority(property)
+  const crossSize = () => (horizontal ? scroller.clientHeight : scroller.clientWidth)
+  const crossSizeBefore = crossSize()
+  style.setProperty(property, 'hidden', 'important')
+  // A classic scrollbar takes layout space, so hiding it would reflow the
+  // content for two frames (a touchscreen laptop). Put it back before
+  // anything paints and leave the command to the tail, as without a style.
+  if (crossSize() !== crossSizeBefore) {
+    style.setProperty(property, value, priority)
+    return null
+  }
+  return () => {
+    // False when the app replaced the hidden value: the fling may not
+    // have stopped.
+    const hidden =
+      style.getPropertyValue(property) === 'hidden' &&
+      style.getPropertyPriority(property) === 'important'
+    if (hidden) style.setProperty(property, value, priority)
+    return hidden
+  }
 }
 
 // Lattice: whether the count, the first key or the last key changed.
@@ -902,22 +1014,27 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
   ): EdgeChange | null {
     const prev = this.options as
       Required<VirtualizerOptions<TScrollElement, TItemElement>> | undefined
-    if (!prev?.enabled || !next.enabled) return null
-    if (next.anchorTo !== 'end' || this.scrollElement === null) return null
+    if (!prev?.enabled || !this._holdsEnd(next)) return null
 
     const measurements = this.getMeasurements()
     const previousItems = this._singleLaneMeasurements?.items ?? measurements
     const getPreviousKey = (index: number) => getMeasurementKey(previousItems[index]!)
     if (!edgeKeysDiffer(prev.count, next, getPreviousKey)) return null
 
-    const item =
-      prev.count > 0
-        ? (this.getVirtualItemForOffset(this.getScrollOffset()) ?? measurements[0])
-        : undefined
     return {
-      anchor: item ? { key: item.key, offset: this.getScrollOffset() - item.start } : null,
+      anchor: prev.count > 0 ? this._readingAnchor(measurements) : null,
       follow: this._followBehavior(prev, next, getPreviousKey),
     }
+  }
+
+  private _holdsEnd({ enabled, anchorTo }: { enabled: boolean; anchorTo: 'start' | 'end' }) {
+    return enabled && anchorTo === 'end' && this.scrollElement !== null
+  }
+
+  // The row at the top of the view, and how far the view is into it.
+  private _readingAnchor(measurements: Array<VirtualItem>): EdgeChange['anchor'] {
+    const item = this.getVirtualItemForOffset(this.getScrollOffset()) ?? measurements[0]
+    return item ? { key: item.key, offset: this.getScrollOffset() - item.start } : null
   }
 
   // How to follow an append to the end, or null: the option is off, the reader is not at the
@@ -929,13 +1046,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
   ): ScrollBehavior | null {
     const behavior = next.followOnAppend === true ? 'auto' : next.followOnAppend || null
     if (!behavior || next.count === 0 || !this.isAtEnd(prev.scrollEndThreshold)) return null
-    const lastKeyStays =
-      prev.count > 0 && next.getItemKey(next.count - 1) === getPreviousKey(prev.count - 1)
-    if (lastKeyStays) return null
-    const appended =
-      next.count > prev.count ||
-      isAppendWithTrim(prev.count, next.count, getPreviousKey, next.getItemKey)
-    return appended ? behavior : null
+    return isAppend(prev.count, next, getPreviousKey) ? behavior : null
   }
 
   // Eagerly adjust scrollOffset so the virtualizer computes the correct
@@ -953,13 +1064,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
   // Returns how far it moved `scrollOffset`, or null.
   private _moveToAnchor({ anchor, follow }: EdgeChange): number | null {
     if (!anchor || this.scrollOffset === null || this._awaitingCommandReadBack()) return null
-    const newMeasurements = this.getMeasurements()
-    const { count, getItemKey } = this.options
-    let idx = 0
-    while (idx < count && getItemKey(idx) !== anchor.key) {
-      idx++
-    }
-    const anchorItem = idx < count ? newMeasurements[idx] : undefined
+    const anchorItem = this._itemWithKey(anchor.key)
     if (!anchorItem) return null
     // Clamp to the reachable range's lower bound — the anchor's offset may
     // have been derived from a transiently negative scrollOffset
@@ -971,6 +1076,16 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     const delta = newOffset - this.scrollOffset
     this.scrollOffset = newOffset
     return delta
+  }
+
+  private _itemWithKey(key: Key): VirtualItem | undefined {
+    const measurements = this.getMeasurements()
+    const { count, getItemKey } = this.options
+    let idx = 0
+    while (idx < count && getItemKey(idx) !== key) {
+      idx++
+    }
+    return idx < count ? measurements[idx] : undefined
   }
 
   private _queueAnchor(delta: number) {
@@ -1025,34 +1140,37 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
       this._holdOffset += delta
       if (this.scrollOffset !== null) this.scrollOffset += delta
       return true
-    } else {
-      const offset = this.getScrollOffset()
-      this._clampedAdjustment = this._clampedBy(offset + delta)
-      const write = this._scrollToOffset(offset, {
-        adjustments: delta,
-        behavior,
-      })
-      // Eagerly carry the intended target in `scrollOffset` so callers that
-      // read it before the next scroll event — notably the next `resizeItem`
-      // tick's `getVirtualDistanceFromEnd()` / `wasAtEnd` check — see the
-      // post-adjustment position even when the DOM `scrollTop` write was
-      // clamped because the consumer hasn't grown the sizer yet (`notify()`
-      // runs after this in `resizeItem`). Same idea as the eager
-      // `scrollOffset` adjustment for prepend in `setOptions` (#1176). A
-      // `scrollToFn` that reports the write synchronously has already set
-      // `scrollOffset` to the read-back (and cleared `pendingWrite`).
-      if (this.scrollOffset !== null) {
-        if (this.pendingWrite === write) this.scrollOffset += delta
-        // Clamp only the lower bound: a negative offset is unreachable, and
-        // on an unscrollable element (content fits the viewport) no scroll
-        // event ever fires to correct it, permanently skewing
-        // getDistanceFromEnd() and wedging the hold flush (#1229).
-        // Upper-bound overflow stays untouched — it is transiently
-        // legitimate mid-prepend while the consumer's sizer catches up.
-        if (this.scrollOffset < 0) this.scrollOffset = 0
-      }
-      return true
     }
+    this._writeAdjustment(delta, behavior)
+    return true
+  }
+
+  // Lattice: the write of `applyScrollAdjustment`.
+  private _writeAdjustment(delta: number, behavior?: ScrollBehavior) {
+    const offset = this.getScrollOffset()
+    this._clampedAdjustment = this._clampedBy(offset + delta)
+    const write = this._scrollToOffset(offset, {
+      adjustments: delta,
+      behavior,
+    })
+    // Eagerly carry the intended target in `scrollOffset` so callers that
+    // read it before the next scroll event — notably the next `resizeItem`
+    // tick's `getVirtualDistanceFromEnd()` / `wasAtEnd` check — see the
+    // post-adjustment position even when the DOM `scrollTop` write was
+    // clamped because the consumer hasn't grown the sizer yet (`notify()`
+    // runs after this in `resizeItem`). Same idea as the eager
+    // `scrollOffset` adjustment for prepend in `setOptions` (#1176). A
+    // `scrollToFn` that reports the write synchronously has already set
+    // `scrollOffset` to the read-back (and cleared `pendingWrite`).
+    if (this.scrollOffset === null) return
+    if (this.pendingWrite === write) this.scrollOffset += delta
+    // Clamp only the lower bound: a negative offset is unreachable, and
+    // on an unscrollable element (content fits the viewport) no scroll
+    // event ever fires to correct it, permanently skewing
+    // getDistanceFromEnd() and wedging the hold flush (#1229).
+    // Upper-bound overflow stays untouched — it is transiently
+    // legitimate mid-prepend while the consumer's sizer catches up.
+    if (this.scrollOffset < 0) this.scrollOffset = 0
   }
 
   private maybeNotify = memo(
@@ -1291,14 +1409,13 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
 
     const prevOffset = this.getScrollOffset()
     const prevDirection = this.scrollDirection
-    this.scrollDirection = isScrolling ? this._directionTo(offset, prevOffset) : null
-    this.scrollOffset = offset
-    this.isScrolling = isScrolling
+    this._adoptOffset(offset, isScrolling)
 
     if (kind === 'external' && isScrolling) {
-      const turned = prevDirection !== null && this.scrollDirection !== prevDirection
-      const bounced = wasOverscrolled || this._reportedOverscroll
-      this._watchFling(elementOffset, { bounced, turned })
+      this._watchFling(elementOffset, {
+        bounced: wasOverscrolled || this._reportedOverscroll,
+        turned: this._turnedFrom(prevDirection),
+      })
     }
     this._readGesture(kind, isScrolling, offset !== prevOffset)
 
@@ -1308,6 +1425,16 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
 
     if (this.scrollState) this.scheduleScrollReconcile()
     this.maybeNotify()
+  }
+
+  private _adoptOffset(offset: number, isScrolling: boolean) {
+    this.scrollDirection = isScrolling ? this._directionTo(offset, this.getScrollOffset()) : null
+    this.scrollOffset = offset
+    this.isScrolling = isScrolling
+  }
+
+  private _turnedFrom(direction: ScrollDirection | null): boolean {
+    return direction !== null && this.scrollDirection !== direction
   }
 
   // Give the event to the touch gesture. A drag cancels a command that waits.
@@ -1524,7 +1651,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     if (el == null) return null
     const { horizontal, isRtl } = this.options
     if (typeof el.scrollTop === 'number') {
-      return horizontal ? el.scrollLeft! * ((isRtl && -1) || 1) : el.scrollTop
+      return horizontal ? inlineOffset(el.scrollLeft!, isRtl) : el.scrollTop
     }
     if (typeof el.scrollY === 'number') {
       return horizontal ? el.scrollX! : el.scrollY
@@ -1614,11 +1741,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
   // anyway. A command's start passes true, although `_willUpdate` can reach
   // it too (a follow on append).
   private _flushHoldIfReady = (sync: boolean) => {
-    if (this._holdOffset === 0) return
-    if (!this.scrollElement || !this.options.enabled) return
-    if (!this._canWriteScroll()) return
-    // Let a travelling smooth scroll land first (see `_willUpdate`).
-    if (this.scrollState?.phase === 'smooth') return
+    if (this._holdOffset === 0 || !this._canFlushHold()) return
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
@@ -1635,6 +1758,12 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
     this._scrollToOffset(target)
+  }
+
+  private _canFlushHold(): boolean {
+    if (!this.scrollElement || !this.options.enabled) return false
+    // Let a travelling smooth scroll land first (see `_willUpdate`).
+    return this._canWriteScroll() && this.scrollState?.phase !== 'smooth'
   }
 
   // Lattice (ADR 0030): set `isUserScrolling`, and tell the consumer when it changes.
@@ -1844,8 +1973,8 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
 
   private isIndexInRange = (index: number): boolean => index >= 0 && index < this.options.count
 
-  // Lattice: the parts of `getMeasurements`. Each of the two builders has its loop over the items
-  // in one function, with no call for each item: a list can have a million items.
+  // Lattice: the parts of `getMeasurements`. A list can have a million items, so the work for each
+  // item makes no object but the item: the lanes are in one `LaneEnds` for the whole build.
   private _clearMeasurements() {
     this.measurementsCache = []
     this._singleLaneMeasurements = null
@@ -1855,14 +1984,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
 
   // Bring the caches to the new count and lanes. Returns the first index to build again.
   private _prepareRebuild(count: number): number {
-    // Clean up stale lane cache entries when count decreases
-    if (this.laneAssignments.size > count) {
-      for (const index of this.laneAssignments.keys()) {
-        if (index >= count) {
-          this.laneAssignments.delete(index)
-        }
-      }
-    }
+    this._trimLaneAssignments(count)
 
     // ✅ Force complete recalculation when lanes change
     if (this.lanesChangedFlag) {
@@ -1884,6 +2006,16 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
       this.lanesSettling = false
     }
     return min
+  }
+
+  // Clean up stale lane cache entries when count decreases
+  private _trimLaneAssignments(count: number) {
+    if (this.laneAssignments.size <= count) return
+    for (const index of this.laneAssignments.keys()) {
+      if (index >= count) {
+        this.laneAssignments.delete(index)
+      }
+    }
   }
 
   private _restoreMeasurements() {
@@ -1913,16 +2045,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     min: number,
   ): Array<VirtualItem> {
     const itemSizeCache = this.itemSizeCache
-    // Reuse flat backing if large enough; else grow (preserving data
-    // before `min` to mirror the slice-and-rebuild contract).
-    const need = count * 2
-    let flat = this._singleLaneMeasurements?.flat
-    if (!flat || flat.length < need) {
-      const next = new Float64Array(need)
-      if (flat && min > 0) next.set(flat.subarray(0, min * 2))
-      flat = next
-    }
-
+    const flat = this._flatFor(count, min)
     const items: Array<Key | VirtualItem> =
       min === 0 ? new Array(count) : this._singleLaneMeasurements!.items.slice()
 
@@ -1938,8 +2061,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     for (let i = min; i < count; i++) {
       const key = getItemKey(i)
       items[i] = key
-      const measuredSize = itemSizeCache.get(key)
-      const size = typeof measuredSize === 'number' ? measuredSize : this.options.estimateSize(i)
+      const size = itemSizeCache.get(key) ?? this.options.estimateSize(i)
       flat[i * 2] = runningStart
       flat[i * 2 + 1] = size
       runningStart += size + gap
@@ -1949,108 +2071,50 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     return createLazyMeasurementsView(items, flat)
   }
 
+  // Reuse flat backing if large enough; else grow (preserving data
+  // before `min` to mirror the slice-and-rebuild contract).
+  private _flatFor(count: number, min: number): Float64Array {
+    const need = count * 2
+    const flat = this._singleLaneMeasurements?.flat
+    if (flat && flat.length >= need) return flat
+    const next = new Float64Array(need)
+    if (flat && min > 0) next.set(flat.subarray(0, min * 2))
+    return next
+  }
+
   private _measureLanes(
-    {
-      count,
-      paddingStart,
-      scrollMargin,
-      getItemKey,
-      lanes,
-      laneAssignmentMode,
-      gap,
-    }: MeasurementOptions,
+    { count, paddingStart, scrollMargin, getItemKey, lanes, gap }: MeasurementOptions,
     min: number,
   ): Array<VirtualItem> {
     const itemSizeCache = this.itemSizeCache
     const measurements = this.measurementsCache.slice(0, min)
-
-    // ✅ Performance: Track last item index per lane for O(1) lookup
-    const laneLastIndex: Array<number | undefined> = new Array(lanes).fill(undefined)
-    // Running end position of each lane's last item, so the shortest lane
-    // can be found with an O(lanes) argmin instead of the old backward walk
-    // through `measurements` (getFurthestMeasurement). `filledLanes` tracks
-    // how many lanes have at least one item, mirroring the previous
-    // "all lanes seen → shortest lane, else i % lanes" branch.
-    const laneEnds = new Float64Array(lanes)
-    let filledLanes = 0
-
-    // Initialize from existing measurements (before min)
-    for (let m = 0; m < min; m++) {
-      const item = measurements[m]
-      if (item) {
-        if (laneLastIndex[item.lane] === undefined) filledLanes++
-        laneLastIndex[item.lane] = m
-        laneEnds[item.lane] = item.end
-      }
-    }
+    const ends = laneEndsOf(measurements, lanes)
 
     for (let i = min; i < count; i++) {
       const key = getItemKey(i)
 
       // Check for cached lane assignment
       const cachedLane = this.laneAssignments.get(i)
-      let lane: number
-      let start: number
+      const seeds = cachedLane === undefined && ends.filled < lanes
+      const lane = cachedLane ?? nextLane(ends, i)
+      const previous = seeds ? undefined : measurements[ends.lastIndex[lane]!]
+      const start = previous ? previous.end + gap : paddingStart + scrollMargin
+      if (cachedLane === undefined) this._keepLane(i, lane, key)
 
-      if (cachedLane !== undefined) {
-        // Use cached lane - O(1) lookup for previous item in same lane
-        lane = cachedLane
-        const prevIndex = laneLastIndex[lane]
-        const prevInLane = prevIndex !== undefined ? measurements[prevIndex] : undefined
-        start = prevInLane ? prevInLane.end + gap : paddingStart + scrollMargin
-      } else if (filledLanes === lanes) {
-        // No cache, every lane seeded: place in the shortest lane.
-        // Read the running per-lane ends (O(lanes) argmin) instead of the
-        // old backward scan. Tie-break on the lane's last-item index to
-        // preserve the previous sort-by-(end, index) placement exactly.
-        let bestLane = 0
-        let bestEnd = laneEnds[0]!
-        let bestIdx = laneLastIndex[0]!
-        for (let l = 1; l < lanes; l++) {
-          const e = laneEnds[l]!
-          if (e < bestEnd || (e === bestEnd && laneLastIndex[l]! < bestIdx)) {
-            bestLane = l
-            bestEnd = e
-            bestIdx = laneLastIndex[l]!
-          }
-        }
-        lane = bestLane
-        start = bestEnd + gap
-      } else {
-        // No cache and not every lane seeded yet — seed lanes in order,
-        // matching the previous `i % lanes` fallback for the first row.
-        lane = i % this.options.lanes
-        start = paddingStart + scrollMargin
-      }
-
-      if (
-        cachedLane === undefined &&
-        (laneAssignmentMode === 'estimate' || itemSizeCache.has(key))
-      ) {
-        this.laneAssignments.set(i, lane)
-      }
-
-      const measuredSize = itemSizeCache.get(key)
-      const size = typeof measuredSize === 'number' ? measuredSize : this.options.estimateSize(i)
-
+      const size = itemSizeCache.get(key) ?? this.options.estimateSize(i)
       const end = start + size
-
-      measurements[i] = {
-        index: i,
-        start,
-        size,
-        end,
-        key,
-        lane,
-      }
-
-      // ✅ Performance: Update lane's last item index + running end
-      if (laneLastIndex[lane] === undefined) filledLanes++
-      laneLastIndex[lane] = i
-      laneEnds[lane] = end
+      measurements[i] = { index: i, start, size, end, key, lane }
+      extendLane(ends, lane, i, end)
     }
 
     return measurements
+  }
+
+  // Cache a lane that `_measureLanes` chose, when it is final.
+  private _keepLane(index: number, lane: number, key: Key) {
+    if (this.options.laneAssignmentMode === 'estimate' || this.itemSizeCache.has(key)) {
+      this.laneAssignments.set(index, lane)
+    }
   }
 
   private getMeasurements = memo(
@@ -2232,15 +2296,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     if (!this.isIndexInRange(index)) return
 
     const key = this.options.getItemKey(index)
-    const prevNode = this.elementsCache.get(key)
-
-    if (prevNode !== node) {
-      if (prevNode) {
-        this.observer.unobserve(prevNode)
-      }
-      this.observer.observe(node)
-      this.elementsCache.set(key, node)
-    }
+    this._observeRow(key, node)
 
     // Sync-measure when idle (initial render) or during programmatic scrolling
     // (scrollToIndex/scrollToOffset) where reconcileScroll needs sizes in the same frame.
@@ -2258,33 +2314,46 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     }
   }
 
+  private _observeRow(key: Key, node: TItemElement) {
+    const prevNode = this.elementsCache.get(key)
+    if (prevNode === node) return
+    if (prevNode) {
+      this.observer.unobserve(prevNode)
+    }
+    this.observer.observe(node)
+    this.elementsCache.set(key, node)
+  }
+
   // How far the resizes of this batch before `index` moved its start, in the layout that is
   // built. Where that is not known, rebuild the layout: the shift is then 0.
   private _pendingShift(index: number): number {
-    const known =
-      this.options.lanes === 1 &&
-      this._singleLaneMeasurements !== null &&
-      this.shouldAdjustScrollPositionOnItemSizeChange === undefined &&
-      !this.lanesChangedFlag &&
-      !this.lanesSettling &&
-      this.getMeasurementOptions() === this.builtMeasurementOptions &&
-      this.itemSizeCacheVersion === this.builtItemSizeCacheVersion + this.pendingResizes.length
+    if (!this._knowsPendingShift()) {
+      this.getMeasurements()
+      return 0
+    }
     let shift = 0
-    if (!known) this.getMeasurements()
-    else {
-      for (const resize of this.pendingResizes) {
-        if (resize.index < index) shift += resize.delta
-      }
+    for (const resize of this.pendingResizes) {
+      if (resize.index < index) shift += resize.delta
     }
     return shift
   }
 
+  private _knowsPendingShift(): boolean {
+    if (this.options.lanes !== 1 || this._singleLaneMeasurements === null) return false
+    if (this.shouldAdjustScrollPositionOnItemSizeChange !== undefined) return false
+    return !this.lanesChangedFlag && !this.lanesSettling && this._onlyResizesAreNew()
+  }
+
+  // The pending resizes are all that changed since the layout was built.
+  private _onlyResizesAreNew(): boolean {
+    return (
+      this.getMeasurementOptions() === this.builtMeasurementOptions &&
+      this.itemSizeCacheVersion === this.builtItemSizeCacheVersion + this.pendingResizes.length
+    )
+  }
+
   // Ask the predicate of the consumer whether a resize moves the scroll position.
-  private _customAdjust(
-    index: number,
-    { key, start, size }: Pick<VirtualItem, 'key' | 'start' | 'size'>,
-    delta: number,
-  ): boolean {
+  private _customAdjust(index: number, { key, start, size }: BuiltRow, delta: number): boolean {
     // The callback expects a VirtualItem; build one lazily only
     // when the consumer actually supplied a custom predicate.
     const item = this.measurementsCache[index] ?? {
@@ -2316,95 +2385,110 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
     // as they were before batching, so skip the rebuild.
     const startShift = this._resizeBatch?.sync ? this._pendingShift(index) : 0
 
+    const row = this._builtRow(index, startShift)
+    if (!row) return
+    const previousSize = this.itemSizeCache.get(row.key) ?? row.size
+    if (size === previousSize) this._cacheMeasuredLane(index)
+    else this._applyResize({ index, row, previousSize, size })
+  }
+
+  // Lattice: the parts of `resizeItem`. The key, start and size of a row in the layout that is
+  // built.
+  private _builtRow(index: number, startShift: number): BuiltRow | undefined {
     // Fast field reads. For lanes===1 we read raw start/size from the flat
     // typed array, avoiding a Proxy.get + VirtualItem allocation per call.
     // For lanes>1 we fall back to the cached VirtualItem array.
-    let cachedSize: number
-    let itemStart: number
-    let key: Key
     const flat = this._singleLaneMeasurements?.flat
-    if (this.options.lanes === 1 && flat != null) {
-      key = this.options.getItemKey(index)
-      itemStart = flat[index * 2]! + startShift
-      cachedSize = flat[index * 2 + 1]!
-    } else {
-      const item = this.measurementsCache[index]
-      if (!item) return
-      key = item.key
-      itemStart = item.start
-      cachedSize = item.size
+    if (this.options.lanes !== 1 || flat == null) return this.measurementsCache[index]
+    return {
+      key: this.options.getItemKey(index),
+      start: flat[index * 2]! + startShift,
+      size: flat[index * 2 + 1]!,
     }
+  }
 
-    const itemSize = this.itemSizeCache.get(key) ?? cachedSize
-    const delta = size - itemSize
+  private _applyResize(resize: RowResize) {
+    const delta = resize.size - resize.previousSize
+    const wasAtEnd =
+      this.options.anchorTo === 'end' &&
+      !isSmoothScroll(this.scrollState) &&
+      this.getVirtualDistanceFromEnd() <= this.options.scrollEndThreshold
+    const prevTotalSize = wasAtEnd ? this._getLayoutTotalSize() : 0
+    const shouldAdjustScroll = this._shouldAdjustScroll(resize, delta)
 
-    if (delta !== 0) {
-      const wasAtEnd =
-        this.options.anchorTo === 'end' &&
-        !isSmoothScroll(this.scrollState) &&
-        this.getVirtualDistanceFromEnd() <= this.options.scrollEndThreshold
-      const prevTotalSize = wasAtEnd ? this._getLayoutTotalSize() : 0
-      // Default anchoring predicate (used unless the consumer supplies a
-      // custom shouldAdjustScrollPositionOnItemSizeChange).
-      const scrollOffset = this.getScrollOffset()
-      const isFirstMeasure = !this.itemSizeCache.has(key)
-      const defaultShouldAdjust = isFirstMeasure
-        ? // First measurement: compensate any item whose top sits above the
-          // fold — the estimate→actual delta must be corrected regardless of
-          // scroll direction, since the whole estimated block was above it.
-          itemStart < scrollOffset
-        : // Re-measurement: only compensate an item that is ENTIRELY above the
-          // fold. An item that merely *spans* the fold (top above, bottom
-          // below — e.g. a streaming chat message growing at its bottom)
-          // changes size *below* the anchor point, so shifting scrollTop by the
-          // delta would drag the viewport downward on every growth (#1218).
-          // Also skip during backward scroll to avoid the "items jump while
-          // scrolling up" cascade.
-          itemStart + itemSize <= scrollOffset && this.scrollDirection !== 'backward'
-      const shouldAdjustScroll =
-        !isSmoothScroll(this.scrollState) &&
-        (this.shouldAdjustScrollPositionOnItemSizeChange !== undefined
-          ? this._customAdjust(index, { key, start: itemStart, size: cachedSize }, delta)
-          : defaultShouldAdjust)
+    this._recordResize(resize, delta)
 
-      if (this.pendingMin === null || index < this.pendingMin) {
-        this.pendingMin = index
+    // Before a command's read-back, an index or end target is retargeted
+    // from fresh measurements by reconcileScroll next frame; an offset
+    // target lands where it was written and the delta is not applied.
+    let adjustedSync = false
+    if (!this._awaitingCommandReadBack()) {
+      if (wasAtEnd) {
+        adjustedSync = this.applyScrollAdjustment(this._getLayoutTotalSize() - prevTotalSize)
+      } else if (shouldAdjustScroll) {
+        adjustedSync = this.applyScrollAdjustment(delta)
       }
-      this.itemSizeCache.set(key, size)
-      this.itemSizeCacheVersion++
-      this.pendingResizes.push({ index, delta })
+    }
+    this._notifyAfterResize(adjustedSync)
+  }
 
-      // Before a command's read-back, an index or end target is retargeted
-      // from fresh measurements by reconcileScroll next frame; an offset
-      // target lands where it was written and the delta is not applied.
-      let adjustedSync = false
-      if (!this._awaitingCommandReadBack()) {
-        if (wasAtEnd) {
-          adjustedSync = this.applyScrollAdjustment(this._getLayoutTotalSize() - prevTotalSize)
-        } else if (shouldAdjustScroll) {
-          adjustedSync = this.applyScrollAdjustment(delta)
-        }
-      }
+  // Whether a resize moves the scroll position, so that the rows in view stay where they are.
+  private _shouldAdjustScroll({ index, row, previousSize }: RowResize, delta: number): boolean {
+    const scrollOffset = this.getScrollOffset()
+    if (isSmoothScroll(this.scrollState)) return false
+    if (this.shouldAdjustScrollPositionOnItemSizeChange !== undefined) {
+      return this._customAdjust(index, row, delta)
+    }
+    // Default anchoring predicate (used unless the consumer supplies a
+    // custom shouldAdjustScrollPositionOnItemSizeChange).
+    if (!this.itemSizeCache.has(row.key)) {
+      // First measurement: compensate any item whose top sits above the
+      // fold — the estimate→actual delta must be corrected regardless of
+      // scroll direction, since the whole estimated block was above it.
+      return row.start < scrollOffset
+    }
+    // Re-measurement: only compensate an item that is ENTIRELY above the
+    // fold. An item that merely *spans* the fold (top above, bottom
+    // below — e.g. a streaming chat message growing at its bottom)
+    // changes size *below* the anchor point, so shifting scrollTop by the
+    // delta would drag the viewport downward on every growth (#1218).
+    // Also skip during backward scroll to avoid the "items jump while
+    // scrolling up" cascade.
+    return row.start + previousSize <= scrollOffset && this.scrollDirection !== 'backward'
+  }
 
-      // When we just moved `scrollTop` to compensate for an above-viewport
-      // resize, the grown item transforms must commit in the SAME frame as
-      // that write. `applyScrollAdjustment` writes `scrollTop` synchronously
-      // inside this ResizeObserver callback, but an async `notify` schedules
-      // the transform render for a later commit — so the browser can paint
-      // one frame with the new `scrollTop` and the old positions, and the
-      // viewport visibly jumps by `delta` before snapping back (#1227). A
-      // synchronous notify flushes the render in this same callback, so both
-      // land in one paint. When nothing moved (or the write was deferred on
-      // iOS), keep the cheaper async notify.
-      if (this._resizeBatch) {
-        // Inside a ResizeObserver callback: notify once after every entry
-        // is measured, synchronously if any of them moved `scrollTop`.
-        this._resizeBatch.notify = true
-        this._resizeBatch.sync ||= adjustedSync
-        return
-      }
-      this._notifyResize(adjustedSync)
-    } else if (
+  private _recordResize({ index, row, size }: RowResize, delta: number) {
+    if (this.pendingMin === null || index < this.pendingMin) {
+      this.pendingMin = index
+    }
+    this.itemSizeCache.set(row.key, size)
+    this.itemSizeCacheVersion++
+    this.pendingResizes.push({ index, delta })
+  }
+
+  // When we just moved `scrollTop` to compensate for an above-viewport
+  // resize, the grown item transforms must commit in the SAME frame as
+  // that write. `applyScrollAdjustment` writes `scrollTop` synchronously
+  // inside this ResizeObserver callback, but an async `notify` schedules
+  // the transform render for a later commit — so the browser can paint
+  // one frame with the new `scrollTop` and the old positions, and the
+  // viewport visibly jumps by `delta` before snapping back (#1227). A
+  // synchronous notify flushes the render in this same callback, so both
+  // land in one paint. When nothing moved (or the write was deferred on
+  // iOS), keep the cheaper async notify.
+  private _notifyAfterResize(adjustedSync: boolean) {
+    if (this._resizeBatch) {
+      // Inside a ResizeObserver callback: notify once after every entry
+      // is measured, synchronously if any of them moved `scrollTop`.
+      this._resizeBatch.notify = true
+      this._resizeBatch.sync ||= adjustedSync
+      return
+    }
+    this._notifyResize(adjustedSync)
+  }
+
+  private _cacheMeasuredLane(index: number) {
+    if (
       this.options.lanes > 1 &&
       !this.options.useCachedMeasurements &&
       !this.laneAssignments.has(index)
@@ -2555,35 +2639,9 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
       this._momentumStop.done = done
       return
     }
-    const { style } = scroller
-    const property = this.options.horizontal ? 'overflow-x' : 'overflow-y'
-    const value = style.getPropertyValue(property)
-    const priority = style.getPropertyPriority(property)
-    const crossSize = () => (this.options.horizontal ? scroller.clientHeight : scroller.clientWidth)
-    const crossSizeBefore = crossSize()
-    style.setProperty(property, 'hidden', 'important')
-    // A classic scrollbar takes layout space, so hiding it would reflow the
-    // content for two frames (a touchscreen laptop). Put it back before
-    // anything paints and leave the command to the tail, as without a style.
-    if (crossSize() !== crossSizeBefore) {
-      style.setProperty(property, value, priority)
-      return
-    }
-    const stop = {
-      // False when the app replaced the hidden value: the fling may not
-      // have stopped.
-      restore: () => {
-        if (
-          style.getPropertyValue(property) !== 'hidden' ||
-          style.getPropertyPriority(property) !== 'important'
-        ) {
-          return false
-        }
-        style.setProperty(property, value, priority)
-        return true
-      },
-      done,
-    }
+    const restore = hideOverflow(scroller, this.options.horizontal)
+    if (restore === null) return
+    const stop = { restore, done }
     this._momentumStop = stop
     win.requestAnimationFrame(() =>
       win.requestAnimationFrame(() => {
@@ -2674,22 +2732,28 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
       align = nearest
     }
 
-    // For the last item with 'end' alignment, use browser's actual max scroll
-    // to account for borders/padding that aren't in our measurements (#1001),
-    // but swap paddingEnd for scrollPaddingEnd so the last item lands where
-    // any other end-aligned item would instead of overshooting past it (#1257).
     if (align === 'end' && index === this.options.count - 1) {
-      const maxOffset = this.getMaxScrollOffset()
-      const toOffset = maxOffset - this.options.paddingEnd + this.options.scrollPaddingEnd
-      return [Math.max(Math.min(toOffset, maxOffset), 0), align] as const
+      return [this._lastItemEndOffset(), align] as const
     }
 
-    const toOffset =
-      align === 'end'
-        ? item.end + this.options.scrollPaddingEnd
-        : item.start - this.options.scrollPaddingStart
-
+    const toOffset = this._paddedEdge(item, align)
     return [this.getOffsetForAlignment(toOffset, align, item.size), align] as const
+  }
+
+  private _paddedEdge(item: VirtualItem, align: ScrollAlignment): number {
+    return align === 'end'
+      ? item.end + this.options.scrollPaddingEnd
+      : item.start - this.options.scrollPaddingStart
+  }
+
+  // For the last item with 'end' alignment, use browser's actual max scroll
+  // to account for borders/padding that aren't in our measurements (#1001),
+  // but swap paddingEnd for scrollPaddingEnd so the last item lands where
+  // any other end-aligned item would instead of overshooting past it (#1257).
+  private _lastItemEndOffset(): number {
+    const maxOffset = this.getMaxScrollOffset()
+    const toOffset = maxOffset - this.options.paddingEnd + this.options.scrollPaddingEnd
+    return Math.max(Math.min(toOffset, maxOffset), 0)
   }
 
   scrollToOffset = (
@@ -2917,18 +2981,7 @@ export class Virtualizer<TScrollElement extends Element | Window, TItemElement e
         ? flat[lastIdx * 2]! + flat[lastIdx * 2 + 1]!
         : (measurements[lastIdx]?.end ?? 0)
     }
-    const endByLane = Array<number | null>(this.options.lanes).fill(null)
-    let endIndex = lastIdx
-    while (endIndex >= 0 && endByLane.some(val => val === null)) {
-      const item = measurements[endIndex]!
-      if (endByLane[item.lane] === null) {
-        endByLane[item.lane] = item.end
-      }
-
-      endIndex--
-    }
-
-    return Math.max(...endByLane.filter((val): val is number => val !== null))
+    return lanesEnd(measurements, this.options.lanes)
   }
 
   private _getLayoutTotalSize = () => {
@@ -3130,6 +3183,22 @@ function singleLaneRange(
     endIndex++
   }
   return { startIndex, endIndex }
+}
+
+// Lattice: the largest end of the lanes (`_layoutEnd`).
+function lanesEnd(measurements: Array<VirtualItem>, lanes: number): number {
+  const endByLane = Array<number | null>(lanes).fill(null)
+  let endIndex = measurements.length - 1
+  while (endIndex >= 0 && endByLane.some(val => val === null)) {
+    const item = measurements[endIndex]!
+    if (endByLane[item.lane] === null) {
+      endByLane[item.lane] = item.end
+    }
+
+    endIndex--
+  }
+
+  return Math.max(...endByLane.filter((val): val is number => val !== null))
 }
 
 // Closure-based reads, for lanes > 1.

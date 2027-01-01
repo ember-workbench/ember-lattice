@@ -297,6 +297,7 @@ const BarRow: TOC<{
     <div
       class='lt-timeline-cell'
       role='gridcell'
+      {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
       tabindex={{@timeline.tabIndexFor @view.id}}
       aria-selected={{@timeline.isSelected @view.id}}
       aria-label={{@view.text}}
@@ -894,6 +895,7 @@ export default class LatticeTimeline<T extends TimelineItem> extends Component<
         >
           <AxisRow @timeline={{this.parts}} />
           <TrackLayer @timeline={{this.parts}} />
+          {{! eslint-disable-next-line ember/template-require-context-role -- The grid is the parent of the scroller. }}
           <div class='lt-timeline-body' role='rowgroup' style={{this.sizerStyle}}>
             {{#each this.views key='key' as |view|}}
               {{#if (isGroup view)}}

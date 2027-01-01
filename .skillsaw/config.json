@@ -13,9 +13,13 @@
       "min": 95,
       "margin": 1,
       "packages": {
-        "packages/virtual": 84,
         "docs-app": 89,
         "spikes/ironcalc": 90
+      }
+    },
+    "standard": {
+      "skip": {
+        "ember-template-lint": "eslint-plugin-ember has the same rules. eslint.config.js turns them on with its template-lint-migration config."
       }
     }
   }

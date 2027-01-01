@@ -50,6 +50,7 @@ const GridScroller: TOC<{
     }}
   >
     <div class='lt-sizer' style={{@grid.sizerStyle}}>
+      {{! eslint-disable-next-line ember/template-require-context-role -- GridSurface is the grid. }}
       <div class='lt-header' role='rowgroup'>
         {{#each @grid.groupRows key='key' as |group|}}
           <GroupHeaderRow @grid={{@grid}} @aria={{group.aria}} @cells={{group.cells}} />
@@ -73,6 +74,7 @@ const GridSurface: TOC<{
   Args: { grid: LatticeGrid; sideBar: boolean; contextMenu: boolean }
   Blocks: { default: [GridColumns<never>] }
 }> = <template>
+  {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The role is grid or treegrid. The handlers are of its cells. }}
   <div
     class='lt-grid'
     role={{@grid.role}}
@@ -89,10 +91,12 @@ const GridSurface: TOC<{
     {{on 'keydown' @grid.onKeyDown}}
     {{on 'dblclick' @grid.onDoubleClick}}
     {{on 'click' @grid.onClick}}
+    {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A range starts when the pointer goes down. }}
     {{on 'mousedown' @grid.onMouseDown}}
     {{on 'mouseover' @grid.onMouseOver}}
     {{on 'mouseout' @grid.onMouseOut}}
     {{on 'focusout' @grid.onFocusOut}}
+    {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
     {{on 'pointerdown' @grid.onPointerDown}}
     {{on 'copy' @grid.onCopy}}
     {{on 'cut' @grid.onCut}}

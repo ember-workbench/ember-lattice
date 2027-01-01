@@ -308,6 +308,7 @@ module('Grid | template form', function (hooks) {
       <template>
         <LatticeGrid @data={{data}} @label="Orders" @rowHeight={{32}} as |g|>
           <g.Column @id="customer" @label="Customer" />
+          {{! eslint-disable-next-line ember/template-no-duplicate-id -- The test is about this error. }}
           <g.Column @id="customer" @label="Again" />
         </LatticeGrid>
       </template>,

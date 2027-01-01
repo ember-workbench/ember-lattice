@@ -91,6 +91,7 @@ const ResizeHandle: TOC<{ Args: { grid: LatticeGrid; column: GridColumn; size: n
       aria-valuemax={{maxSizeOf @column}}
       aria-label={{@grid.l.t 'grid.resizeColumn' column=(@grid.headerLabelFor @column)}}
       tabindex='-1'
+      {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
       {{on 'pointerdown' (fn @grid.onResizeStart @column)}}
       {{on 'keydown' (fn @grid.onResizeKey @column)}}
       {{on 'click' @grid.stopClick}}
@@ -108,9 +109,11 @@ const LeafHeaderCell: TOC<HeaderPartSignature> = <template>
     data-column-id={{@slot.column.id}}
     data-pinned={{isPinned @slot.pin}}
     aria-label={{if (or @slot.headerSlot @slot.headerEndBlock) (@grid.headerLabelFor @slot.column)}}
+    {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
     tabindex={{@grid.tabIndexFor @grid.leafHeaderRow @slot.aria}}
     style={{@slot.style}}
     {{on 'click' (fn @grid.onHeaderClick @slot.column)}}
+    {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A drag starts when the pointer goes down. }}
     {{on 'pointerdown' (fn @grid.onHeaderPointerDown @slot.column)}}
   >
     <span class='lt-header-label'>
@@ -166,10 +169,12 @@ export const FloatingFilterRow: TOC<{
     <RowSlots @grid={{@grid}} as |slot|>
       <div
         class='lt-header-cell lt-floating-cell'
+        {{! eslint-disable-next-line ember/template-require-context-role -- RowSlots has no element. The row is around it. }}
         role='gridcell'
         aria-colindex={{slot.aria}}
         data-column-id={{slot.column.id}}
         data-pinned={{isPinned slot.pin}}
+        {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
         tabindex={{@grid.tabIndexFor @grid.floatingRow slot.aria}}
         style={{slot.style}}
       >

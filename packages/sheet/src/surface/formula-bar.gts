@@ -70,8 +70,10 @@ const EditButtons: TOC<{ Args: { entry: FormulaEntry } }> = <template>
 
 export const FormulaBar: TOC<{ Args: { entry: FormulaEntry } }> = <template>
   {{! The bar keeps the focus in its field: a press on a button is not a move of the focus. }}
+  {{! eslint-disable-next-line ember/template-no-invalid-interactive -- The handlers only keep the focus. The controls in the bar have the keys. }}
   <div
     class='lt-sheet-bar'
+    {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A press must not take the focus from the field. }}
     {{on 'mousedown' @entry.onBarDown}}
     {{on 'focusin' @entry.onBarFocus}}
     {{on 'focusout' @entry.onBarLeave}}

@@ -35,28 +35,27 @@ interface DemoGroup {
 type ColumnComponent = GridColumns<DemoRow>['Column']
 
 /** One `<g.Column>`, with the args of a demo column. */
-const DemoColumnDeclaration: TOC<{ Args: { Column: ColumnComponent; column: Declared } }> =
-  <template>
-    <@Column
-      @id={{@column.id}}
-      @label={{@column.label}}
-      @value={{@column.value}}
-      @size={{@column.size}}
-      @sortFn="basic"
-      @sortable={{true}}
-      @resizable={{true}}
-      @align={{@column.align}}
-      @cell={{@column.cell}}
-      @cellKind={{@column.cellKind}}
-      @tooltip={{@column.tooltip}}
-      @rowDrag={{@column.rowDrag}}
-      @headerLabel={{@column.headerLabel}}
-      @headerEnd={{@column.headerEnd}}
-      @cellDescription={{@column.cellDescription}}
-      @cellInvalid={{@column.cellInvalid}}
-      @format={{@column.format}}
-    />
-  </template>
+const DemoColumnDeclaration: TOC<{ Args: { part: ColumnComponent; column: Declared } }> = <template>
+  <@part
+    @id={{@column.id}}
+    @label={{@column.label}}
+    @value={{@column.value}}
+    @size={{@column.size}}
+    @sortFn="basic"
+    @sortable={{true}}
+    @resizable={{true}}
+    @align={{@column.align}}
+    @cell={{@column.cell}}
+    @cellKind={{@column.cellKind}}
+    @tooltip={{@column.tooltip}}
+    @rowDrag={{@column.rowDrag}}
+    @headerLabel={{@column.headerLabel}}
+    @headerEnd={{@column.headerEnd}}
+    @cellDescription={{@column.cellDescription}}
+    @cellInvalid={{@column.cellInvalid}}
+    @format={{@column.format}}
+  />
+</template>
 
 export interface DemoColumnsSignature {
   Args: {
@@ -67,7 +66,7 @@ export interface DemoColumnsSignature {
     /** The width of each data column in px. Default: 100. */
     width?: number
     /** More args of a column, by the column index. */
-    args?: Readonly<Record<number, DemoColumnArgs>>
+    columnArgs?: Readonly<Record<number, DemoColumnArgs>>
     /** Column groups from the first column: each has a header and a number of columns. */
     groups?: ReadonlyArray<{ header: string; size: number }>
     /** True: a row number column comes first. */
@@ -83,7 +82,7 @@ export default class DemoColumns extends Component<DemoColumnsSignature> {
     return demoColumns(this.args.count).map((column, col) => ({
       ...column,
       size,
-      ...this.args.args?.[col],
+      ...this.args.columnArgs?.[col],
     }))
   }
 
@@ -112,12 +111,12 @@ export default class DemoColumns extends Component<DemoColumnsSignature> {
     {{#each this.groups as |group|}}
       <@g.ColumnGroup @id={{group.id}} @label={{group.label}} as |inGroup|>
         {{#each group.columns as |column|}}
-          <DemoColumnDeclaration @Column={{inGroup.Column}} @column={{column}} />
+          <DemoColumnDeclaration @part={{inGroup.Column}} @column={{column}} />
         {{/each}}
       </@g.ColumnGroup>
     {{/each}}
     {{#each this.rest as |column|}}
-      <DemoColumnDeclaration @Column={{@g.Column}} @column={{column}} />
+      <DemoColumnDeclaration @part={{@g.Column}} @column={{column}} />
     {{/each}}
   </template>
 }

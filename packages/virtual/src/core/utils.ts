@@ -32,6 +32,13 @@ function logTiming(key: false | string, depTime: number, resultTime: number) {
   )
 }
 
+// Lattice: the parts of `memo`.
+const isDebugged = (opts: { key: false | string; debug?: () => boolean }) =>
+  !!opts.key && !!opts.debug?.()
+
+const depsChanged = (deps: ReadonlyArray<unknown>, newDeps: ReadonlyArray<unknown>) =>
+  newDeps.length !== deps.length || newDeps.some((dep, index) => deps[index] !== dep)
+
 export function memo<TDeps extends ReadonlyArray<unknown>, TResult>(
   getDeps: () => [...TDeps],
   fn: (...args: NoInfer<[...TDeps]>) => TResult,
@@ -49,16 +56,13 @@ export function memo<TDeps extends ReadonlyArray<unknown>, TResult>(
 
   function memoizedFunction(): TResult {
     // Debug-only timing.
-    const debugEnabled = DEV && !!opts.key && !!opts.debug?.()
+    const debugEnabled = DEV && isDebugged(opts)
     let depTime = 0
     if (debugEnabled) depTime = Date.now()
 
     const newDeps = getDeps()
 
-    const depsChanged =
-      newDeps.length !== deps.length || newDeps.some((dep, index) => deps[index] !== dep)
-
-    if (!depsChanged) {
+    if (!depsChanged(deps, newDeps)) {
       return result!
     }
 
@@ -71,13 +75,17 @@ export function memo<TDeps extends ReadonlyArray<unknown>, TResult>(
 
     if (debugEnabled) logTiming(opts.key, depTime, resultTime)
 
+    notifyChange(result)
+
+    return result
+  }
+
+  function notifyChange(value: TResult) {
     if (opts?.onChange && !(isInitial && opts.skipInitialOnChange)) {
-      opts.onChange(result)
+      opts.onChange(value)
     }
 
     isInitial = false
-
-    return result
   }
 
   // Attach updateDeps to the function itself

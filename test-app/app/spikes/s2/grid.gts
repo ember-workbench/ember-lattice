@@ -132,6 +132,7 @@ class SpikeRow extends Component<{ Args: { row: Row; grid: SpikeGrid; held?: boo
           class="lt-cell"
           aria-colindex={{ariaIndex col}}
           data-col={{col}}
+          {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
           tabindex={{@grid.tabIndexFor @row col}}
         >
           {{#if (@grid.inCellEditor @row col)}}

@@ -10,6 +10,28 @@ export function getMeasurementKey(item: VirtualItem | VirtualItem['key']): Virtu
   return typeof item === 'object' ? item.key : item
 }
 
+// Lattice: the index that a property name is, or -1.
+function indexOfProperty(prop: string, count: number): number {
+  // Cheap digit-prefix sniff before number coerce.
+  const c = prop.charCodeAt(0)
+  if (c < 48 || c > 57) return -1
+  const i = +prop
+  return Number.isInteger(i) && i < count ? i : -1
+}
+
+// Lattice: the item at an index. The first read builds it.
+function itemAt(
+  cache: Array<VirtualItem | VirtualItem['key']>,
+  flat: Float64Array,
+  i: number,
+): VirtualItem {
+  const v = cache[i]!
+  if (typeof v === 'object') return v
+  const start = flat[i * 2]!
+  const size = flat[i * 2 + 1]!
+  return (cache[i] = { index: i, key: v, start, size, end: start + size, lane: 0 })
+}
+
 export function createLazyMeasurementsView(
   cache: Array<VirtualItem | VirtualItem['key']>,
   flat: Float64Array,
@@ -18,26 +40,8 @@ export function createLazyMeasurementsView(
   return new Proxy(cache, {
     get(target, prop, receiver) {
       if (typeof prop === 'string') {
-        // Cheap digit-prefix sniff before number coerce.
-        const c = prop.charCodeAt(0)
-        if (c >= 48 && c <= 57) {
-          const i = +prop
-          if (Number.isInteger(i) && i >= 0 && i < count) {
-            let v = target[i]!
-            if (typeof v !== 'object') {
-              const s = flat[i * 2]!
-              v = target[i] = {
-                index: i,
-                key: v,
-                start: s,
-                size: flat[i * 2 + 1]!,
-                end: s + flat[i * 2 + 1]!,
-                lane: 0,
-              }
-            }
-            return v
-          }
-        }
+        const i = indexOfProperty(prop, count)
+        if (i !== -1) return itemAt(target, flat, i)
         if (prop === 'length') return count
       }
       return Reflect.get(target, prop, receiver)

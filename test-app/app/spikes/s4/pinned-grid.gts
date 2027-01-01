@@ -158,6 +158,7 @@ export default class PinnedGrid extends Component<{ Args: { dir: 'ltr' | 'rtl' }
                 role="gridcell"
                 class="s4-cell s4-pinned"
                 aria-colindex={{col}}
+                {{! eslint-disable-next-line ember/template-no-positive-tabindex -- It is 0 or -1. }}
                 tabindex={{focusable row col}}
                 style={{pinStart col}}
               >{{row}}:{{col}}</div>

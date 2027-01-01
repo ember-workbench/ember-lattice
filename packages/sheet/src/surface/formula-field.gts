@@ -64,6 +64,7 @@ const FunctionList: TOC<{ Args: { entry: FormulaEntry } }> = <template>
         role='option'
         id={{@entry.optionId index}}
         aria-selected={{if (@entry.isHelpActive index) 'true' 'false'}}
+        {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding -- A press must not take the focus from the field. }}
         {{on 'mousedown' (@entry.onOptionDown fn)}}
       >{{@entry.signatureOf fn}}</li>
     {{/each}}

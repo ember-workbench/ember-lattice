@@ -96,7 +96,7 @@ module('Grid | tooltips', function (hooks) {
           @rowHeight={{32}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{2}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{2}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )

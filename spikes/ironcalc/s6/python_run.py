@@ -2,6 +2,7 @@
 
 Run: .venv/bin/python -I s6/python_run.py
 """
+
 import hashlib
 import json
 import pathlib
@@ -19,7 +20,10 @@ linker = wasmtime.Linker(engine)
 linker.define_wasi()
 store = wasmtime.Store(engine)
 store.set_wasi(wasmtime.WasiConfig())
-module = wasmtime.Module.from_file(engine, str(HERE.parents[2] / "wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm"))
+module = wasmtime.Module.from_file(
+    engine,
+    str(HERE.parents[2] / "wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm"),
+)
 inst = linker.instantiate(store, module)
 load_ms = (time.perf_counter() - t0) * 1000
 x = inst.exports(store)
@@ -53,11 +57,18 @@ def set_cell(s, r, c, v):
     ok(with_str(v, lambda p, n: x["ic_set"](store, h, s + 1, r, c, p, n)), f"set {s},{r},{c}")
 
 
+def define_name(name, f):
+    def define(np, nl):
+        return with_str(f, lambda fp, fl: x["ic_define_name"](store, h, np, nl, fp, fl))
+
+    ok(with_str(name, define), f"name {name}")
+
+
 h = x["ic_new"](store)
 for s in fx["sheets"]:
     ok(with_str(s, lambda p, n: x["ic_add_sheet"](store, h, p, n)), f"add {s}")
 for name, f in fx["names"]:
-    ok(with_str(name, lambda np, nl: with_str(f, lambda fp, fl: x["ic_define_name"](store, h, np, nl, fp, fl))), f"name {name}")
+    define_name(name, f)
 for s, r, c, v in fx["cells"]:
     set_cell(s, r, c, v)
 g = fx["generated"]
@@ -69,17 +80,35 @@ eval_ms = (time.perf_counter() - t1) * 1000
 
 
 def read(cells):
-    return [[s, r, c, take_str(x["ic_get"](store, h, s + 1, r, c)), take_str(x["ic_get_raw"](store, h, s + 1, r, c))] for s, r, c, _ in cells]
+    return [
+        [
+            s,
+            r,
+            c,
+            take_str(x["ic_get"](store, h, s + 1, r, c)),
+            take_str(x["ic_get_raw"](store, h, s + 1, r, c)),
+        ]
+        for s, r, c, _ in cells
+    ]
 
 
 before = read(fx["expect"])
-raws = [take_str(x["ic_get_raw"](store, h, g["sheet"] + 1, r, g["col"])) for r in range(1, g["rows"] + 1)]
+raws = [
+    take_str(x["ic_get_raw"](store, h, g["sheet"] + 1, r, g["col"]))
+    for r in range(1, g["rows"] + 1)
+]
 sha = hashlib.sha256("\n".join(raws).encode()).hexdigest()
 es, er, ec, ev = fx["edit"]
 set_cell(es, er, ec, ev)
 ok(x["ic_evaluate"](store, h), "eval2")
 after = read(fx["expectAfterEdit"])
-out = {"host": f"python {platform.python_version()} wasmtime-py {"51.0.0"}",
-       "loadMs": round(load_ms, 1), "evalMs": round(eval_ms, 1), "generatedSha256": sha, "before": before, "after": after}
+out = {
+    "host": f"python {platform.python_version()} wasmtime-py 51.0.0",
+    "loadMs": round(load_ms, 1),
+    "evalMs": round(eval_ms, 1),
+    "generatedSha256": sha,
+    "before": before,
+    "after": after,
+}
 (HERE.parent / "results/s6-python.json").write_text(json.dumps(out, indent=1))
 print(json.dumps({**out, "before": len(before), "after": len(after)}))

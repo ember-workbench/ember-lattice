@@ -1,0 +1,2 @@
+# The rules of the gem. CI runs them in the `ruby` job, with the bundle of the gem.
+inherit_from: ../../ruby/lattice-grid/.rubocop.yml

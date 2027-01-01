@@ -2,6 +2,7 @@
 
 Run: .venv/bin/python -I s5/xlsx_openpyxl_check.py
 """
+
 import pathlib
 
 import openpyxl
@@ -10,7 +11,8 @@ path = pathlib.Path(__file__).resolve().parent.parent / "results/synthetic.xlsx"
 ws = openpyxl.load_workbook(path).active  # formulas, not cached values
 checks = {
     "B4 formula": ws["B4"].value == "=SUM(B2:B3)",
-    "B5 formula (XLOOKUP is stored with _xlfn.)": ws["B5"].value in ('=XLOOKUP("West",A2:A3,C2:C3)', '=_xlfn.XLOOKUP("West",A2:A3,C2:C3)'),
+    "B5 formula (XLOOKUP is stored with _xlfn.)": ws["B5"].value
+    in ('=XLOOKUP("West",A2:A3,C2:C3)', '=_xlfn.XLOOKUP("West",A2:A3,C2:C3)'),
     "A1 bold": ws["A1"].font.b is True,
     "B4 fill FFFF00": (ws["B4"].fill.fgColor.rgb or "").upper().endswith("FFFF00"),
     "B2 num_fmt": ws["B2"].number_format == "#,##0.00",

@@ -239,7 +239,7 @@ module('Grid | notes', function (hooks) {
           @notes={{notes}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )
@@ -280,7 +280,7 @@ module('Grid | notes', function (hooks) {
           @notes={{notes}}
           as |g|
         >
-          <DemoColumns @g={{g}} @count={{3}} @args={{columnArgs}} />
+          <DemoColumns @g={{g}} @count={{3}} @columnArgs={{columnArgs}} />
         </LatticeGrid>
       </template>,
     )
