@@ -61,12 +61,12 @@ class Shim
 
   private
 
-  def call(name, *args)
-    (@functions[name] ||= @instance.export(name).to_func).call(*args)
+  def call(name, *)
+    (@functions[name] ||= @instance.export(name).to_func).call(*)
   end
 
-  def check(what, name, *args)
-    code = call(name, *args)
+  def check(what, name, *)
+    code = call(name, *)
     raise "#{what}: rc=#{code} #{take_string(call('ic_last_error'))}" unless code.zero?
   end
 
