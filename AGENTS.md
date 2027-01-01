@@ -19,7 +19,8 @@ Run the gate; do not assume it. Use Node 24: prefix each command with
 - `pnpm lint`
 - `pnpm format:check`
 - `pnpm test` (Vitest: the plain TypeScript packages and the scripts)
-- `pnpm test:ember` (the Ember packages and the spikes, in `test-app`)
+- `pnpm test:ember` (the Ember packages and the spikes, in `test-app`). CI runs it in the parts
+  of `test-app/tests/shard.ts`, each with `EMBER_SHARD=<part>`
 
 ## Rules
 

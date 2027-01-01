@@ -50,6 +50,22 @@ test('ci.yml runs each gate on Node 24.11.1, and the Ember suite on 6.12 too', (
   assert.match(source, /s\/\^overrides:\$\/&\\n {2}ember-source: ~\$\{\{ matrix\.ember \}\}\.0\//)
 })
 
+test('ci.yml runs each part of the Ember suite, and one job fails unless they all passed', () => {
+  const shards = /SHARDS = \[(.+)\] as const/.exec(
+    readFileSync(join(WORKFLOWS, '..', '..', 'test-app', 'tests', 'shard.ts'), 'utf8'),
+  )[1]
+  const tests = job(read('ci.yml'), 'ember-tests')
+  assert.ok(tests.includes(`shard: [${shards}]`), `ci.yml has the shards ${shards}`)
+  assert.match(tests, /run: pnpm test:ember\n {8}env:\n {10}EMBER_SHARD: \$\{\{ matrix\.shard \}\}/)
+  const versions = /ember: \[.+\]/.exec(tests)[0]
+  const gate = job(read('ci.yml'), 'ember')
+  assert.ok(gate.includes(versions), versions)
+  assert.match(gate, /^ {4}needs: ember-tests$/m)
+  assert.match(gate, /^ {4}if: always\(\)$/m)
+  assert.match(gate, /run: test "\$RESULT" = success$/m)
+  assert.match(gate, /RESULT: \$\{\{ needs\.ember-tests\.result \}\}/)
+})
+
 test('ci.yml pins every action by commit SHA, with the version in a comment', () => {
   const uses = [...read('ci.yml').matchAll(/uses: (.+)$/gm)].map(match => match[1])
   assert.ok(uses.length > 0)
