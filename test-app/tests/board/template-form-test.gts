@@ -5,7 +5,7 @@ import { module, test } from 'qunit'
 import * as QUnit from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
-import { render, resetOnerror, settled, setupOnerror } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { install } from '@harnessed-ts/qunit'
 import { LatticeBoard } from '@ember-lattice/ember'
@@ -21,6 +21,7 @@ import {
   statusOf,
 } from 'test-app/board/fixtures'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { renderError } from '../helpers/render-error.gts'
 
 install(QUnit)
 
@@ -34,8 +35,6 @@ function watchErrors() {
 
 module('Board | template form', function (hooks) {
   setupRenderingTest(hooks)
-
-  hooks.afterEach(() => resetOnerror())
 
   test('the declarations make the same DOM as @lanes and @laneLabel', async function () {
     const engine = new IssueBoard(makeIssues(2))
@@ -187,15 +186,8 @@ module('Board | template form', function (hooks) {
   })
 
   test('two lanes with one key fail with a clear message', async function (assert) {
-    assert.expect(1)
     const data = new IssueBoard(makeIssues(1))
-    setupOnerror(error => {
-      assert.true(
-        String((error as Error).message).includes('two lanes have the key "todo"'),
-        'the message names the key',
-      )
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeBoard @items={{data.issues}} @label="Issues" @laneOf={{statusOf}} as |b|>
           <b.Lane @key="todo" @label="To do" />
@@ -203,5 +195,7 @@ module('Board | template form', function (hooks) {
         </LatticeBoard>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('two lanes have the key "todo"'), messages[0])
   })
 })
