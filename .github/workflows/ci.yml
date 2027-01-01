@@ -175,6 +175,7 @@ jobs:
           bundle exec rspec 2>&1 | tee rspec.log
           ! grep -q 'Postgres tests skipped' rspec.log
       - run: bundle exec rubocop
+      - run: bundle exec rubocop ../../spikes
       - run: mkdir -p wasm && cp ../../wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm wasm/
       - run: gem build lattice-grid.gemspec
 
@@ -202,6 +203,9 @@ jobs:
       - run: pip install -e '.[collab]' sqlalchemy "psycopg[binary]" pytest hypothesis ruff mypy build
       - run: ruff check
       - run: ruff format --check
+      # The Python files of the spikes, with the ruff.toml in the root.
+      - run: ruff check ../../spikes
+      - run: ruff format --check ../../spikes
       - run: mypy
       - run: pytest
       - run: cp ../../wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm src/lattice_grid/collab/ironcalc.wasm
