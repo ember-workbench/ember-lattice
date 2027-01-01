@@ -4,9 +4,10 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
-import { render, resetOnerror, settled, setupOnerror, getRootElement } from '@ember/test-helpers'
+import { render, settled, getRootElement } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { renderError } from '../helpers/render-error.gts'
 import './solid.css'
 import { LatticeChart } from '@ember-lattice/charts'
 import { ChartHarness } from '@ember-lattice/test-support'
@@ -34,8 +35,6 @@ function watchErrors() {
 
 module('Charts | LatticeChart | template form', function (hooks) {
   setupRenderingTest(hooks)
-
-  hooks.afterEach(() => resetOnerror())
 
   test('a series with @label and @color: one bar series, "Revenue", in --chart-3', async function (assert) {
     await render(
@@ -193,12 +192,8 @@ module('Charts | LatticeChart | template form', function (hooks) {
   })
 
   test('@columns and <c.Series> together fail', async function (assert) {
-    assert.expect(1)
     const columns = ['sales']
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('give @columns or <c.Series>'))
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeGrid
           @data={{SALES}}
@@ -222,14 +217,12 @@ module('Charts | LatticeChart | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('give @columns or <c.Series>'), messages[0])
   })
 
   test('@category and <c.Category> together fail', async function (assert) {
-    assert.expect(1)
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('give @category or <c.Category>'))
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeGrid
           @data={{SALES}}
@@ -248,14 +241,12 @@ module('Charts | LatticeChart | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('give @category or <c.Category>'), messages[0])
   })
 
   test('two series of one column fail with a clear message', async function (assert) {
-    assert.expect(1)
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('two series have the column "cost"'))
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeGrid
           @data={{SALES}}
@@ -274,13 +265,13 @@ module('Charts | LatticeChart | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('two series have the column "cost"'), messages[0])
   })
 })
 
 module('Charts | LatticeChart | template form with @data', function (hooks) {
   setupRenderingTest(hooks)
-
-  hooks.afterEach(() => resetOnerror())
 
   test('@data: the chart draws the rows, as a chart of a table with the same columns', async function () {
     await render(
@@ -360,11 +351,7 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
   })
 
   test('@table and @data together fail', async function (assert) {
-    assert.expect(1)
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('give @table or @data, not both'))
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeGrid
           @data={{SALES}}
@@ -382,20 +369,20 @@ module('Charts | LatticeChart | template form with @data', function (hooks) {
         </LatticeGrid>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('give @table or @data, not both'), messages[0])
   })
 
   test('no @table and no @data fails', async function (assert) {
-    assert.expect(1)
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('give @table or @data'))
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeChart @type="bar" @label="Sales" as |c|>
           <c.Series @column="cost" />
         </LatticeChart>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('give @table or @data'), messages[0])
   })
 
   test('a column ID that is not a CSS name keeps its color, its values and its name', async function () {

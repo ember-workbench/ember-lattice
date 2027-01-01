@@ -5,8 +5,9 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { tracked } from '@glimmer/tracking'
 import { hash } from '@ember/helper'
-import { find, render, resetOnerror, rerender, settled, setupOnerror } from '@ember/test-helpers'
+import { find, render, rerender, settled } from '@ember/test-helpers'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked.ts'
+import { renderError } from '../helpers/render-error.gts'
 import { LatticeGrid } from '@ember-lattice/ember'
 import type { GridState } from '@ember-lattice/ember'
 import { warn } from '@ember/debug'
@@ -60,8 +61,6 @@ async function warningsOf(fn: () => Promise<void>) {
 
 module('Grid | template form', function (hooks) {
   setupRenderingTest(hooks)
-
-  hooks.afterEach(() => resetOnerror())
 
   test('the first render has the headers and the rows, in template order', async function () {
     const data = orders(5)
@@ -304,15 +303,8 @@ module('Grid | template form', function (hooks) {
   })
 
   test('two columns with one ID fail with a clear message', async function (assert) {
-    assert.expect(1)
     const data = orders(2)
-    setupOnerror(error => {
-      assert.true(
-        String((error as Error).message).includes('two columns have the ID "customer"'),
-        'the message names the ID',
-      )
-    })
-    await render(
+    const messages = await renderError(
       <template>
         <LatticeGrid @data={{data}} @label="Orders" @rowHeight={{32}} as |g|>
           <g.Column @id="customer" @label="Customer" />
@@ -320,18 +312,18 @@ module('Grid | template form', function (hooks) {
         </LatticeGrid>
       </template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('two columns have the ID "customer"'), messages[0])
   })
 
   test('@table and @data together fail', async function (assert) {
-    assert.expect(1)
     const table = constructTable({ features, data: [], columns: [] })
     const data = orders(1)
-    setupOnerror(error => {
-      assert.true(String((error as Error).message).includes('give @table or @data, not both'))
-    })
-    await render(
+    const messages = await renderError(
       <template><LatticeGrid @table={{table}} @data={{data}} @label="Orders" /></template>,
     )
+    assert.strictEqual(messages.length, 1, 'one error')
+    assert.true(messages[0]?.includes('give @table or @data, not both'), messages[0])
   })
 
   test('<g.ColumnGroup> gives a group header row', async function () {
