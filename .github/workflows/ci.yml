@@ -2,11 +2,12 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 
 jobs:
   static:
+    if: github.event.pull_request.draft != true
     name: format, build, lint, typecheck, unit tests
     runs-on: ubuntu-latest
     steps:
@@ -38,6 +40,7 @@ jobs:
 
   # The Ember suite, in parts that run at the same time (test-app/tests/shard.ts).
   ember-tests:
+    if: github.event.pull_request.draft != true
     name: ember ${{ matrix.ember }} tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
@@ -76,7 +79,7 @@ jobs:
   ember:
     name: ember ${{ matrix.ember }}
     needs: ember-tests
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -89,6 +92,7 @@ jobs:
 
   # The server tests skip when Postgres does not answer, so each Postgres job checks it first.
   postgres:
+    if: github.event.pull_request.draft != true
     name: server on postgres
     runs-on: ubuntu-latest
     services:
@@ -119,6 +123,7 @@ jobs:
   # The IronCalc WASI module (ADR 0020). The .wasm is not in git: this job builds it once, and
   # the Ruby and Python jobs test that file and pack it in the gem and the wheel.
   wasm:
+    if: github.event.pull_request.draft != true
     name: ironcalc wasi module
     runs-on: ubuntu-latest
     defaults:
@@ -146,6 +151,7 @@ jobs:
           if-no-files-found: error
 
   ruby:
+    if: github.event.pull_request.draft != true
     name: ruby gem
     needs: wasm
     runs-on: ubuntu-latest
@@ -190,6 +196,7 @@ jobs:
       - run: gem build lattice-grid.gemspec
 
   python:
+    if: github.event.pull_request.draft != true
     name: python ${{ matrix.python }}
     needs: wasm
     runs-on: ubuntu-latest
@@ -224,6 +231,7 @@ jobs:
       - run: python -m build
 
   python-postgres:
+    if: github.event.pull_request.draft != true
     name: python on postgres
     needs: wasm
     runs-on: ubuntu-latest
@@ -264,6 +272,7 @@ jobs:
 
   # The layout facts of ADR 0003 and ADR 0004 in each browser engine (browser-checks/README.md).
   browsers:
+    if: github.event.pull_request.draft != true
     name: browser checks ${{ matrix.browser }}
     runs-on: ubuntu-latest
     strategy:
@@ -285,3 +294,18 @@ jobs:
       - run: node --test scripts/browser-checks.mjs
         env:
           BROWSERS: ${{ matrix.browser }}
+
+  health:
+    if: github.event.pull_request.draft != true
+    name: health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          package-manager-cache: false
+      - run: pipx install lizard==1.26.2
+      - run: npx -y @skillsaw/cli@0.26.0 quality gate
