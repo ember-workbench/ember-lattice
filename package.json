@@ -8,6 +8,7 @@
   },
   "license": "MIT",
   "scripts": {
+    "build:pages": "pnpm build && pnpm guide:build && pnpm site:build && pnpm site:check",
     "build": "pnpm -r --filter './packages/*' run build",
     "prepack:native": "(cd wasm/ironcalc-wasi && cargo build --locked --release --target wasm32-wasip1) && mkdir -p ruby/lattice-grid/wasm && cp wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm ruby/lattice-grid/wasm/ironcalc_wasi.wasm && cp wasm/ironcalc-wasi/target/wasm32-wasip1/release/ironcalc_wasi.wasm python/lattice-grid/src/lattice_grid/collab/ironcalc.wasm",
     "typecheck": "tsc --build && tsc -p tsconfig.tools.json && pnpm --filter @ember-lattice/core --filter @ember-lattice/virtual --filter @ember-lattice/ember --filter @ember-lattice/test-support --filter @ember-lattice/data --filter @ember-lattice/state --filter @ember-lattice/data-warp-drive --filter @ember-lattice/editing --filter @ember-lattice/ui --filter @ember-lattice/charts --filter @ember-lattice/sheet --filter @ember-lattice/collab --filter @ember-lattice/marquetry --filter test-app run typecheck && pnpm --filter @ember-lattice/core --filter @ember-lattice/virtual exec ember-tsc -p tests/tsconfig.typecheck.json",
