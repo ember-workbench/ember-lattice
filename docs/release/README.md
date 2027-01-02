@@ -4,33 +4,29 @@ Lattice publishes to npm, PyPI and RubyGems.org through OIDC trusted publishing.
 optional `NPM_TOKEN` secret publishes a package that has no trust setting yet. No PyPI or
 RubyGems.org token is stored in GitHub.
 
-`.github/workflows/release.yml` and `scripts/release-kit/` come from the Ember Workbench release
-kit. Do not edit them. Change `release-kit.json`, then run
-`node scripts/release-kit/release-kit.mjs`. The test `scripts/release-kit.test.mjs` fails when
-they are not current. `scripts/release-kit/README.md` has the details.
+The [release kit](https://github.com/ember-workbench/release-kit) manages releases through `.github/workflows/release.yml`.
+Each push to `main` starts Changesets and CI in parallel.
+Changesets opens a draft version PR when changesets are pending. Updates preserve its draft or ready state.
 
-## Cut a release
+1. Add a changeset with `pnpm changeset` for each change to a published package.
+2. Review the proposed versions and changelogs in the version PR.
+3. Select **Ready for review** to run product tests. All draft PRs skip these tests.
+4. Merge the version PR after the checks pass.
 
-1. Add a changeset (`pnpm changeset`) to each PR that changes a published npm package. While
-   changesets are on `main`, the version job keeps a "chore: version packages" PR open.
-2. Merge that PR.
-3. Tag the merge commit with the new version, and push the tag:
+After CI passes on the merge commit, the release App verifies the version changes and creates the tag.
+The tag starts automatic publication. You can ignore the generic Changesets suggestion to publish manually.
+The npm job uses trusted publishing with provenance and skips published versions.
+The optional `NPM_TOKEN` supports packages without trusted publishing.
 
-   ```bash
-   git switch main && git pull
-   git tag -a v1.2.3 -m v1.2.3
-   git push origin v1.2.3
-   ```
-
-The tag must be on `main`. It must also be the version of each public npm package.
+For the local tools, install dependencies in an adjacent `release-kit` checkout with `npm ci`.
 
 ## What the tag release does
 
-- The `npm` job builds and runs `scripts/release-kit/publish.mjs`. It publishes each package
+- The `npm` job builds and runs the `publish-npm` action. It publishes each package
   that npm does not have at its version, with provenance. Each tarball must have `LICENSE.md`
-  and `NOTICE` (`npm.legalFiles`).
+  and `NOTICE` (`legal-files`).
 - The `pypi-build` and `rubygems-build` jobs build the IronCalc module first (the `prebuild` of
-  `release-kit.json`, ADR 0020). `hatch_build.py` and `lattice-grid.gemspec` stop a build that
+  `.github/workflows/release.yml`, ADR 0020). `hatch_build.py` and `lattice-grid.gemspec` stop a build that
   does not have it.
 - The PyPI and RubyGems jobs publish only a version that the registry does not have. The
   versions of `lattice-grid` are not tied to the `v*` tag. To publish a new gem or Python
@@ -41,12 +37,12 @@ If a run fails, run it again. Each job skips each version that is published.
 
 ## Trust: set it before the first release through OIDC
 
-Set trust from your laptop, before you push the tag. `npm trust` needs npm 11.15.0 or later,
+Set trust from your laptop, before you merge the version PR. `npm trust` needs npm 11.15.0 or later,
 your npm login and 2FA.
 
 ```bash
-node scripts/release-kit/trust.mjs           # dry run: read the list
-node scripts/release-kit/trust.mjs --yes     # set trust on each npm package
+node ../release-kit/tools/trust.mjs           # dry run: read the list
+node ../release-kit/tools/trust.mjs --yes     # set trust on each npm package
 ```
 
 The script also prints the values for PyPI and RubyGems.org. Use the environment `release`.
@@ -58,7 +54,7 @@ The script also prints the values for PyPI and RubyGems.org. Use the environment
   gem: repository `ember-workbench/ember-lattice`, workflow `release.yml`, environment `release`.
 
 After the first release through OIDC, lock each package. See "Lock down" in
-`scripts/release-kit/README.md`.
+[the release kit guide](https://github.com/ember-workbench/release-kit).
 
 ## A new package
 
@@ -66,14 +62,14 @@ npm sets a trusted publisher only for a name that exists. Before the version PR 
 package merges, claim the name from your laptop:
 
 ```bash
-node scripts/release-kit/claim.mjs @ember-lattice/<name> --yes
+node ../release-kit/tools/claim.mjs @ember-lattice/<name> --yes
 ```
 
 The script publishes a deprecated 0.0.0 stub with 2FA, and sets trust. The tag release then
 publishes the first real version through OIDC.
 
 A new PyPI project or gem needs no stub. Add a pending publisher (PyPI) or a trusted publisher
-(RubyGems.org), add it to `release-kit.json`, and release.
+(RubyGems.org), add it to `.github/workflows/release.yml`, and release.
 
 ## The version PR
 

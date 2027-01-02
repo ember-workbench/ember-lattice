@@ -20,7 +20,6 @@
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/tmp",
     "changeset": "changeset",
     "upstream:diff": "node scripts/upstream-diff.mjs",
-    "release": "pnpm build && node scripts/release-kit/publish.mjs",
     "bench": "node bench/run.mjs",
     "test:bench": "node --test bench/*.test.mjs",
     "test:guide": "pnpm --filter docs-app test",

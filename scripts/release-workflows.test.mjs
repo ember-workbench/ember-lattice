@@ -1,6 +1,4 @@
-// The promises of ci.yml, pages.yml and the site build, checked. release.yml comes from the
-// Ember Workbench release kit: scripts/release-kit.test.mjs checks it, and the kit tests its
-// template.
+// Check CI, Pages and the site build.
 //
 // The root has no YAML parser, so these read the workflow files as text, one top-level key or
 // job at a time, with comments stripped.
@@ -61,7 +59,7 @@ test('ci.yml runs each part of the Ember suite, and one job fails unless they al
   const gate = job(read('ci.yml'), 'ember')
   assert.ok(gate.includes(versions), versions)
   assert.match(gate, /^ {4}needs: ember-tests$/m)
-  assert.match(gate, /^ {4}if: always\(\)$/m)
+  assert.match(gate, /^ {4}if: always\(\) && github\.event\.pull_request\.draft != true$/m)
   assert.match(gate, /run: test "\$RESULT" = success$/m)
   assert.match(gate, /RESULT: \$\{\{ needs\.ember-tests\.result \}\}/)
 })
