@@ -184,24 +184,19 @@ test('ci.yml runs the cross-browser checks in Chromium, Firefox and WebKit', () 
 
 test('pages.yml builds the guide, the stories and the Joinery tokens, then checks the links', () => {
   const source = read('pages.yml')
-  const build = job(source, 'build')
-  const runs = [...build.matchAll(/^ {6}- run: (.+)$/gm)].map(match => match[1])
-  assert.deepEqual(runs, [
-    'pnpm install --frozen-lockfile',
+  const pages = job(block(source, 'jobs'), 'pages')
+  assert.ok(pages.includes('uses: ember-workbench/release-kit/.github/workflows/pages.yml@'))
+  assert.match(pages, /build: pnpm build:pages/)
+  assert.match(pages, /directory: docs\/site$/m)
+  assert.ok(pages.includes('verify-path: guide/start/introduction.md'))
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  assert.deepEqual(scripts['build:pages'].split(' && '), [
     'pnpm build',
     'pnpm guide:build',
     'pnpm site:build',
     'pnpm site:check',
   ])
-  // The link check runs before the upload, so a broken site never deploys.
-  assert.ok(build.indexOf('pnpm site:check') < build.indexOf('upload-pages-artifact'))
-  assert.match(build, /path: docs\/site$/m)
-  // The deploy is a second job, so the artifact is ready when it starts. It tries one more
-  // time after a wait, so a short refusal from Pages needs no re-run by hand.
-  const deploy = job(source, 'deploy')
-  assert.match(deploy, /^ {4}needs: build$/m)
-  assert.match(deploy, /- id: deployment\n {8}continue-on-error: true\n/)
-  assert.match(deploy, /- id: retry\n {8}if: steps\.deployment\.outcome == 'failure'\n/)
   const paths = block(source, 'on')
   const watched = ['docs/site/**', 'docs-app/**', 'test-app/**', 'scripts/site-*.mjs']
   // The skillsaw knowledge base: site:docs writes it as one bundle into docs/site/docs.
